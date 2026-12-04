@@ -1,0 +1,1446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gerber Toolkit — GUI Layout Mockups</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Standalone browser fallback theme tokens (when opened outside an IDE host) */
+    :root {
+      --background: #0d1117;
+      --card: #161b22;
+      --sidebar: #11161d;
+      --border: #30363d;
+      --foreground: #e6edf3;
+      --muted-foreground: #8b949e;
+      --primary: #38bdf8;
+      --primary-foreground: #082f49;
+      --link: #58a6ff;
+    }
+    /* Custom thin scrollbars for CAD density */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.35); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(128,128,128,0.55); }
+    .pcb-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.045) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    .pcb-feature { cursor: pointer; transition: filter 120ms ease, opacity 120ms ease; }
+    .pcb-feature:hover { filter: brightness(1.35) drop-shadow(0 0 4px rgba(255,255,255,0.45)); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0 min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- MOCKUP EXPLORER HEADER (Switch concepts, toggle v0.1 vs Full Vision)  -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-30 bg-[var(--card)] border-b border-[var(--border)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        <span class="inline-flex items-center justify-center w-6 h-6 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-mono font-bold text-xs">GT</span>
+        <span class="font-semibold text-sm tracking-tight">Gerber Toolkit GUI Mockups</span>
+        <span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 text-[10px] font-medium">Design Ideas Only · Not Final Truth</span>
+      </div>
+      <div class="h-4 w-px bg-[var(--border)]"></div>
+      <!-- Concept Switcher -->
+      <div id="concept-tabs" class="inline-flex rounded-md border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
+        <button data-concept="A" class="concept-btn px-2.5 py-1 rounded font-medium transition-colors">A · Classic CAM</button>
+        <button data-concept="B" class="concept-btn px-2.5 py-1 rounded font-medium transition-colors">B · Canvas Studio</button>
+        <button data-concept="C" class="concept-btn px-2.5 py-1 rounded font-medium transition-colors">C · Verification Deck</button>
+        <button data-concept="D" class="concept-btn px-2.5 py-1 rounded font-medium transition-colors">D · Hybrid (B Left + A)</button>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-3 text-xs">
+      <!-- Scope Toggle -->
+      <label class="inline-flex items-center gap-2 cursor-pointer select-none px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)]">
+        <input id="toggle-future" type="checkbox" checked class="accent-[var(--primary)]" />
+        <span>Show M1.5–M3 controls <span class="text-[var(--muted-foreground)]">(Realistic / Diff / DRC)</span></span>
+      </label>
+      <span id="concept-tagline" class="hidden xl:inline text-[var(--muted-foreground)]"></span>
+    </div>
+  </header>
+
+  <!-- Concept Rationale Strip -->
+  <div id="concept-banner" class="bg-[var(--sidebar)] border-b border-[var(--border)] px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+    <div id="concept-desc" class="text-[var(--muted-foreground)]"></div>
+    <div class="flex items-center gap-2 text-[var(--muted-foreground)]">
+      <span>Try clicking:</span>
+      <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">File → Import…</span>
+      <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">Layer rows (expand)</span>
+      <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">Click + Tab · Dbl-click popup</span>
+      <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">Ruler (M)</span>
+      <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[var(--foreground)]">Ctrl+K</span>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- SIMULATED DESKTOP APP WINDOW                                          -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 p-3 md:p-4 flex flex-col">
+    <div id="app-window" class="flex-1 min-h-[640px] rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-lg overflow-hidden flex flex-col relative">
+      <!-- Rendered dynamically by JS based on selected concept & state -->
+    </div>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- MODALS / POPOVERS (Ctrl+K Command Palette & Excellon Format Override) -->
+  <!-- ===================================================================== -->
+  <div id="modal-root"></div>
+
+  <script>
+    // =========================================================================
+    // 1. DECLARATIVE MOCK DATA (Easy to edit during iteration!)
+    // =========================================================================
+    const CONCEPTS = {
+      A: {
+        name: "Classic CAM Workbench",
+        tagline: "3-pane docked egui layout · High density · Familiar to KiCad/Altium/CAM350 users",
+        description: "Permanent Left Dock (Layers / Drills & Apertures) + Center Viewport + Right Feature Inspector + Collapsible Bottom Diagnostics. Everything visible at a glance with zero hidden menus."
+      },
+      B: {
+        name: "Canvas-First Studio",
+        tagline: "85%+ viewport area · Slim activity rail · Floating HUDs",
+        description: "Maximizes PCB canvas space with a slim icon rail, a single collapsible left drawer, floating bottom tool pill, and a contextual top-right Hover/Selection HUD card."
+      },
+      C: {
+        name: "Dual-Split Verification Deck",
+        tagline: "Wide bottom engineering table · Split viewport · Built for DFM & Rev Diff sign-off",
+        description: "Pairs a clean Left Stackup panel with a split-capable viewport and a wide resizable Bottom Engineering Deck for tabular data (Drills/Apertures histogram, Diagnostics, DRC Violations)."
+      },
+      D: {
+        name: "Hybrid Workbench (B Left + A)",
+        tagline: "Compact collapsible left rail/drawer · Full A toolbar, right Inspector/DRC dock & diagnostics",
+        description: "Combines Concept B's slim activity rail and compact, collapsible left drawer (single-line layer rows) with Concept A's top toolbar, permanent right Inspector/DRC dock, and collapsible bottom Diagnostics."
+      }
+    };
+
+    const BOARD_INFO = {
+      name: "kit-dev-coldfire-xilinx.zip",
+      layersCount: 10,
+      sizeMm: "124.5 × 82.0 mm",
+      thicknessMm: "1.60 mm",
+      finish: "ENIG",
+      maskColor: "Green",
+      gbrjob: true
+    };
+
+    const INITIAL_LAYERS = [
+      { id: "cmp-top", name: "Top Components (X3)", file: "Component_Top.gbr", role: "Component", badge: "X3", color: "#38bdf8", opacity: 85, visible: true, neg: false, mask: false, maskFilm: false, count: "142", drill: false },
+      { id: "silk-top", name: "Top Silkscreen", file: "Legend_Top.gbr", role: "Silkscreen", badge: "F.Silk", color: "#f8fafc", opacity: 90, visible: true, neg: false, mask: false, maskFilm: false, count: "4,120", drill: false },
+      { id: "mask-top", name: "Top Solder Mask", file: "Soldermask_Top.gbr", role: "SolderMask", badge: "F.Mask", color: "#10b981", opacity: 55, visible: true, neg: false, mask: true, maskFilm: false, count: "1,840", drill: false },
+      { id: "cu-1", name: "L1 · Top Copper", file: "Copper_L1.gbr", role: "Copper", badge: "L1 Sig", color: "#ef4444", opacity: 95, visible: true, neg: false, mask: false, maskFilm: false, count: "48,910", drill: false },
+      { id: "cu-2", name: "L2 · GND Plane", file: "Copper_L2_GND.gbr", role: "Copper", badge: "L2 Pln", color: "#f59e0b", opacity: 75, visible: true, neg: true, mask: false, maskFilm: false, count: "12,405", drill: false },
+      { id: "cu-3", name: "L3 · Inner Signal", file: "Copper_L3.gbr", role: "Copper", badge: "L3 Sig", color: "#a855f7", opacity: 80, visible: false, neg: false, mask: false, maskFilm: false, count: "31,200", drill: false },
+      { id: "cu-10", name: "L10 · Bottom Copper", file: "Copper_L10.gbr", role: "Copper", badge: "L10 Sig", color: "#3b82f6", opacity: 85, visible: true, neg: false, mask: false, maskFilm: false, count: "29,440", drill: false },
+      { id: "drl-pth", name: "PTH Through-Hole", file: "Drills_PTH.drl", role: "Drill", badge: "1–10 PTH", color: "#fde047", opacity: 100, visible: true, neg: false, mask: false, maskFilm: false, count: "1,284", drill: true },
+      { id: "drl-blind", name: "Laser Blind Vias", file: "Drills_L1_L2.gbr", role: "Drill", badge: "1–2 Blind", color: "#f472b6", opacity: 100, visible: true, neg: false, mask: false, maskFilm: false, count: "416", drill: false },
+      { id: "outline", name: "Board Profile", file: "Profile.gbr", role: "Outline", badge: "Profile", color: "#22d3ee", opacity: 100, visible: true, neg: false, mask: false, maskFilm: false, count: "28", drill: false }
+    ];
+
+    const DRILLS_DATA = [
+      { tool: "T01", diaMm: "0.150", diaMil: "5.91", type: "Blind", span: "L1–L2", plated: "PTH", hits: 416, slots: 0, note: "Smallest" },
+      { tool: "T02", diaMm: "0.300", diaMil: "11.81", type: "Through", span: "L1–L10", plated: "PTH", hits: 912, slots: 0, note: "" },
+      { tool: "T03", diaMm: "0.800", diaMil: "31.50", type: "Through", span: "L1–L10", plated: "PTH", hits: 288, slots: 4, note: "USB Shield" },
+      { tool: "T04", diaMm: "1.000", diaMil: "39.37", type: "Through", span: "L1–L10", plated: "PTH", hits: 84, slots: 0, note: "" },
+      { tool: "T05", diaMm: "3.200", diaMil: "125.98", type: "Through", span: "L1–L10", plated: "NPTH", hits: 4, slots: 2, note: "Mounting" }
+    ];
+
+    const APERTURES_DATA = [
+      { code: "D10", shape: "Circle 0.127 mm", func: "Conductor", count: 18420 },
+      { code: "D14", shape: "Rect 0.45 × 0.25 mm", func: "SMDPad,SMDef", count: 256 },
+      { code: "D22", shape: "Circle 0.450 mm", func: "ViaPad", count: 912 },
+      { code: "D31", shape: "Macro: THERMAL_8", func: "AntiPad", count: 148 }
+    ];
+
+    const FEATURES = {
+      pad_u3: {
+        id: "pad_u3",
+        title: "SMD Pad · U3.A12",
+        layer: "L1 · Top Copper",
+        role: "Copper (Positive)",
+        type: "Pad (Flash)",
+        aperFunc: "SMDPad,SMDef",
+        coordsMm: "X 42.150 mm, Y 31.800 mm",
+        coordsMil: "X 1659.45 mil, Y 1251.97 mil",
+        dims: "0.450 × 0.250 mm (17.72 × 9.84 mil)",
+        aperture: "D14 (Rectangle)",
+        net: "DDR_CLK_P",
+        component: "U3 (Pin A12)",
+        value: "XC3S500E-4FTG256C",
+        footprint: "BGA-256_17x17mm"
+      },
+      trace_ddr: {
+        id: "trace_ddr",
+        title: "Diff Trace · DDR_CLK_P",
+        layer: "L1 · Top Copper",
+        role: "Copper (Positive)",
+        type: "TraceSegment",
+        aperFunc: "Conductor",
+        coordsMm: "X 42.150 → 74.800 mm",
+        coordsMil: "X 1659.45 → 2944.88 mil",
+        dims: "Width 0.127 mm (5.00 mil) · Len 34.12 mm",
+        aperture: "D10 (Circle)",
+        net: "DDR_CLK_P",
+        component: "—",
+        value: "50Ω / 100Ω Diff",
+        footprint: "—"
+      },
+      via_t01: {
+        id: "via_t01",
+        title: "Laser Blind Via · T01",
+        layer: "Laser Blind Vias",
+        role: "Drill (PTH · Span L1–L2)",
+        type: "DrillHit",
+        aperFunc: "ViaDrill",
+        coordsMm: "X 58.400 mm, Y 39.200 mm",
+        coordsMil: "X 2299.21 mil, Y 1543.31 mil",
+        dims: "Ø 0.150 mm (5.91 mil) ±0.025 mm",
+        aperture: "T01 (Plated)",
+        net: "GND",
+        component: "—",
+        value: "Laser uVia",
+        footprint: "—"
+      },
+      pour_gnd: {
+        id: "pour_gnd",
+        title: "Negative Plane · GND",
+        layer: "L2 · GND Plane",
+        role: "Copper (Semantic Negative)",
+        type: "Region (i_overlay cleaned)",
+        aperFunc: "Conductor / AntiPad",
+        coordsMm: "X 12.000..112.500 mm",
+        coordsMil: "X 472.44..4429.13 mil",
+        dims: "Area 7,840 mm² · 148 anti-pads",
+        aperture: "G36/G37 Region",
+        net: "GND",
+        component: "—",
+        value: "1 oz (35 µm)",
+        footprint: "—"
+      }
+    };
+
+    const WARNINGS = [
+      { sev: "warn", file: "Drills_PTH.drl", line: 12, cat: "Excellon", msg: "Format header omitted; inferred INCH 2:4 TZ (matched copper bbox within 0.01 mm)", coord: null },
+      { sev: "warn", file: "Profile.gbr", line: 41, cat: "Outline", msg: "Board profile endpoint gap of 3.2 µm snapped closed (tolerance 5 µm)", coord: "X 124.50, Y 0.00" },
+      { sev: "info", file: "Copper_L2_GND.gbr", line: 8, cat: "Polarity", msg: "Semantic Negative copper plane (%TF.FilePolarity,Negative*%) clipped to BoardProfile", coord: null }
+    ];
+
+    const DRC_VIOLATIONS = [
+      { sev: "error", rule: "Min Clearance", actual: "0.088 mm (3.46 mil)", limit: "0.100 mm", layer: "L1", desc: "DDR_CLK_P trace to GND via pad", coord: "X 58.21, Y 39.05" },
+      { sev: "warn", rule: "Silkscreen on Pad", actual: "0.042 mm overlap", limit: "0.000 mm", layer: "F.Silk", desc: "Refdes U3 overlaps SMD pad A12", coord: "X 42.15, Y 31.80" },
+      { sev: "error", rule: "Min Annular Ring", actual: "0.075 mm (2.95 mil)", limit: "0.100 mm", layer: "L1–L2", desc: "Blind via T01 annular ring below Class 2", coord: "X 58.40, Y 39.20" }
+    ];
+
+    const FEATURE_COLORS = {
+      pad_u3: "#ef4444",
+      trace_ddr: "#ef4444",
+      via_t01: "#f472b6",
+      pour_gnd: "#f59e0b"
+    };
+
+    const OVERLAP_STACKS = {
+      via_t01: { stack: ["via_t01", "trace_ddr", "pour_gnd"], pos: { left: "51%", top: "36%" } },
+      trace_ddr: { stack: ["trace_ddr", "via_t01", "pour_gnd"], pos: { left: "46%", top: "40%" } },
+      pad_u3: { stack: ["pad_u3", "pour_gnd"], pos: { left: "34%", top: "44%" } },
+      pour_gnd: { stack: ["pour_gnd"], pos: null }
+    };
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      concept: "D",
+      showFuture: true,
+      renderMode: "xray",      // 'xray' | 'realistic' | 'diff'
+      leftTab: "layers",       // 'layers' | 'drills' | 'drc'
+      rightTab: "inspector",   // 'inspector' | 'drc'
+      bottomTab: "drills",     // for Concept C: 'drills' | 'diagnostics' | 'drc' | 'inspector'
+      railSection: "layers",   // for Concept B: 'layers' | 'drills' | 'drc' | null
+      diagnosticsOpen: false,  // for Concept A/B bottom drawer
+      splitView: false,        // for Concept C split viewport
+      rulerMode: "off",        // 'off' | 'p2p' | 'gap'
+      flipped: false,
+      gridOn: true,
+      units: "mm",             // 'mm' | 'mil'
+      selectedFeature: "via_t01",
+      pickStack: ["via_t01", "trace_ddr", "pour_gnd"],
+      pickIndex: 0,
+      pickPopupOpen: false,
+      pickPopupPos: { left: "51%", top: "36%" },
+      highlightedTool: null,
+      soloLayerId: null,
+      expandedLayerId: "cu-1", // for Concept D click-to-expand layer details
+      layers: JSON.parse(JSON.stringify(INITIAL_LAYERS)),
+      modal: null              // null | 'palette' | 'excellon'
+    };
+
+    // =========================================================================
+    // 3. HELPER FUNCTIONS
+    // =========================================================================
+    function isLayerVisible(id) {
+      if (state.soloLayerId) return state.soloLayerId === id;
+      const l = state.layers.find(x => x.id === id);
+      return l ? l.visible : false;
+    }
+
+    function applyPreset(preset) {
+      state.soloLayerId = null;
+      state.layers.forEach(l => {
+        if (preset === "all") l.visible = true;
+        else if (preset === "top") l.visible = ["cmp-top", "silk-top", "mask-top", "cu-1", "drl-pth", "drl-blind", "outline"].includes(l.id);
+        else if (preset === "bottom") l.visible = ["cu-10", "drl-pth", "outline"].includes(l.id);
+        else if (preset === "copper") l.visible = l.role === "Copper" || l.role === "Outline";
+        else if (preset === "drills") l.visible = l.role === "Drill" || l.role === "Outline";
+      });
+      render();
+    }
+
+    // =========================================================================
+    // 4. INTERACTIVE PCB VIEWPORT SVG (Responds to layers, modes, ruler, click)
+    // =========================================================================
+    function renderPickPopup() {
+      if (!state.pickPopupOpen || state.pickStack.length <= 1 || !state.pickPopupPos) return "";
+      return `
+        <div onclick="event.stopPropagation()" style="left:${state.pickPopupPos.left}; top:${state.pickPopupPos.top};"
+          class="absolute z-20 w-64 rounded-lg border border-sky-400/40 bg-slate-950/92 backdrop-blur-md text-slate-100 shadow-2xl overflow-hidden text-xs">
+          <div class="px-2.5 py-1.5 border-b border-white/10 bg-white/5 flex items-center justify-between gap-2">
+            <span class="font-semibold text-[11px] text-sky-300">Overlapping (${state.pickIndex + 1}/${state.pickStack.length})</span>
+            <div class="flex items-center gap-1.5">
+              <kbd class="px-1 py-0.2 rounded bg-white/10 border border-white/15 font-mono text-[9.5px] text-slate-300">Tab</kbd>
+              <button onclick="dismissPickPopup()" title="Close (Esc)" class="text-slate-400 hover:text-white text-[11px]">✕</button>
+            </div>
+          </div>
+          <div class="divide-y divide-white/10">
+            ${state.pickStack.map((fid, idx) => {
+              const f = FEATURES[fid];
+              const active = idx === state.pickIndex;
+              return `
+                <button onclick="pickFromStack(${idx}, true)" onmouseenter="pickFromStack(${idx}, false)"
+                  class="w-full px-2.5 py-1.5 flex items-center gap-2 text-left transition-colors ${active ? 'bg-sky-500/25 text-white' : 'hover:bg-white/10 text-slate-300'}">
+                  <span class="font-mono text-[10px] w-3 text-slate-400">${idx + 1}</span>
+                  <span class="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/25" style="background:${FEATURE_COLORS[fid]}"></span>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-medium text-[11.5px] truncate">${f.title}</div>
+                    <div class="text-[10px] text-slate-400 truncate">${f.layer} · ${f.net}</div>
+                  </div>
+                  ${active ? '<span class="text-sky-300 text-[10px] font-mono">●</span>' : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <div class="px-2.5 py-1 bg-white/5 border-t border-white/10 flex items-center justify-between text-[10px] text-slate-400 font-mono">
+            <span>Tab / ↑↓ cycle</span>
+            <span>Click to lock</span>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderPcbSvg(overrideMode = null) {
+      const mode = overrideMode || state.renderMode;
+      const showCu1 = isLayerVisible("cu-1");
+      const showCu2 = isLayerVisible("cu-2");
+      const showCu10 = isLayerVisible("cu-10");
+      const showMask = isLayerVisible("mask-top");
+      const maskLayer = state.layers.find(l => l.id === "mask-top");
+      const showSilk = isLayerVisible("silk-top");
+      const showCmp = isLayerVisible("cmp-top");
+      const showPth = isLayerVisible("drl-pth");
+      const showBlind = isLayerVisible("drl-blind");
+      const showOutline = isLayerVisible("outline");
+
+      const sel = state.selectedFeature;
+      const hlT01 = state.highlightedTool === "T01";
+      const hlT02 = state.highlightedTool === "T02";
+
+      const isRealistic = mode === "realistic";
+      const isDiff = mode === "diff";
+
+      const bgColor = isRealistic ? "#0c1118" : "#0b0e14";
+      const boardFill = isRealistic ? "#114b2d" : (showCu2 ? (sel === 'pour_gnd' ? "rgba(245, 158, 11, 0.28)" : "rgba(245, 158, 11, 0.14)") : "#121722");
+      const cu1Color = isRealistic ? "#227046" : (isDiff ? "#64748b" : "#ef4444");
+      const padColor = isRealistic ? "#e3bd64" : (isDiff ? "#64748b" : "#ef4444"); // ENIG gold in realistic!
+      const cu10Color = isRealistic ? "#0e3b23" : (isDiff ? "#475569" : "#3b82f6");
+
+      return `
+        <div class="relative w-full h-full">
+        <svg viewBox="0 0 640 360" class="w-full h-full select-none ${state.gridOn ? 'pcb-grid-bg' : ''}" style="background-color:${bgColor}; transform: ${state.flipped ? 'scaleX(-1)' : 'none'};">
+          <defs>
+            <pattern id="diagHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(16,185,129,0.22)" stroke-width="2" />
+            </pattern>
+          </defs>
+
+          <!-- Board Substrate / Negative L2 Plane -->
+          <rect x="60" y="34" width="520" height="292" rx="10"
+            fill="${boardFill}"
+            stroke="${sel === 'pour_gnd' ? '#fbbf24' : (showOutline ? (isRealistic ? '#2dd4bf' : '#22d3ee') : 'none')}"
+            stroke-width="${sel === 'pour_gnd' ? 2.5 : 1.6}"
+            class="pcb-feature"
+            onclick="selectFeature('pour_gnd')" />
+
+          ${showMask && maskLayer.maskFilm && !isRealistic ? `
+            <rect x="60" y="34" width="520" height="292" rx="10" fill="url(#diagHatch)" pointer-events="none" />
+          ` : ''}
+
+          <!-- Bottom Copper (L10) -->
+          ${showCu10 ? `
+            <g opacity="${isRealistic ? 0.25 : 0.65}" stroke="${cu10Color}" fill="none" stroke-linecap="round">
+              <path d="M 110 265 L 220 265 L 260 225 L 430 225" stroke-width="5" />
+              <path d="M 110 280 L 228 280 L 268 240 L 430 240" stroke-width="5" />
+              <path d="M 465 95 L 465 255 L 520 255" stroke-width="6" />
+            </g>
+          ` : ''}
+
+          <!-- Top Copper (L1) Traces & Diff Pair -->
+          ${showCu1 ? `
+            <g stroke="${cu1Color}" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <!-- DDR_CLK_P (clickable) -->
+              <path d="M 225 148 L 285 148 L 312 121 L 440 121"
+                stroke-width="${sel === 'trace_ddr' ? 6.5 : 4.5}"
+                stroke="${sel === 'trace_ddr' ? '#ffffff' : (isDiff ? '#22c55e' : cu1Color)}"
+                class="pcb-feature" onclick="selectFeature('trace_ddr', false)" ondblclick="selectFeature('trace_ddr', true)" />
+              <!-- DDR_CLK_N -->
+              <path d="M 225 162 L 292 162 L 319 135 L 440 135"
+                stroke-width="4.5"
+                stroke="${isDiff ? '#22c55e' : cu1Color}" />
+              <!-- Removed trace in Diff Mode -->
+              ${isDiff ? `
+                <path d="M 225 178 L 340 178 L 370 208 L 440 208" stroke="#ef4444" stroke-width="4.5" stroke-dasharray="6 4" />
+              ` : `
+                <path d="M 225 190 L 315 190 L 345 220 L 440 220" stroke-width="4" opacity="0.9" />
+              `}
+              <!-- Power bus -->
+              <path d="M 120 88 L 195 88 L 220 113" stroke-width="8" opacity="0.85" />
+            </g>
+          ` : ''}
+
+          <!-- BGA / QFP IC Footprint (U3) -->
+          ${showCu1 ? `
+            <g>
+              ${Array.from({length: 6}).map((_, r) =>
+                Array.from({length: 6}).map((__, c) => {
+                  const cx = 135 + c * 15;
+                  const cy = 115 + r * 15;
+                  const isSelected = sel === 'pad_u3' && r === 2 && c === 5;
+                  return `<rect x="${cx-4.5}" y="${cy-4.5}" width="9" height="9" rx="2"
+                    fill="${isSelected ? '#ffffff' : padColor}"
+                    stroke="${isSelected ? '#38bdf8' : (showMask && !isRealistic ? '#10b981' : 'none')}"
+                    stroke-width="${isSelected ? 2 : 1.2}"
+                    class="pcb-feature" onclick="selectFeature('pad_u3', false)" ondblclick="selectFeature('pad_u3', true)" />`;
+                }).join('')
+              ).join('')}
+              <!-- Right-side connector pads (J1) -->
+              ${Array.from({length: 7}).map((_, i) => {
+                const y = 95 + i * 24;
+                return `<rect x="442" y="${y}" width="26" height="11" rx="2"
+                  fill="${padColor}"
+                  stroke="${showMask && !isRealistic ? '#10b981' : 'none'}" stroke-width="1.2" />`;
+              }).join('')}
+            </g>
+          ` : ''}
+
+          <!-- Silkscreen (Top) -->
+          ${showSilk ? `
+            <g stroke="#f8fafc" fill="none" opacity="${isRealistic ? 0.92 : 0.8}">
+              <rect x="122" y="102" width="102" height="102" rx="3" stroke-width="1.4" />
+              <circle cx="129" cy="109" r="2.2" fill="#f8fafc" />
+              <text x="124" y="96" fill="#f8fafc" stroke="none" font-size="11" font-family="monospace">U3</text>
+              <rect x="436" y="86" width="40" height="174" rx="2" stroke-width="1.2" stroke-dasharray="4 2" />
+              <text x="446" y="79" fill="#f8fafc" stroke="none" font-size="11" font-family="monospace">J1</text>
+            </g>
+          ` : ''}
+
+          <!-- X3 Component Courtyard Overlay -->
+          ${showCmp && !isRealistic ? `
+            <g stroke="#38bdf8" fill="rgba(56,189,248,0.06)" stroke-dasharray="3 3">
+              <rect x="116" y="96" width="114" height="114" rx="4" stroke-width="1" />
+              <line x1="168" y1="153" x2="178" y2="153" stroke-dasharray="none" stroke-width="1.2" />
+              <line x1="173" y1="148" x2="173" y2="158" stroke-dasharray="none" stroke-width="1.2" />
+            </g>
+          ` : ''}
+
+          <!-- Blind Vias (T01) -->
+          ${showBlind ? `
+            <g>
+              ${[[312,121],[345,165],[298,195],[380,121]].map(([x,y], idx) => {
+                const isSel = sel === 'via_t01' && idx === 0;
+                return `
+                  <circle cx="${x}" cy="${y}" r="${hlT01 || isSel ? 9 : 6}" fill="${isRealistic ? '#d4af37' : '#f472b6'}" opacity="${hlT01 ? 1 : 0.9}"
+                    stroke="${hlT01 || isSel ? '#ffffff' : 'none'}" stroke-width="2"
+                    class="pcb-feature" onclick="selectFeature('via_t01', false)" ondblclick="selectFeature('via_t01', true)" />
+                  <circle cx="${x}" cy="${y}" r="2.6" fill="#090c10" pointer-events="none" />
+                `;
+              }).join('')}
+            </g>
+          ` : ''}
+
+          <!-- PTH Drills (T02 / Mounting) -->
+          ${showPth ? `
+            <g>
+              ${[[90,62],[550,62],[90,298],[550,298]].map(([x,y]) => `
+                <circle cx="${x}" cy="${y}" r="11" fill="${isRealistic ? '#d4af37' : '#fde047'}" opacity="0.85" />
+                <circle cx="${x}" cy="${y}" r="7" fill="#070a0f" />
+              `).join('')}
+              ${[[515,120],[515,155],[515,190],[515,225]].map(([x,y]) => `
+                <circle cx="${x}" cy="${y}" r="${hlT02 ? 8.5 : 6.5}" fill="${isRealistic ? '#d4af37' : '#fde047'}"
+                  stroke="${hlT02 ? '#ffffff' : 'none'}" stroke-width="2" />
+                <circle cx="${x}" cy="${y}" r="3.2" fill="#070a0f" />
+              `).join('')}
+            </g>
+          ` : ''}
+
+          <!-- Measurement Ruler Overlay (Point-to-Point / Min Edge Gap) -->
+          ${state.rulerMode !== 'off' ? `
+            <g>
+              <line x1="210" y1="148" x2="312" y2="121" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 3" />
+              <circle cx="210" cy="148" r="4" fill="#38bdf8" />
+              <circle cx="312" cy="121" r="4" fill="#38bdf8" />
+              <rect x="224" y="95" width="166" height="24" rx="4" fill="rgba(15,23,42,0.92)" stroke="#38bdf8" stroke-width="1" />
+              <text x="232" y="111" fill="#e0f2fe" font-size="11" font-family="monospace">
+                ${state.rulerMode === 'gap' ? 'Min Gap: 0.142 mm (5.59 mil)' : 'Δ 4.82 mm · 189.8 mil (-14.8°)'}
+              </text>
+            </g>
+          ` : ''}
+
+          <!-- Diff Mode Legend Badge -->
+          ${isDiff ? `
+            <g transform="translate(72, 46)">
+              <rect width="235" height="24" rx="4" fill="rgba(15,23,42,0.88)" stroke="rgba(148,163,184,0.35)" />
+              <circle cx="14" cy="12" r="4" fill="#22c55e" /><text x="24" y="16" fill="#e2e8f0" font-size="10.5" font-family="sans-serif">Added (Rev B)</text>
+              <circle cx="110" cy="12" r="4" fill="#ef4444" /><text x="120" y="16" fill="#e2e8f0" font-size="10.5" font-family="sans-serif">Removed (Rev A)</text>
+            </g>
+          ` : ''}
+        </svg>
+        ${!overrideMode ? renderPickPopup() : ''}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 5. SHARED REUSABLE UI PANELS (Layers, Drills, Inspector, Diagnostics)
+    // =========================================================================
+    function renderLayersPanel(compact = false, expandable = false) {
+      return `
+        <div class="flex flex-col h-full">
+          <!-- Quick Presets -->
+          <div class="p-2 border-b border-[var(--border)] flex flex-wrap gap-1">
+            ${[["top","Top"],["bottom","Bot"],["copper","Copper"],["drills","Drills"],["all","All"]].map(([k,lbl]) => `
+              <button onclick="applyPreset('${k}')" class="px-2 py-0.5 text-[11px] rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] transition-colors">${lbl}</button>
+            `).join('')}
+          </div>
+          <!-- Layer Stackup List -->
+          <div class="flex-1 overflow-y-auto divide-y divide-[var(--border)]">
+            ${state.layers.map(l => {
+              const vis = isLayerVisible(l.id);
+              const isSolo = state.soloLayerId === l.id;
+              const isExpanded = expandable && state.expandedLayerId === l.id;
+              return `
+                <div class="${!vis ? 'opacity-45' : ''} ${isExpanded ? 'bg-[var(--background)]/50' : ''}">
+                  <div ${expandable ? `onclick="toggleExpandLayer('${l.id}')"` : ''} class="px-2.5 py-1.5 flex items-center gap-1.5 text-xs hover:bg-[var(--background)]/60 transition-colors ${expandable ? 'cursor-pointer' : ''}">
+                    <button onclick="event.stopPropagation(); toggleLayer('${l.id}')" title="Toggle visibility" class="w-4 h-4 flex items-center justify-center rounded border border-[var(--border)] text-[10px] shrink-0">
+                      ${vis ? '●' : ''}
+                    </button>
+                    <button onclick="event.stopPropagation(); toggleSolo('${l.id}')" title="Solo layer (Alt+Click)" class="px-1 py-0.2 rounded text-[10px] font-mono border shrink-0 ${isSolo ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'}">S</button>
+                    <span class="w-2.5 h-2.5 rounded-sm shrink-0 border border-white/20" style="background:${l.color}"></span>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="font-medium truncate">${l.name}</span>
+                        ${l.neg ? '<span class="px-1 rounded text-[9px] font-mono bg-amber-500/20 text-amber-400 border border-amber-500/30">NEG</span>' : ''}
+                      </div>
+                      ${!compact ? `
+                        <div class="flex items-center gap-1.5 text-[10px] text-[var(--muted-foreground)] mt-0.5">
+                          <span class="px-1 rounded bg-[var(--background)] border border-[var(--border)] font-mono">${l.badge}</span>
+                          <span class="truncate">${l.file}</span>
+                          <span class="ml-auto font-mono">${l.count}</span>
+                        </div>
+                      ` : ''}
+                    </div>
+                    ${l.mask ? `
+                      <button onclick="event.stopPropagation(); toggleMaskFilm('${l.id}')" title="Toggle Mask Film vs Openings" class="px-1.5 py-0.5 rounded text-[10px] border shrink-0 ${l.maskFilm ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' : 'border-[var(--border)] text-[var(--muted-foreground)]'}">Film</button>
+                    ` : ''}
+                    ${l.drill ? `
+                      <button onclick="event.stopPropagation(); openModal('excellon')" title="Excellon Format Override" class="px-1.5 py-0.5 rounded text-[10px] border border-[var(--border)] hover:border-[var(--primary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0">⚙</button>
+                    ` : ''}
+                    ${expandable ? `
+                      <button onclick="event.stopPropagation(); toggleExpandLayer('${l.id}')" title="Layer details" class="w-4 h-4 flex items-center justify-center rounded text-[10px] text-[var(--muted-foreground)] hover:text-[var(--foreground)] shrink-0">${isExpanded ? '▾' : '▸'}</button>
+                    ` : ''}
+                  </div>
+                  ${isExpanded ? `
+                    <div class="px-3 pb-2.5 pt-1 text-[11px] border-t border-[var(--border)]/60 bg-[var(--background)]/75 space-y-1.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] font-mono text-[10px]">${l.badge}</span>
+                        <span class="font-mono text-[10px] text-[var(--muted-foreground)]">${l.count} prims</span>
+                      </div>
+                      <div class="flex items-center justify-between text-[10.5px]">
+                        <span class="text-[var(--muted-foreground)]">File</span>
+                        <span class="font-mono truncate max-w-[155px]" title="${l.file}">${l.file}</span>
+                      </div>
+                      <div class="flex items-center justify-between text-[10.5px]">
+                        <span class="text-[var(--muted-foreground)]">Polarity</span>
+                        <span class="font-mono ${l.neg ? 'text-amber-400' : ''}">${l.neg ? 'Negative (Plane)' : 'Positive'}</span>
+                      </div>
+                      <div class="flex items-center gap-2 pt-0.5">
+                        <span class="text-[10.5px] text-[var(--muted-foreground)]">Opacity</span>
+                        <input type="range" min="10" max="100" value="${l.opacity}" onclick="event.stopPropagation()" oninput="setLayerOpacity('${l.id}', this.value)" class="flex-1 h-1 accent-[var(--primary)]" />
+                        <span id="op-${l.id}" class="font-mono text-[10px] w-7 text-right">${l.opacity}%</span>
+                      </div>
+                      ${l.drill ? `
+                        <button onclick="openModal('excellon')" class="w-full mt-1 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-[10.5px]">⚙ Excellon Format Override…</button>
+                      ` : ''}
+                      ${l.mask ? `
+                        <button onclick="toggleMaskFilm('${l.id}')" class="w-full mt-1 py-1 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-[10.5px]">${l.maskFilm ? '✓ Viewing Resist Film' : 'View as Resist Film'}</button>
+                      ` : ''}
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDrillsPanel(wide = false) {
+      if (wide) {
+        return `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 p-2.5 text-xs h-full overflow-y-auto">
+            <div class="lg:col-span-7">
+              <div class="font-semibold mb-1.5 flex items-center justify-between">
+                <span>Drill Tool Histogram <span class="text-[var(--muted-foreground)] font-normal">(Click row to highlight all on canvas)</span></span>
+                ${state.highlightedTool ? `<button onclick="highlightTool(null)" class="text-[11px] text-[var(--link)] hover:underline">Clear highlight (${state.highlightedTool})</button>` : ''}
+              </div>
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-[var(--border)] text-[11px] text-[var(--muted-foreground)]">
+                    <th class="py-1 pr-2">Tool</th><th class="py-1 pr-2">Diameter</th><th class="py-1 pr-2">Span</th><th class="py-1 pr-2">Type</th><th class="py-1 pr-2 text-right">Hits</th><th class="py-1 text-right">Slots</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)] font-mono text-[11px]">
+                  ${DRILLS_DATA.map(d => `
+                    <tr onclick="highlightTool('${d.tool}')" class="cursor-pointer hover:bg-[var(--background)] ${state.highlightedTool === d.tool ? 'bg-[var(--primary)]/15' : ''}">
+                      <td class="py-1 pr-2 font-semibold">${d.tool}</td>
+                      <td class="py-1 pr-2">${d.diaMm} mm <span class="text-[var(--muted-foreground)]">(${d.diaMil} mil)</span></td>
+                      <td class="py-1 pr-2">${d.span}</td>
+                      <td class="py-1 pr-2"><span class="px-1 rounded bg-[var(--background)] border border-[var(--border)]">${d.plated} ${d.type}</span></td>
+                      <td class="py-1 pr-2 text-right">${d.hits}</td>
+                      <td class="py-1 text-right">${d.slots}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+            <div class="lg:col-span-5 lg:border-l lg:border-[var(--border)] lg:pl-3">
+              <div class="font-semibold mb-1.5">Top Gerber Apertures</div>
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-[var(--border)] text-[11px] text-[var(--muted-foreground)]">
+                    <th class="py-1 pr-2">Code</th><th class="py-1 pr-2">Geometry</th><th class="py-1 pr-2">AperFunction</th><th class="py-1 text-right">Uses</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--border)] font-mono text-[11px]">
+                  ${APERTURES_DATA.map(a => `
+                    <tr class="hover:bg-[var(--background)]">
+                      <td class="py-1 pr-2 font-semibold">${a.code}</td>
+                      <td class="py-1 pr-2">${a.shape}</td>
+                      <td class="py-1 pr-2 text-[var(--muted-foreground)]">${a.func}</td>
+                      <td class="py-1 text-right">${a.count.toLocaleString()}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+
+      // Narrow sidebar version
+      return `
+        <div class="flex flex-col h-full overflow-y-auto p-2.5 space-y-3 text-xs">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="font-semibold">Drill Tools (5)</span>
+              ${state.highlightedTool ? `<button onclick="highlightTool(null)" class="text-[11px] text-[var(--link)]">Clear</button>` : '<span class="text-[10px] text-[var(--muted-foreground)]">Click to highlight</span>'}
+            </div>
+            <div class="space-y-1">
+              ${DRILLS_DATA.map(d => `
+                <button onclick="highlightTool('${d.tool}')" class="w-full text-left p-1.5 rounded border transition-colors ${state.highlightedTool === d.tool ? 'border-[var(--primary)] bg-[var(--primary)]/15' : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]/50'}">
+                  <div class="flex items-center justify-between font-mono text-[11px]">
+                    <span class="font-semibold">${d.tool} · ${d.diaMm} mm</span>
+                    <span class="text-[var(--muted-foreground)]">${d.hits} hits</span>
+                  </div>
+                  <div class="flex items-center justify-between text-[10px] text-[var(--muted-foreground)] mt-0.5">
+                    <span>${d.span} · ${d.plated} ${d.type}</span>
+                    <span>${d.diaMil} mil</span>
+                  </div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="font-semibold mb-1.5">Gerber Apertures</div>
+            <div class="space-y-1">
+              ${APERTURES_DATA.map(a => `
+                <div class="p-1.5 rounded border border-[var(--border)] bg-[var(--background)] text-[11px]">
+                  <div class="flex justify-between font-mono"><span class="font-semibold">${a.code}</span><span class="text-[var(--muted-foreground)]">${a.count.toLocaleString()}</span></div>
+                  <div class="text-[10px] text-[var(--muted-foreground)] truncate">${a.shape} · ${a.func}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderInspectorPanel() {
+      const f = FEATURES[state.selectedFeature];
+      const hasStack = state.pickStack.length > 1;
+      return `
+        <div class="p-3 text-xs space-y-3 overflow-y-auto h-full">
+          ${hasStack ? `
+            <div class="px-2 py-1.5 rounded border border-sky-500/35 bg-sky-500/10 flex items-center justify-between gap-1.5 text-[11px]">
+              <div class="flex items-center gap-1.5">
+                <span class="font-medium text-sky-400">Hit ${state.pickIndex + 1}/${state.pickStack.length}</span>
+                <kbd class="px-1 rounded bg-[var(--card)] border border-[var(--border)] font-mono text-[9.5px] text-[var(--muted-foreground)]">Tab</kbd>
+              </div>
+              <div class="flex items-center gap-1">
+                <button onclick="cyclePickStack(-1)" title="Previous overlapping (Shift+Tab)" class="px-1.5 py-0.2 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">◀</button>
+                <button onclick="cyclePickStack(1)" title="Next overlapping (Tab)" class="px-1.5 py-0.2 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)]">▶</button>
+                <button onclick="togglePickPopup()" title="Toggle cursor picker popup" class="px-1.5 py-0.2 rounded border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-[10px]">${state.pickPopupOpen ? 'Hide' : 'List'}</button>
+              </div>
+            </div>
+          ` : ''}
+          <div class="pb-2 border-b border-[var(--border)]">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold text-sm">${f.title}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--primary)]/15 text-[var(--primary)] border border-[var(--primary)]/30">${f.aperFunc}</span>
+            </div>
+            <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">${f.layer} · ${f.role}</div>
+          </div>
+
+          <div class="grid grid-cols-1 gap-2 font-mono text-[11px]">
+            <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)] space-y-1">
+              <div class="text-[10px] uppercase tracking-wider text-[var(--muted-foreground)] font-sans">Geometry &amp; Coordinates</div>
+              <div><span class="text-[var(--muted-foreground)]">Type:</span> ${f.type}</div>
+              <div><span class="text-[var(--muted-foreground)]">Pos (mm):</span> ${f.coordsMm}</div>
+              <div><span class="text-[var(--muted-foreground)]">Pos (mil):</span> ${f.coordsMil}</div>
+              <div><span class="text-[var(--muted-foreground)]">Dims:</span> ${f.dims}</div>
+              <div><span class="text-[var(--muted-foreground)]">Tool/Aper:</span> ${f.aperture}</div>
+            </div>
+
+            <div class="p-2 rounded bg-[var(--background)] border border-[var(--border)] space-y-1">
+              <div class="text-[10px] uppercase tracking-wider text-[var(--muted-foreground)] font-sans">Gerber X2 / X3 Attributes</div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Net (.N):</span> <span class="text-sky-400 font-semibold">${f.net}</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Comp (.C/.P):</span> <span>${f.component}</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Value/MPN:</span> <span class="truncate max-w-[140px]">${f.value}</span></div>
+              <div class="flex justify-between"><span class="text-[var(--muted-foreground)]">Footprint:</span> <span>${f.footprint}</span></div>
+            </div>
+          </div>
+
+          <div class="flex gap-1.5 pt-1">
+            <button onclick="cycleRuler()" class="flex-1 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-[11px]">Measure Gap</button>
+            <button onclick="openModal('palette')" class="flex-1 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-[11px]">Highlight Net</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDrcPanel() {
+      return `
+        <div class="p-2.5 text-xs space-y-2 overflow-y-auto h-full">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-semibold">DRC Violations (JLCPCB 10L)</span>
+            <span class="text-rose-400 font-mono">2 err · 1 warn</span>
+          </div>
+          ${DRC_VIOLATIONS.map(v => `
+            <div class="p-2 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer space-y-0.5">
+              <div class="flex items-center justify-between">
+                <span class="font-medium ${v.sev === 'error' ? 'text-rose-400' : 'text-amber-400'}">${v.sev === 'error' ? '✕' : '▲'} ${v.rule}</span>
+                <span class="font-mono text-[10px] text-[var(--muted-foreground)]">${v.layer}</span>
+              </div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">${v.desc}</div>
+              <div class="flex justify-between font-mono text-[10px] pt-0.5">
+                <span>${v.actual} <span class="text-[var(--muted-foreground)]">(min ${v.limit})</span></span>
+                <span class="text-[var(--link)]">${v.coord}</span>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderDiagnosticsContent() {
+      return `
+        <div class="divide-y divide-[var(--border)] text-xs font-mono">
+          ${WARNINGS.map(w => `
+            <div class="px-3 py-1.5 flex items-center gap-3 hover:bg-[var(--background)]">
+              <span class="px-1.5 py-0.5 rounded text-[10px] uppercase ${w.sev === 'warn' ? 'bg-amber-500/20 text-amber-400' : 'bg-sky-500/20 text-sky-400'}">${w.sev}</span>
+              <span class="text-[var(--muted-foreground)] shrink-0">${w.file}:${w.line}</span>
+              <span class="flex-1 font-sans text-[12px]">${w.msg}</span>
+              ${w.coord ? `<button class="text-[11px] text-[var(--link)] hover:underline shrink-0">Jump (${w.coord})</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderToolbarButtons() {
+      return `
+        <div class="flex items-center gap-1 text-xs">
+          <button onclick="cycleRuler()" class="px-2 py-1 rounded border transition-colors ${state.rulerMode !== 'off' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]'}">
+            📏 ${state.rulerMode === 'off' ? 'Ruler (M)' : (state.rulerMode === 'p2p' ? 'Ruler: P2P' : 'Ruler: Min Gap')}
+          </button>
+          <button onclick="toggleFlip()" class="px-2 py-1 rounded border transition-colors ${state.flipped ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'border-[var(--border)] bg-[var(--background)]'}">⇄ Flip (V)</button>
+          <button onclick="toggleGrid()" class="px-2 py-1 rounded border transition-colors ${state.gridOn ? 'border-[var(--primary)]/50 bg-[var(--background)]' : 'border-[var(--border)] bg-[var(--background)] opacity-60'}"># Grid (G)</button>
+        </div>
+      `;
+    }
+
+    function renderModeSwitcher() {
+      if (!state.showFuture) {
+        return `<span class="px-2 py-0.5 rounded text-[11px] bg-[var(--background)] border border-[var(--border)] text-[var(--muted-foreground)]">CAM X-Ray (v0.1)</span>`;
+      }
+      return `
+        <div class="inline-flex rounded border border-[var(--border)] bg-[var(--background)] p-0.5 text-[11px]">
+          ${[["xray","X-Ray"],["realistic","Realistic 2D"],["diff","Rev Diff"]].map(([m,lbl]) => `
+            <button onclick="setRenderMode('${m}')" class="px-2 py-0.5 rounded transition-colors ${state.renderMode === m ? 'bg-[var(--primary)] text-[var(--primary-foreground)] font-medium' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}">${lbl}</button>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderStatusBar() {
+      return `
+        <footer class="h-7 px-3 border-t border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between text-[11px] font-mono text-[var(--muted-foreground)] shrink-0">
+          <div class="flex items-center gap-3">
+            <span class="text-[var(--foreground)]">X: 42.150 mm  Y: 31.800 mm</span>
+            <span class="hidden sm:inline">(1659.45, 1251.97 mil)</span>
+            <button onclick="toggleUnits()" class="px-1.5 py-0.2 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">${state.units.toUpperCase()}</button>
+            <span class="px-1.5 rounded ${state.flipped ? 'bg-amber-500/20 text-amber-400' : 'bg-[var(--card)]'}">${state.flipped ? 'BOTTOM FLIPPED' : 'TOP VIEW'}</span>
+          </div>
+          <div class="flex items-center gap-3">
+            <button onclick="toggleDiagnostics()" class="px-1.5 py-0.2 rounded border border-amber-500/40 bg-amber-500/15 text-amber-400 hover:bg-amber-500/25">▲ 2 Warnings</button>
+            <span class="hidden md:inline">Zoom 420%</span>
+            <span class="text-emerald-400">0.8 ms · 120 FPS</span>
+          </div>
+        </footer>
+      `;
+    }
+
+    // =========================================================================
+    // 6. THREE DISTINCT LAYOUT CONCEPTS
+    // =========================================================================
+    function renderConceptA() {
+      return `
+        <!-- Top Toolbar -->
+        <div class="h-10 px-3 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 text-xs">
+            <button class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-medium">Open .zip</button>
+            <span class="font-mono text-[11px] text-[var(--muted-foreground)] hidden md:inline">${BOARD_INFO.name} (${BOARD_INFO.layersCount}L · ${BOARD_INFO.finish})</span>
+          </div>
+          <div class="flex items-center gap-2">
+            ${renderModeSwitcher()}
+            <div class="h-4 w-px bg-[var(--border)]"></div>
+            ${renderToolbarButtons()}
+            <button onclick="openModal('palette')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)]">🔍 Jump… <kbd class="ml-1 font-mono text-[10px]">Ctrl+K</kbd></button>
+          </div>
+        </div>
+
+        <!-- 3-Pane Body -->
+        <div class="flex-1 flex min-h-0 overflow-hidden">
+          <!-- Left Dock -->
+          <aside class="w-64 xl:w-72 border-r border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+            <div class="flex border-b border-[var(--border)] text-xs">
+              <button onclick="setLeftTab('layers')" class="flex-1 py-2 font-medium border-b-2 ${state.leftTab === 'layers' ? 'border-[var(--primary)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted-foreground)]'}">Layers (10)</button>
+              <button onclick="setLeftTab('drills')" class="flex-1 py-2 font-medium border-b-2 ${state.leftTab === 'drills' ? 'border-[var(--primary)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted-foreground)]'}">Drills &amp; Aper</button>
+            </div>
+            <div class="flex-1 min-h-0 overflow-hidden">
+              ${state.leftTab === 'layers' ? renderLayersPanel() : renderDrillsPanel(false)}
+            </div>
+          </aside>
+
+          <!-- Center Viewport + Optional Diagnostics Drawer -->
+          <section class="flex-1 flex flex-col min-w-0 relative">
+            <div class="flex-1 relative overflow-hidden">
+              ${renderPcbSvg()}
+            </div>
+            ${state.diagnosticsOpen ? `
+              <div class="h-36 border-t border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+                <div class="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between text-xs">
+                  <span class="font-semibold">Parse Warnings &amp; Pre-Flight Diagnostics</span>
+                  <button onclick="toggleDiagnostics()" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+                </div>
+                <div class="flex-1 overflow-y-auto">${renderDiagnosticsContent()}</div>
+              </div>
+            ` : ''}
+          </section>
+
+          <!-- Right Dock -->
+          <aside class="w-64 xl:w-72 border-l border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+            <div class="flex border-b border-[var(--border)] text-xs">
+              <button onclick="setRightTab('inspector')" class="flex-1 py-2 font-medium border-b-2 ${state.rightTab === 'inspector' ? 'border-[var(--primary)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted-foreground)]'}">Inspector</button>
+              ${state.showFuture ? `
+                <button onclick="setRightTab('drc')" class="flex-1 py-2 font-medium border-b-2 ${state.rightTab === 'drc' ? 'border-[var(--primary)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted-foreground)]'}">DRC (3)</button>
+              ` : ''}
+            </div>
+            <div class="flex-1 min-h-0 overflow-hidden">
+              ${state.rightTab === 'drc' && state.showFuture ? renderDrcPanel() : renderInspectorPanel()}
+            </div>
+          </aside>
+        </div>
+
+        ${renderStatusBar()}
+      `;
+    }
+
+    function renderConceptB() {
+      const f = FEATURES[state.selectedFeature];
+      return `
+        <!-- Ultra-slim Top Bar with Centered Command Bar -->
+        <div class="h-10 px-3 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="font-semibold">${BOARD_INFO.name}</span>
+            <span class="px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[10px] font-mono text-[var(--muted-foreground)]">${BOARD_INFO.layersCount}L · ${BOARD_INFO.sizeMm}</span>
+          </div>
+          <button onclick="openModal('palette')" class="w-64 md:w-80 px-3 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] flex items-center justify-between hover:border-[var(--primary)]">
+            <span>Jump to U3, DDR_CLK_P, D14, (x,y)…</span>
+            <kbd class="font-mono text-[10px]">Ctrl+K</kbd>
+          </button>
+          <div>${renderModeSwitcher()}</div>
+        </div>
+
+        <!-- Rail + Collapsible Drawer + Full-Bleed Canvas with Floating HUDs -->
+        <div class="flex-1 flex min-h-0 overflow-hidden relative">
+          <!-- Slim Activity Rail -->
+          <nav class="w-11 border-r border-[var(--border)] bg-[var(--sidebar)] flex flex-col items-center py-2 gap-1.5 shrink-0">
+            ${[
+              ["layers", "▤", "Layers"],
+              ["drills", "◎", "Drills & Apertures"],
+              ...(state.showFuture ? [["drc", "✓", "DRC Checks"]] : [])
+            ].map(([id, icon, title]) => `
+              <button onclick="toggleRail('${id}')" title="${title}" class="w-8 h-8 rounded-md flex items-center justify-center text-sm transition-colors ${state.railSection === id ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--card)]'}">${icon}</button>
+            `).join('')}
+          </nav>
+
+          <!-- Collapsible Single Drawer -->
+          ${state.railSection ? `
+            <aside class="w-64 border-r border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+              <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between text-xs">
+                <span class="font-semibold capitalize">${state.railSection === 'drills' ? 'Drills & Apertures' : state.railSection}</span>
+                <button onclick="toggleRail(null)" title="Collapse drawer" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">«</button>
+              </div>
+              <div class="flex-1 min-h-0 overflow-hidden">
+                ${state.railSection === 'layers' ? renderLayersPanel(true) : (state.railSection === 'drills' ? renderDrillsPanel(false) : renderDrcPanel())}
+              </div>
+            </aside>
+          ` : ''}
+
+          <!-- Full-Bleed Viewport -->
+          <section class="flex-1 relative overflow-hidden flex flex-col">
+            <div class="flex-1 relative overflow-hidden">
+              ${renderPcbSvg()}
+
+              <!-- Floating Top-Right Inspector HUD -->
+              <div class="absolute top-3 right-3 w-64 rounded-lg border border-white/15 bg-slate-950/88 backdrop-blur-md text-slate-100 p-3 shadow-xl text-xs space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-semibold truncate">${f.title}</span>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-sky-500/20 text-sky-300 border border-sky-400/30">${f.aperFunc}</span>
+                </div>
+                <div class="text-[11px] text-slate-400">${f.layer} · Net <span class="text-sky-300 font-mono">${f.net}</span></div>
+                <div class="font-mono text-[10.5px] text-slate-300 pt-1 border-t border-white/10 space-y-0.5">
+                  <div>${f.coordsMm}</div>
+                  <div class="text-slate-400">${f.dims}</div>
+                </div>
+              </div>
+
+              <!-- Floating Bottom-Center Tool Pill -->
+              <div class="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-white/15 bg-slate-950/88 backdrop-blur-md text-slate-100 px-2.5 py-1.5 shadow-xl flex items-center gap-1.5 text-xs">
+                <button onclick="cycleRuler()" class="px-2.5 py-0.5 rounded-full ${state.rulerMode !== 'off' ? 'bg-sky-500 text-slate-950 font-medium' : 'hover:bg-white/10'}">📏 ${state.rulerMode === 'off' ? 'Ruler' : (state.rulerMode === 'p2p' ? 'P2P' : 'Min Gap')}</button>
+                <button onclick="toggleFlip()" class="px-2.5 py-0.5 rounded-full ${state.flipped ? 'bg-sky-500 text-slate-950 font-medium' : 'hover:bg-white/10'}">⇄ Flip</button>
+                <button onclick="toggleGrid()" class="px-2.5 py-0.5 rounded-full ${state.gridOn ? 'bg-white/15' : 'hover:bg-white/10'}"># Grid</button>
+                <div class="h-3.5 w-px bg-white/15 mx-0.5"></div>
+                <button onclick="applyPreset('top')" class="px-2 py-0.5 rounded-full hover:bg-white/10 text-[11px]">Top</button>
+                <button onclick="applyPreset('copper')" class="px-2 py-0.5 rounded-full hover:bg-white/10 text-[11px]">Cu</button>
+                <button onclick="applyPreset('all')" class="px-2 py-0.5 rounded-full hover:bg-white/10 text-[11px]">All</button>
+              </div>
+            </div>
+
+            ${state.diagnosticsOpen ? `
+              <div class="h-32 border-t border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+                <div class="px-3 py-1 border-b border-[var(--border)] bg-[var(--sidebar)] flex justify-between text-xs">
+                  <span class="font-semibold">Diagnostics</span>
+                  <button onclick="toggleDiagnostics()">✕</button>
+                </div>
+                <div class="flex-1 overflow-y-auto">${renderDiagnosticsContent()}</div>
+              </div>
+            ` : ''}
+          </section>
+        </div>
+
+        ${renderStatusBar()}
+      `;
+    }
+
+    function renderConceptC() {
+      const f = FEATURES[state.selectedFeature];
+      return `
+        <!-- Engineering Header with .gbrjob Summary + Pre-Flight Chip -->
+        <div class="h-10 px-3 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="font-semibold">${BOARD_INFO.name}</span>
+            <span class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] text-[11px] font-mono text-[var(--muted-foreground)]">
+              <span>${BOARD_INFO.layersCount}L</span>·<span>${BOARD_INFO.thicknessMm}</span>·<span>${BOARD_INFO.finish}</span>·<span>${BOARD_INFO.maskColor}</span>
+            </span>
+            <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px]">✓ Profile Closed</span>
+          </div>
+          <div class="flex items-center gap-2">
+            ${state.showFuture ? `
+              <button onclick="toggleSplitView()" class="px-2 py-1 rounded border text-xs ${state.splitView ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'border-[var(--border)] bg-[var(--background)]'}">◫ Split Compare</button>
+            ` : ''}
+            ${renderModeSwitcher()}
+            ${renderToolbarButtons()}
+            <button onclick="openModal('palette')" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-xs font-mono">Ctrl+K</button>
+          </div>
+        </div>
+
+        <!-- Main Workspace: Left Stackup + Right (Viewport + Wide Bottom Deck) -->
+        <div class="flex-1 flex min-h-0 overflow-hidden">
+          <!-- Left Stackup Panel -->
+          <aside class="w-64 border-r border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+            <div class="px-3 py-2 border-b border-[var(--border)] text-xs font-semibold flex items-center justify-between">
+              <span>Layer Stackup (.gbrjob)</span>
+              <span class="text-[10px] font-mono text-[var(--muted-foreground)]">10 layers</span>
+            </div>
+            <div class="flex-1 min-h-0 overflow-hidden">${renderLayersPanel()}</div>
+          </aside>
+
+          <!-- Right Vertical Split: Viewport Top + Wide Engineering Deck Bottom -->
+          <div class="flex-1 flex flex-col min-w-0 min-h-0">
+            <!-- Viewport Area (Single or Split Compare) -->
+            <div class="flex-1 min-h-[260px] flex relative overflow-hidden">
+              <div class="flex-1 relative overflow-hidden">
+                ${renderPcbSvg(state.splitView ? 'xray' : null)}
+                ${state.splitView ? `<span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-slate-950/80 text-slate-200 text-[11px] font-mono border border-white/15">CAM X-Ray</span>` : ''}
+              </div>
+              ${state.splitView && state.showFuture ? `
+                <div class="flex-1 relative overflow-hidden border-l-2 border-[var(--primary)]">
+                  ${renderPcbSvg('realistic')}
+                  <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-slate-950/80 text-slate-200 text-[11px] font-mono border border-white/15">Realistic 2D Preview</span>
+                </div>
+              ` : ''}
+              <!-- Compact Inline Selection Strip -->
+              <div class="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded bg-slate-950/85 border border-white/15 text-slate-200 text-[11px] font-mono flex items-center justify-between gap-2 backdrop-blur-sm">
+                <div class="truncate"><strong class="text-white">${f.title}</strong> · ${f.layer} · <span class="text-sky-300">${f.net}</span> · ${f.dims}</div>
+                <span class="text-slate-400 shrink-0">${f.aperFunc}</span>
+              </div>
+            </div>
+
+            <!-- Wide Bottom Engineering Deck -->
+            <div class="h-52 border-t border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+              <div class="px-2 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center gap-1 text-xs">
+                ${[
+                  ["drills", "Drills & Apertures"],
+                  ["diagnostics", "Pre-Flight & Warnings (3)"],
+                  ["inspector", "Feature Inspector"],
+                  ...(state.showFuture ? [["drc", "DRC Violations (3)"]] : [])
+                ].map(([k, lbl]) => `
+                  <button onclick="setBottomTab('${k}')" class="px-3 py-1.5 font-medium border-b-2 transition-colors ${state.bottomTab === k ? 'border-[var(--primary)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}">${lbl}</button>
+                `).join('')}
+              </div>
+              <div class="flex-1 min-h-0 overflow-hidden">
+                ${state.bottomTab === 'drills' ? renderDrillsPanel(true) :
+                  state.bottomTab === 'diagnostics' ? `<div class="h-full overflow-y-auto">${renderDiagnosticsContent()}</div>` :
+                  state.bottomTab === 'drc' && state.showFuture ? renderDrcPanel() :
+                  renderInspectorPanel()}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        ${renderStatusBar()}
+      `;
+    }
+
+    function renderConceptD() {
+      const leftRail = state.railSection === 'drc' ? 'layers' : state.railSection;
+      return `
+        <!-- Top Toolbar (from A) -->
+        <div class="h-10 px-3 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2 text-xs">
+            <button onclick="openModal('import')" class="px-2.5 py-1 rounded border border-[var(--primary)]/50 bg-[var(--primary)]/10 hover:bg-[var(--primary)]/20 text-[var(--foreground)] font-medium">File → Import…</button>
+            <span class="font-mono text-[11px] text-[var(--muted-foreground)] hidden md:inline">${BOARD_INFO.name} (${BOARD_INFO.layersCount}L · ${BOARD_INFO.finish})</span>
+          </div>
+          <div class="flex items-center gap-2">
+            ${renderModeSwitcher()}
+            <div class="h-4 w-px bg-[var(--border)]"></div>
+            ${renderToolbarButtons()}
+            <button onclick="openModal('palette')" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)] hover:border-[var(--primary)]">🔍 Jump… <kbd class="ml-1 font-mono text-[10px]">Ctrl+K</kbd></button>
+          </div>
+        </div>
+
+        <!-- Body: Compact Left Rail & Drawer (from B) + Center Viewport + Right Dock (from A) -->
+        <div class="flex-1 flex min-h-0 overflow-hidden">
+          <!-- Slim Activity Rail (from B) -->
+          <nav class="w-11 border-r border-[var(--border)] bg-[var(--sidebar)] flex flex-col items-center py-2 gap-1.5 shrink-0">
+            ${[
+              ["layers", "▤", "Layers"],
+              ["drills", "◎", "Drills & Apertures"]
+            ].map(([id, icon, title]) => `
+              <button onclick="toggleRail('${id}')" title="${title}" class="w-8 h-8 rounded-md flex items-center justify-center text-sm transition-colors ${leftRail === id ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:bg-[var(--card)]'}">${icon}</button>
+            `).join('')}
+          </nav>
+
+          <!-- Collapsible Compact Left Drawer (from B) -->
+          ${leftRail ? `
+            <aside class="w-60 border-r border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+              <div class="px-3 py-2 border-b border-[var(--border)] flex items-center justify-between text-xs">
+                <span class="font-semibold">${leftRail === 'layers' ? 'Layers (10)' : 'Drills & Apertures'}</span>
+                <button onclick="toggleRail(null)" title="Collapse drawer" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">«</button>
+              </div>
+              <div class="flex-1 min-h-0 overflow-hidden">
+                ${leftRail === 'layers' ? renderLayersPanel(true, true) : renderDrillsPanel(false)}
+              </div>
+            </aside>
+          ` : ''}
+
+          <!-- Center Viewport + Collapsible Diagnostics Drawer (from A) -->
+          <section class="flex-1 flex flex-col min-w-0 relative">
+            <div class="flex-1 relative overflow-hidden">
+              ${renderPcbSvg()}
+            </div>
+            ${state.diagnosticsOpen ? `
+              <div class="h-36 border-t border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+                <div class="px-3 py-1.5 border-b border-[var(--border)] bg-[var(--sidebar)] flex items-center justify-between text-xs">
+                  <span class="font-semibold">Parse Warnings &amp; Pre-Flight Diagnostics</span>
+                  <button onclick="toggleDiagnostics()" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+                </div>
+                <div class="flex-1 overflow-y-auto">${renderDiagnosticsContent()}</div>
+              </div>
+            ` : ''}
+          </section>
+
+          <!-- Right Dock (from A) -->
+          <aside class="w-64 xl:w-72 border-l border-[var(--border)] bg-[var(--card)] flex flex-col shrink-0">
+            <div class="flex border-b border-[var(--border)] text-xs">
+              <button onclick="setRightTab('inspector')" class="flex-1 py-2 font-medium border-b-2 ${state.rightTab === 'inspector' ? 'border-[var(--primary)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted-foreground)]'}">Inspector</button>
+              ${state.showFuture ? `
+                <button onclick="setRightTab('drc')" class="flex-1 py-2 font-medium border-b-2 ${state.rightTab === 'drc' ? 'border-[var(--primary)] text-[var(--foreground)]' : 'border-transparent text-[var(--muted-foreground)]'}">DRC (3)</button>
+              ` : ''}
+            </div>
+            <div class="flex-1 min-h-0 overflow-hidden">
+              ${state.rightTab === 'drc' && state.showFuture ? renderDrcPanel() : renderInspectorPanel()}
+            </div>
+          </aside>
+        </div>
+
+        ${renderStatusBar()}
+      `;
+    }
+
+    // =========================================================================
+    // 7. MODALS (Ctrl+K Command Palette & Excellon Format Override Popover)
+    // =========================================================================
+    function renderModals() {
+      const root = document.getElementById("modal-root");
+      if (!state.modal) { root.innerHTML = ""; return; }
+
+      if (state.modal === "palette") {
+        root.innerHTML = `
+          <div onclick="openModal(null)" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-start justify-center pt-20 px-4">
+            <div onclick="event.stopPropagation()" class="w-full max-w-lg rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-2xl overflow-hidden text-xs">
+              <div class="p-3 border-b border-[var(--border)] flex items-center gap-2">
+                <span>🔍</span>
+                <input type="text" autofocus placeholder="Jump to component (U3), pin (U3.A12), net (DDR_CLK_P), tool (T01), or (x, y)…" class="flex-1 bg-transparent outline-none text-sm text-[var(--foreground)]" />
+                <kbd class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono text-[10px]">ESC</kbd>
+              </div>
+              <div class="divide-y divide-[var(--border)]">
+                <button onclick="selectFeature('pad_u3'); openModal(null)" class="w-full px-3 py-2 flex items-center justify-between hover:bg-[var(--background)] text-left">
+                  <div><span class="font-mono font-semibold">U3.A12</span> <span class="text-[var(--muted-foreground)]">— BGA SMD Pad · Net DDR_CLK_P</span></div>
+                  <span class="text-[10px] font-mono text-[var(--muted-foreground)]">Component / Pin</span>
+                </button>
+                <button onclick="selectFeature('trace_ddr'); openModal(null)" class="w-full px-3 py-2 flex items-center justify-between hover:bg-[var(--background)] text-left">
+                  <div><span class="font-mono font-semibold text-sky-400">DDR_CLK_P</span> <span class="text-[var(--muted-foreground)]">— Highlight across L1, L3</span></div>
+                  <span class="text-[10px] font-mono text-[var(--muted-foreground)]">Net</span>
+                </button>
+                <button onclick="highlightTool('T01'); openModal(null)" class="w-full px-3 py-2 flex items-center justify-between hover:bg-[var(--background)] text-left">
+                  <div><span class="font-mono font-semibold">T01 (0.150 mm)</span> <span class="text-[var(--muted-foreground)]">— Highlight 416 Blind Vias (L1–L2)</span></div>
+                  <span class="text-[10px] font-mono text-[var(--muted-foreground)]">Drill Tool</span>
+                </button>
+                <button onclick="openModal(null)" class="w-full px-3 py-2 flex items-center justify-between hover:bg-[var(--background)] text-left">
+                  <div><span class="font-mono font-semibold">42.15, 31.80</span> <span class="text-[var(--muted-foreground)]">— Pan to coordinate (mm)</span></div>
+                  <span class="text-[10px] font-mono text-[var(--muted-foreground)]">Coordinate</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.modal === "import") {
+        const importRows = [
+          { inc: true, file: "3306707-12_01_TOP.art", role: "Copper · L1 Top", units: "MM", digits: "3:5", zero: "LZ", src: "Allegro G04" },
+          { inc: true, file: "3306707-12_Board_outline.art", role: "Board Outline", units: "MM", digits: "3:5", zero: "LZ", src: "Allegro G04" },
+          { inc: true, file: "3306707-12_Assembly_bot.art", role: "Assembly · Bottom", units: "MM", digits: "3:5", zero: "LZ", src: "Allegro G04" },
+          { inc: true, file: "drill/3306707-12-1-8.drl", role: "Drill · 1–8 PTH", units: "METRIC", digits: "3:5", zero: "None", src: "nc_param.txt" },
+          { inc: true, file: "drill/3306707-12-1-8-np.drl", role: "Drill · 1–8 NPTH", units: "METRIC", digits: "3:5", zero: "None", src: "nc_param.txt" },
+          { inc: true, file: "drill/3306707-12_1-8_plated.rou", role: "Rout · 1–8 PTH", units: "METRIC", digits: "3:5", zero: "None", src: "nc_param.txt" },
+          { inc: false, file: "netlist/3306707-12.ipc", role: "IPC-D-356A Netlist (M2)", units: "MM", digits: "4 dec", zero: "—", src: "IPC Header" }
+        ];
+        root.innerHTML = `
+          <div onclick="openModal(null)" class="fixed inset-0 z-50 bg-black/55 backdrop-blur-[1px] flex items-center justify-center p-4">
+            <div onclick="event.stopPropagation()" class="w-full max-w-4xl rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-2xl overflow-hidden text-xs flex flex-col max-h-[85vh]">
+              <div class="px-4 py-3 border-b border-[var(--border)] bg-[var(--sidebar)] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="font-semibold text-sm">Import Design Package / Layers</div>
+                  <div class="text-[11px] text-[var(--muted-foreground)]">Review auto-detected roles and coordinate formats before loading</div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">+ .zip</button>
+                  <button class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">+ Folder</button>
+                  <button class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]">+ Files</button>
+                  <button onclick="openModal(null)" class="ml-2 text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-sm">✕</button>
+                </div>
+              </div>
+
+              <div class="px-4 py-2 border-b border-[var(--border)] bg-emerald-500/10 text-emerald-400 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                <span>✓ Companion metadata detected: <span class="font-mono">art_param.txt</span> (MM 3:5 LZ), <span class="font-mono">drill/nc_param.txt</span> (METRIC 3:5 None), <span class="font-mono">nc_tools_auto.txt</span></span>
+                <span class="font-mono text-[10px] opacity-80">8 etch layers (from .ipc)</span>
+              </div>
+
+              <div class="flex-1 overflow-auto p-3">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-[var(--border)] text-[11px] text-[var(--muted-foreground)]">
+                      <th class="py-1.5 pr-2 w-6"></th>
+                      <th class="py-1.5 pr-3">File</th>
+                      <th class="py-1.5 pr-3">Layer Role</th>
+                      <th class="py-1.5 pr-2">Units</th>
+                      <th class="py-1.5 pr-2">Digits</th>
+                      <th class="py-1.5 pr-2">Zero Supp.</th>
+                      <th class="py-1.5">Detected Via</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[var(--border)] text-[11.5px]">
+                    ${importRows.map(r => `
+                      <tr class="${r.inc ? '' : 'opacity-55'} hover:bg-[var(--background)]/60">
+                        <td class="py-1.5 pr-2"><input type="checkbox" ${r.inc ? 'checked' : ''} class="accent-[var(--primary)]" /></td>
+                        <td class="py-1.5 pr-3 font-mono text-[11px]">${r.file}</td>
+                        <td class="py-1.5 pr-3">
+                          <select class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-[11px]">
+                            <option selected>${r.role}</option>
+                            <option>Copper · Inner</option>
+                            <option>Solder Mask</option>
+                            <option>Silkscreen</option>
+                            <option>Drill · Blind/Buried</option>
+                            <option>Unknown</option>
+                          </select>
+                        </td>
+                        <td class="py-1.5 pr-2">
+                          <select class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono text-[11px]">
+                            <option selected>${r.units}</option>
+                            <option>${r.units === 'MM' || r.units === 'METRIC' ? 'INCH' : 'METRIC'}</option>
+                          </select>
+                        </td>
+                        <td class="py-1.5 pr-2">
+                          <input type="text" value="${r.digits}" class="w-12 px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono text-[11px]" />
+                        </td>
+                        <td class="py-1.5 pr-2">
+                          <select class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono text-[11px]">
+                            <option ${r.zero === 'None' ? 'selected' : ''}>None</option>
+                            <option ${r.zero === 'LZ' ? 'selected' : ''}>LZ</option>
+                            <option ${r.zero === 'TZ' ? 'selected' : ''}>TZ</option>
+                            ${r.zero === '—' ? '<option selected>—</option>' : ''}
+                          </select>
+                        </td>
+                        <td class="py-1.5"><span class="px-1.5 py-0.5 rounded bg-[var(--background)] border border-[var(--border)] font-mono text-[10px] text-[var(--muted-foreground)]">${r.src}</span></td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--sidebar)] flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-3 text-[11px]">
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="impmode" checked class="accent-[var(--primary)]" /> Replace current board</label>
+                  <label class="inline-flex items-center gap-1.5 cursor-pointer"><input type="radio" name="impmode" class="accent-[var(--primary)]" /> Append layers</label>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="openModal(null)" class="px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--background)]">Cancel</button>
+                  <button onclick="openModal(null)" class="px-3.5 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">Import 6 Layers</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (state.modal === "excellon") {
+        root.innerHTML = `
+          <div onclick="openModal(null)" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center px-4">
+            <div onclick="event.stopPropagation()" class="w-full max-w-sm rounded-lg border border-[var(--border)] bg-[var(--card)] shadow-2xl p-4 text-xs space-y-3">
+              <div class="flex items-center justify-between border-b border-[var(--border)] pb-2">
+                <div>
+                  <div class="font-semibold text-sm">Excellon Format Override</div>
+                  <div class="font-mono text-[11px] text-[var(--muted-foreground)]">Drills_PTH.drl (Live Re-parse)</div>
+                </div>
+                <button onclick="openModal(null)" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+              </div>
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)]">Units</span>
+                  <select class="w-full p-1.5 rounded border border-[var(--border)] bg-[var(--background)]">
+                    <option selected>INCH (Auto-detected)</option>
+                    <option>METRIC (mm)</option>
+                  </select>
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)]">Zero Suppression</span>
+                  <select class="w-full p-1.5 rounded border border-[var(--border)] bg-[var(--background)]">
+                    <option selected>TZ (Trailing Zeros)</option>
+                    <option>LZ (Leading Zeros)</option>
+                  </select>
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)]">Integer Digits</span>
+                  <input type="number" value="2" class="w-full p-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+                </label>
+                <label class="space-y-1">
+                  <span class="text-[var(--muted-foreground)]">Decimal Digits</span>
+                  <input type="number" value="4" class="w-full p-1.5 rounded border border-[var(--border)] bg-[var(--background)] font-mono" />
+                </label>
+              </div>
+              <div class="p-2 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px]">
+                ✓ Bounding box matches copper layers (0.01 mm delta)
+              </div>
+              <div class="flex justify-end gap-2 pt-1">
+                <button onclick="openModal(null)" class="px-3 py-1.5 rounded border border-[var(--border)] bg-[var(--background)]">Reset Auto</button>
+                <button onclick="openModal(null)" class="px-3 py-1.5 rounded bg-[var(--primary)] text-[var(--primary-foreground)] font-medium">Apply Live</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    // =========================================================================
+    // 8. INTERACTION HANDLERS & MAIN RENDER
+    // =========================================================================
+    window.setConcept = (c) => { state.concept = c; render(); };
+    window.setRenderMode = (m) => { state.renderMode = m; render(); };
+    window.setLeftTab = (t) => { state.leftTab = t; render(); };
+    window.setRightTab = (t) => { state.rightTab = t; render(); };
+    window.setBottomTab = (t) => { state.bottomTab = t; render(); };
+    window.toggleRail = (r) => { state.railSection = (state.railSection === r ? null : r); render(); };
+    window.toggleLayer = (id) => {
+      state.soloLayerId = null;
+      const l = state.layers.find(x => x.id === id);
+      if (l) l.visible = !l.visible;
+      render();
+    };
+    window.toggleSolo = (id) => { state.soloLayerId = (state.soloLayerId === id ? null : id); render(); };
+    window.toggleExpandLayer = (id) => { state.expandedLayerId = (state.expandedLayerId === id ? null : id); render(); };
+    window.setLayerOpacity = (id, val) => {
+      const l = state.layers.find(x => x.id === id);
+      if (l) l.opacity = Number(val);
+      const el = document.getElementById(`op-${id}`);
+      if (el) el.textContent = `${val}%`;
+    };
+    window.toggleMaskFilm = (id) => {
+      const l = state.layers.find(x => x.id === id);
+      if (l) l.maskFilm = !l.maskFilm;
+      render();
+    };
+    window.selectFeature = (id, openPopup = false) => {
+      const cfg = OVERLAP_STACKS[id] || { stack: [id], pos: null };
+      state.pickStack = cfg.stack;
+      state.pickIndex = 0;
+      state.selectedFeature = cfg.stack[0];
+      state.pickPopupPos = cfg.pos;
+      state.pickPopupOpen = openPopup && cfg.stack.length > 1;
+      render();
+    };
+    window.pickFromStack = (idx, closePopup) => {
+      if (idx < 0 || idx >= state.pickStack.length) return;
+      state.pickIndex = idx;
+      state.selectedFeature = state.pickStack[idx];
+      if (closePopup) state.pickPopupOpen = false;
+      render();
+    };
+    window.cyclePickStack = (dir) => {
+      if (state.pickStack.length <= 1) return;
+      state.pickIndex = (state.pickIndex + dir + state.pickStack.length) % state.pickStack.length;
+      state.selectedFeature = state.pickStack[state.pickIndex];
+      render();
+    };
+    window.dismissPickPopup = () => { state.pickPopupOpen = false; render(); };
+    window.togglePickPopup = () => { state.pickPopupOpen = !state.pickPopupOpen; render(); };
+    window.highlightTool = (tool) => { state.highlightedTool = (state.highlightedTool === tool ? null : tool); render(); };
+    window.cycleRuler = () => {
+      state.rulerMode = state.rulerMode === 'off' ? 'p2p' : (state.rulerMode === 'p2p' ? 'gap' : 'off');
+      render();
+    };
+    window.toggleFlip = () => { state.flipped = !state.flipped; render(); };
+    window.toggleGrid = () => { state.gridOn = !state.gridOn; render(); };
+    window.toggleUnits = () => { state.units = state.units === 'mm' ? 'mil' : 'mm'; render(); };
+    window.toggleDiagnostics = () => {
+      if (state.concept === 'C') { state.bottomTab = 'diagnostics'; }
+      else { state.diagnosticsOpen = !state.diagnosticsOpen; }
+      render();
+    };
+    window.toggleSplitView = () => { state.splitView = !state.splitView; render(); };
+    window.openModal = (m) => { state.modal = m; renderModals(); };
+    window.applyPreset = applyPreset;
+
+    function render() {
+      // Update header buttons
+      document.querySelectorAll(".concept-btn").forEach(btn => {
+        const active = btn.dataset.concept === state.concept;
+        btn.className = `concept-btn px-2.5 py-1 rounded font-medium transition-colors ${active ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}`;
+      });
+      const meta = CONCEPTS[state.concept];
+      document.getElementById("concept-tagline").textContent = meta.tagline;
+      document.getElementById("concept-desc").innerHTML = `<strong class="text-[var(--foreground)]">Concept ${state.concept} — ${meta.name}:</strong> ${meta.description}`;
+
+      const win = document.getElementById("app-window");
+      if (state.concept === "A") win.innerHTML = renderConceptA();
+      else if (state.concept === "B") win.innerHTML = renderConceptB();
+      else if (state.concept === "C") win.innerHTML = renderConceptC();
+      else win.innerHTML = renderConceptD();
+
+      renderModals();
+    }
+
+    // Wire top controls & keyboard shortcuts
+    document.getElementById("concept-tabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".concept-btn");
+      if (btn) setConcept(btn.dataset.concept);
+    });
+    document.getElementById("toggle-future").addEventListener("change", (e) => {
+      state.showFuture = e.target.checked;
+      if (!state.showFuture && state.renderMode !== "xray") state.renderMode = "xray";
+      render();
+    });
+    window.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openModal(state.modal === "palette" ? null : "palette");
+      } else if (e.key === "Tab" && !state.modal && state.pickStack.length > 1) {
+        e.preventDefault();
+        cyclePickStack(e.shiftKey ? -1 : 1);
+      } else if (e.key === "ArrowDown" && state.pickPopupOpen && state.pickStack.length > 1) {
+        e.preventDefault();
+        cyclePickStack(1);
+      } else if (e.key === "ArrowUp" && state.pickPopupOpen && state.pickStack.length > 1) {
+        e.preventDefault();
+        cyclePickStack(-1);
+      } else if (e.key === "Escape") {
+        if (state.modal) openModal(null);
+        else if (state.pickPopupOpen) dismissPickPopup();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+*.dSYM/
+
+# Keep Cargo.lock tracked (binary application workspace)
+
+# Local reference docs & private board test fixtures (used locally for testing, not committed)
+/reference/
+
+# Visual regression / test scratch outputs
+/target-test/
+/test-output/
+**/*.actual.png
+**/*.diff.png
+
+# Editor / IDE
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+Desktop.ini
