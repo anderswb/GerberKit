@@ -375,6 +375,17 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
             (3, LayerRole::Drawing(DrawingKind::Assembly))
         } else if upper.contains("NCLEGEND") || upper.contains("DRILL") {
             (3, LayerRole::Drawing(DrawingKind::DrillMap))
+        } else if upper.contains("Z-CTRL")
+            || upper.contains("ZCTRL")
+            || upper.contains("IMPEDANCE")
+            || upper.contains("STACKUP_FIGURE")
+            || upper.contains("DIMENSION")
+            || upper.contains("ASSEMBLY_DETAIL")
+            || upper.contains("ASSEMBLY_NOTES")
+            || upper.contains("DRAWING")
+            || upper.starts_with("MANUFACTURING/")
+        {
+            (3, LayerRole::Drawing(DrawingKind::Mechanical))
         } else if upper.contains("FABRICATION") || upper.contains("FAB") {
             (3, LayerRole::Drawing(DrawingKind::Fabrication))
         } else if upper.contains("DESIGN_OUTLINE")
@@ -389,6 +400,22 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
         if rank < best_rank {
             best_rank = rank;
             best_role = Some(role);
+        }
+    }
+
+    // If only a generic outline was matched, check Film Name for factory/mechanical info drawings.
+    if best_rank >= 4
+        && let Some(film) = &hdr.film_name
+    {
+        let u = film.to_ascii_uppercase();
+        if u.contains("MASTERDRAWING")
+            || u.contains("Z-CTRL")
+            || u.contains("ZCTRL")
+            || u.contains("IMPEDANCE")
+            || u.contains("MECH")
+            || u.contains("DRAWING")
+        {
+            best_role = Some(LayerRole::Drawing(DrawingKind::Mechanical));
         }
     }
 

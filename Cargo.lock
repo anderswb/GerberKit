@@ -1931,12 +1931,14 @@ dependencies = [
  "image",
  "lyon_tessellation",
  "pcb-geom",
+ "pcb-import",
  "pcb-ir",
  "pollster 1.0.3",
  "rayon",
  "thiserror 2.0.21",
  "tracing",
  "wgpu",
+ "zip",
 ]
 
 [[package]]
@@ -1951,6 +1953,7 @@ dependencies = [
  "pcb-import",
  "pcb-ir",
  "pcb-render",
+ "rayon",
  "rfd",
  "serde",
  "toml",

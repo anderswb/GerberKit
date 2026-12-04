@@ -12,6 +12,7 @@ pub mod gbrjob;
 pub mod gerber;
 pub mod gerber_macro;
 pub mod loader;
+pub mod pnp;
 pub mod profile;
 
 use std::path::PathBuf;
@@ -73,6 +74,7 @@ pub enum DetectedFileKind {
     Gerber,
     NcDrill,
     NcRout,
+    PickAndPlace,
     GerberJob,
     NetlistIpc356,
     CompanionParam,
@@ -150,11 +152,17 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         .copied()
         .filter(|f| matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout))
         .collect();
+    let pnp_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| f.kind == DetectedFileKind::PickAndPlace)
+        .collect();
 
     debug!(
         board = %plan.board_name,
         gerbers = gerber_files.len(),
         drills = drill_files.len(),
+        pnp = pnp_files.len(),
         "Importing staged board plan in parallel"
     );
 
@@ -240,7 +248,33 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         })
         .collect();
 
+    // Stage 3: Parse Pick-and-Place centroid files in parallel
+    let parsed_pnp: Vec<ParsedLayerBatch> = pnp_files
+        .par_iter()
+        .map(|sf| {
+            let mut interner = SymbolInterner::new();
+            let mut meta = MetaTable::new();
+            let display_name = layer_display_name(&sf.relative_path);
+            let layer = pnp::parse_pnp(
+                &sf.bytes,
+                LayerId(0),
+                display_name,
+                sf.relative_path.clone(),
+                sf.role,
+                &mut interner,
+                &mut meta,
+            );
+            ParsedLayerBatch {
+                layer,
+                interner,
+                meta,
+                warnings: Vec::new(),
+            }
+        })
+        .collect();
+
     parsed_batches.extend(parsed_drills);
+    parsed_batches.extend(parsed_pnp);
 
     // Stage 3: Merge per-layer interner & meta tables into the unified Board, sort stackup,
     // assign sequential LayerIds + default colors, and reconstruct BoardProfile.
@@ -309,6 +343,144 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
 
     board.recompute_bounds();
     Ok(board)
+}
+
+/// How an incoming [`Board`] should be combined with an already-loaded board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImportMode {
+    /// Replace the entire current board.
+    #[default]
+    Replace,
+    /// Append all incoming layers alongside existing ones (useful for comparison or missing files).
+    Append,
+    /// Overwrite existing layers matching by filename or layer name (preserving display settings)
+    /// and append any new layers.
+    OverwriteMatching,
+}
+
+/// Summary of layer indices modified by [`merge_board`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MergeReport {
+    /// Existing layer indices overwritten in-place.
+    pub overwritten_indices: Vec<usize>,
+    /// Newly appended layer indices.
+    pub appended_indices: Vec<usize>,
+}
+
+/// Merge an `incoming` [`Board`] into `target` according to `mode`, remapping all
+/// [`SymbolId`] and [`MetaId`] references into `target`'s tables.
+pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> MergeReport {
+    let mut report = MergeReport::default();
+
+    if mode == ImportMode::Replace {
+        let count = incoming.layers.len();
+        *target = incoming;
+        report.appended_indices = (0..count).collect();
+        return report;
+    }
+
+    let mut outline_overwritten = false;
+
+    for mut layer in incoming.layers {
+        remap_layer_tables(
+            &mut layer,
+            &incoming.interner,
+            &incoming.meta,
+            &mut target.interner,
+            &mut target.meta,
+        );
+
+        let matched_idx = if mode == ImportMode::OverwriteMatching {
+            find_matching_layer_index(&target.layers, &layer)
+        } else {
+            None
+        };
+
+        if let Some(idx) = matched_idx {
+            let prev_id = target.layers[idx].id;
+            let prev_display = target.layers[idx].display;
+            if matches!(layer.role, LayerRole::Outline { .. }) {
+                outline_overwritten = true;
+            }
+            layer.id = prev_id;
+            layer.display = prev_display;
+            target.layers[idx] = layer;
+            report.overwritten_indices.push(idx);
+        } else {
+            // Disambiguate duplicate layer names when appending (e.g. for revision comparison)
+            if target
+                .layers
+                .iter()
+                .any(|l| l.name.eq_ignore_ascii_case(&layer.name))
+            {
+                let base = layer.name.clone();
+                let mut suffix = 2u32;
+                loop {
+                    let candidate = format!("{base} ({suffix})");
+                    if !target
+                        .layers
+                        .iter()
+                        .any(|l| l.name.eq_ignore_ascii_case(&candidate))
+                    {
+                        layer.name = candidate;
+                        break;
+                    }
+                    suffix += 1;
+                }
+            }
+            let new_idx = target.layers.len();
+            layer.id = LayerId(new_idx as u32);
+            target.layers.push(layer);
+            report.appended_indices.push(new_idx);
+        }
+    }
+
+    target.warnings.extend(incoming.warnings);
+
+    if (target.profile.is_none() || outline_overwritten)
+        && let Some(outline_layer) = target
+            .layers
+            .iter()
+            .find(|l| matches!(l.role, LayerRole::Outline { .. }))
+    {
+        let mut prof_warnings = Vec::new();
+        target.profile = profile::reconstruct_board_profile(outline_layer, &mut prof_warnings);
+        target.warnings.extend(prof_warnings);
+    }
+
+    target.recompute_bounds();
+    report
+}
+
+fn find_matching_layer_index(existing: &[Layer], incoming: &Layer) -> Option<usize> {
+    let inc_base = incoming
+        .source_filename
+        .rsplit('/')
+        .next()
+        .unwrap_or(&incoming.source_filename);
+
+    // 1. Exact relative source_filename match
+    if let Some(idx) = existing
+        .iter()
+        .position(|l| l.source_filename.eq_ignore_ascii_case(&incoming.source_filename))
+    {
+        return Some(idx);
+    }
+    // 2. Basename match
+    if let Some(idx) = existing.iter().position(|l| {
+        let base = l
+            .source_filename
+            .rsplit('/')
+            .next()
+            .unwrap_or(&l.source_filename);
+        base.eq_ignore_ascii_case(inc_base)
+    }) {
+        return Some(idx);
+    }
+    // 3. Layer display name match
+    existing
+        .iter()
+        .position(|l| l.name.eq_ignore_ascii_case(&incoming.name))
 }
 
 fn layer_display_name(relative_path: &str) -> String {
@@ -417,6 +589,80 @@ fn remap_layer_tables(
     for block in &mut layer.blocks {
         for prim in &mut block.primitives {
             prim.meta_id = remap_meta(prim.meta_id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::loader::stage_raw_files;
+
+    fn sample_gerber(x_mm: i32) -> Vec<u8> {
+        format!(
+            "%FSLAX26Y26*%\n%MOMM*%\n%ADD10C,1.0*%\n%TO.N,NET_{x_mm}*%\nD10*\nX{}Y0D03*\nM02*\n",
+            x_mm * 1_000_000
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn merge_board_supports_append_and_overwrite_with_meta_remapping() {
+        let plan_a = stage_raw_files(
+            "rev_a".into(),
+            vec![RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: sample_gerber(1),
+            }],
+        )
+        .unwrap();
+        let mut board = import_plan(&plan_a).unwrap();
+        board.layers[0].display.color_rgb = [10, 20, 30];
+
+        // 1. Append same filename -> keeps both, disambiguates name, remaps net symbol
+        let plan_b = stage_raw_files(
+            "rev_b".into(),
+            vec![RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: sample_gerber(2),
+            }],
+        )
+        .unwrap();
+        let inc_b = import_plan(&plan_b).unwrap();
+        let rep_append = merge_board(&mut board, inc_b, ImportMode::Append);
+        assert_eq!(rep_append.overwritten_indices, Vec::<usize>::new());
+        assert_eq!(rep_append.appended_indices, vec![1]);
+        assert_eq!(board.layers.len(), 2);
+        assert_eq!(board.layers[1].name, "top (2)");
+        let meta1 = board.meta.get(board.layers[1].primitives[0].meta_id);
+        match &meta1.nets {
+            NetRef::Nets(syms) => {
+                assert_eq!(board.interner.resolve(syms[0]), Some("NET_2"));
+            }
+            other => panic!("expected remapped NET_2, got {other:?}"),
+        }
+
+        // 2. OverwriteMatching -> replaces layer 0 in-place and preserves custom color
+        let plan_c = stage_raw_files(
+            "rev_c".into(),
+            vec![RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: sample_gerber(3),
+            }],
+        )
+        .unwrap();
+        let inc_c = import_plan(&plan_c).unwrap();
+        let rep_over = merge_board(&mut board, inc_c, ImportMode::OverwriteMatching);
+        assert_eq!(rep_over.overwritten_indices, vec![0]);
+        assert!(rep_over.appended_indices.is_empty());
+        assert_eq!(board.layers.len(), 2);
+        assert_eq!(board.layers[0].display.color_rgb, [10, 20, 30]);
+        let meta0 = board.meta.get(board.layers[0].primitives[0].meta_id);
+        match &meta0.nets {
+            NetRef::Nets(syms) => {
+                assert_eq!(board.interner.resolve(syms[0]), Some("NET_3"));
+            }
+            other => panic!("expected remapped NET_3, got {other:?}"),
         }
     }
 }

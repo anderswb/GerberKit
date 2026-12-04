@@ -3,6 +3,8 @@
 mod app;
 mod config;
 mod import_dialog;
+mod panels;
+mod viewport;
 
 use tracing_subscriber::EnvFilter;
 

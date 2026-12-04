@@ -64,6 +64,14 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
         return DetectedFileKind::NcDrill;
     }
 
+    // Pick-and-Place centroid tables (e.g. Allegro `pnp/*.txt`)
+    let lower_text = text.to_ascii_lowercase();
+    if lower_text.contains("pick and place data")
+        || (lower_text.contains("refdes") && lower_text.contains("footprint"))
+    {
+        return DetectedFileKind::PickAndPlace;
+    }
+
     DetectedFileKind::Unknown
 }
 
@@ -129,6 +137,20 @@ pub fn classify_file(
     bytes: &[u8],
     gbrjob: Option<&GbrJobData>,
 ) -> (LayerRole, FilePolarity, DetectionSource) {
+    // Pick-and-Place files classify directly from their header/filename into Component layers
+    if kind == DetectedFileKind::PickAndPlace {
+        let side = crate::pnp::detect_pnp_side(relative_path, bytes);
+        let layer_index = match side {
+            Side::Top => 1,
+            Side::Bottom => 2,
+        };
+        return (
+            LayerRole::Component { side, layer_index },
+            FilePolarity::Positive,
+            DetectionSource::Filename,
+        );
+    }
+
     // Tier 1: .gbrjob FilesAttributes
     if let Some(job) = gbrjob
         && let Some(attr) = match_gbrjob_file(job, relative_path)
@@ -304,6 +326,23 @@ pub fn classify_filename(
                 span: LayerSpan::ThroughHole,
                 kind: drill_kind,
             },
+            FilePolarity::Positive,
+            DetectionSource::Filename,
+        );
+    }
+
+    // Mechanical / factory info drawings (must precede copper heuristics so e.g. Z-CTRL_*_L01
+    // or Masterdrawing are never mistaken for copper or board outline)
+    if lower.contains("z-ctrl")
+        || lower.contains("zctrl")
+        || basename.contains("impedance")
+        || basename.contains("masterdrawing")
+        || basename.contains("master_drawing")
+        || basename.contains("stackup")
+        || basename.contains("mech")
+    {
+        return (
+            LayerRole::Drawing(DrawingKind::Mechanical),
             FilePolarity::Positive,
             DetectionSource::Filename,
         );
@@ -541,7 +580,7 @@ pub fn default_polarity_for_role(role: LayerRole) -> FilePolarity {
 }
 
 /// Canonical stackup sort key (top-to-bottom):
-/// Drill/Rout -> Outline -> Top Silk/Paste/Mask/Component -> Copper L1..LN ->
+/// Drill/Rout -> Outline -> Top Component/Silk/Paste/Mask -> Copper L1..LN ->
 /// Bottom Mask/Paste/Silk/Component -> VScore -> Drawings -> Unknown.
 pub fn stackup_sort_key(role: LayerRole) -> (u8, u16, u8) {
     match role {
@@ -554,19 +593,19 @@ pub fn stackup_sort_key(role: LayerRole) -> (u8, u16, u8) {
             (0, if plated { 0 } else { 1 }, k)
         }
         LayerRole::Outline { .. } => (1, 0, 0),
-        LayerRole::Silkscreen {
-            side: Side::Top,
-            index,
-        } => (2, 0, index),
-        LayerRole::Paste { side: Side::Top } => (3, 0, 0),
-        LayerRole::SolderMask {
-            side: Side::Top,
-            index,
-        } => (4, 0, index),
         LayerRole::Component {
             side: Side::Top,
             layer_index,
-        } => (5, layer_index, 0),
+        } => (2, layer_index, 0),
+        LayerRole::Silkscreen {
+            side: Side::Top,
+            index,
+        } => (3, 0, index),
+        LayerRole::Paste { side: Side::Top } => (4, 0, 0),
+        LayerRole::SolderMask {
+            side: Side::Top,
+            index,
+        } => (5, 0, index),
         LayerRole::Copper { index, side, .. } => {
             let sub = match side {
                 CopperSide::Top => 0,
@@ -575,21 +614,31 @@ pub fn stackup_sort_key(role: LayerRole) -> (u8, u16, u8) {
             };
             (6, sub, 0)
         }
-        LayerRole::Component {
-            side: Side::Bottom,
-            layer_index,
-        } => (7, layer_index, 0),
         LayerRole::SolderMask {
             side: Side::Bottom,
             index,
-        } => (8, 0, index),
-        LayerRole::Paste { side: Side::Bottom } => (9, 0, 0),
+        } => (7, 0, index),
+        LayerRole::Paste { side: Side::Bottom } => (8, 0, 0),
         LayerRole::Silkscreen {
             side: Side::Bottom,
             index,
-        } => (10, 0, index),
+        } => (9, 0, index),
+        LayerRole::Component {
+            side: Side::Bottom,
+            layer_index,
+        } => (10, layer_index, 0),
         LayerRole::VScore { .. } => (11, 0, 0),
-        LayerRole::Drawing(_) => (12, 0, 0),
+        LayerRole::Drawing(kind) => {
+            let sub = match kind {
+                DrawingKind::Assembly => 0,
+                DrawingKind::DrillMap => 1,
+                DrawingKind::Fabrication => 2,
+                DrawingKind::Mechanical => 3,
+                DrawingKind::Array => 4,
+                DrawingKind::Other => 5,
+            };
+            (12, sub, 0)
+        }
         LayerRole::Unknown => (13, 0, 0),
     }
 }
@@ -641,7 +690,7 @@ pub fn default_display_for_role(role: LayerRole) -> LayerDisplay {
     LayerDisplay {
         color_rgb: rgb,
         opacity,
-        visible: true,
+        visible: !matches!(role, LayerRole::Drawing(_)),
         render_mask_film: false,
     }
 }

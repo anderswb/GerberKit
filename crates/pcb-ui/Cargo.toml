@@ -18,6 +18,7 @@ pcb-ir.workspace = true
 pcb-geom.workspace = true
 pcb-import.workspace = true
 pcb-render.workspace = true
+rayon.workspace = true
 directories.workspace = true
 eframe.workspace = true
 egui.workspace = true

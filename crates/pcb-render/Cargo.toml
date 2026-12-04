@@ -20,3 +20,7 @@ rayon.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 wgpu.workspace = true
+
+[dev-dependencies]
+pcb-import.workspace = true
+zip.workspace = true

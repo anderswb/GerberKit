@@ -32,6 +32,9 @@ pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
         } else if is_zip(path) {
             collect_zip(path, &mut raw_files)?;
         } else if path.is_file() {
+            if is_ignored_path(path) {
+                continue;
+            }
             let bytes = fs::read(path).map_err(|source| ImportError::Io {
                 path: path.clone(),
                 source,
@@ -60,6 +63,10 @@ pub fn stage_raw_files(
     mut board_name: String,
     raw_files: Vec<RawSourceFile>,
 ) -> Result<ImportPlan, ImportError> {
+    let raw_files: Vec<RawSourceFile> = raw_files
+        .into_iter()
+        .filter(|rf| !is_ignored_name(&rf.relative_path))
+        .collect();
     if raw_files.is_empty() {
         return Err(ImportError::EmptyInput);
     }
@@ -147,10 +154,16 @@ pub fn stage_raw_files(
     for (rf, kind) in tagged {
         let include = matches!(
             kind,
-            DetectedFileKind::Gerber | DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+            DetectedFileKind::Gerber
+                | DetectedFileKind::NcDrill
+                | DetectedFileKind::NcRout
+                | DetectedFileKind::PickAndPlace
         );
         let (role, polarity, mut detection_source) = match kind {
-            DetectedFileKind::Gerber | DetectedFileKind::NcDrill | DetectedFileKind::NcRout => {
+            DetectedFileKind::Gerber
+            | DetectedFileKind::NcDrill
+            | DetectedFileKind::NcRout
+            | DetectedFileKind::PickAndPlace => {
                 classify::classify_file(&rf.relative_path, kind, &rf.bytes, gbrjob.as_ref())
             }
             _ => (
@@ -197,6 +210,30 @@ pub fn stage_raw_files(
         }),
     };
 
+    // Normalize placeholder bottom copper index (`99`) during staging so the Import Review
+    // Dialog immediately displays the real bottom layer number (e.g. `L8 Copper Bottom`).
+    let copper_count = specs
+        .as_ref()
+        .and_then(|s| s.copper_layer_count)
+        .unwrap_or_else(|| {
+            files
+                .iter()
+                .filter(|f| matches!(f.role, LayerRole::Copper { .. }))
+                .count() as u16
+        })
+        .max(2);
+    for file in &mut files {
+        if let LayerRole::Copper {
+            index,
+            side: pcb_ir::CopperSide::Bottom,
+            ..
+        } = &mut file.role
+            && *index == 99
+        {
+            *index = copper_count;
+        }
+    }
+
     Ok(ImportPlan {
         board_name,
         specs,
@@ -210,6 +247,18 @@ fn is_zip(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+}
+
+fn is_ignored_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
+fn is_ignored_name(name: &str) -> bool {
+    name.rsplit('.')
+        .next()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf") && name.contains('.'))
 }
 
 fn collect_dir(root: &Path, dir: &Path, out: &mut Vec<RawSourceFile>) -> Result<(), ImportError> {
@@ -226,6 +275,9 @@ fn collect_dir(root: &Path, dir: &Path, out: &mut Vec<RawSourceFile>) -> Result<
         if path.is_dir() {
             collect_dir(root, &path, out)?;
         } else if path.is_file() {
+            if is_ignored_path(&path) {
+                continue;
+            }
             let bytes = fs::read(&path).map_err(|source| ImportError::Io {
                 path: path.clone(),
                 source,
@@ -261,9 +313,12 @@ fn collect_zip(path: &Path, out: &mut Vec<RawSourceFile>) -> Result<(), ImportEr
         if entry.is_dir() {
             continue;
         }
-        // Skip macOS AppleDouble resource forks inside zip archives
+        // Skip macOS AppleDouble resource forks and PDF documentation files inside zip archives
         let name = entry.name().replace('\\', "/");
-        if name.starts_with("__MACOSX/") || name.rsplit('/').next().is_some_and(|b| b.starts_with("._")) {
+        if name.starts_with("__MACOSX/")
+            || name.rsplit('/').next().is_some_and(|b| b.starts_with("._"))
+            || is_ignored_name(&name)
+        {
             continue;
         }
         let mut bytes = Vec::with_capacity(entry.size() as usize);
@@ -277,4 +332,30 @@ fn collect_zip(path: &Path, out: &mut Vec<RawSourceFile>) -> Result<(), ImportEr
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_pdf_files_during_staging() {
+        let raw = vec![
+            RawSourceFile {
+                relative_path: "docs/fabrication_drawing.PDF".into(),
+                bytes: b"%PDF-1.7\n".to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "assembly.pdf".into(),
+                bytes: b"%PDF-1.4\n".to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: b"%FSLAX26Y26*%\n%MOMM*%\n%ADD10C,1.0*%\nD10*\nX0Y0D03*\nM02*\n".to_vec(),
+            },
+        ];
+        let plan = stage_raw_files("test_board".into(), raw).expect("stage without pdfs");
+        assert_eq!(plan.files.len(), 1);
+        assert_eq!(plan.files[0].relative_path, "top.gtl");
+    }
 }

@@ -1,13 +1,34 @@
 //! Hybrid Workbench `egui` desktop shell (`GerberToolkitApp`).
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
-use pcb_import::{import_plan, stage_paths};
-use pcb_ir::{Board, ParseWarning, PointNm};
+use egui::{Color32, Key, Pos2, Rect, Sense};
+use pcb_geom::{EdgeGapResult, LayerSpatialIndex, SnapTarget, find_nearest_snap, min_edge_gap};
+use pcb_import::allegro::AllegroCompanionData;
+use pcb_import::excellon::parse_excellon_with_companion;
+use pcb_import::{
+    DetectedFileKind, ImportMode, ImportPlan, import_plan, merge_board, stage_paths,
+};
+use pcb_ir::coords::{nm_to_mil, nm_to_mm};
+use pcb_ir::{Board, LayerDisplay, NetRef, ParseWarning, PointNm, WarningCategory, WarningSeverity};
 use pcb_render::Camera2D;
+use rayon::prelude::*;
 
 use crate::config::{DisplayUnit, ThemeMode, UserConfig};
 use crate::import_dialog::ImportDialogState;
+use crate::panels::{
+    LayerPanelAction, NcLayerSource, PaletteAction, ToolHighlight, apply_layer_preset,
+    collect_highlighted_features, primitive_kind_title, show_command_palette,
+    show_drills_and_apertures_panel, show_inspector_panel, show_layers_panel,
+};
+use crate::viewport::{
+    BoardViewportCallback, init_gpu_resource, paint_edge_gap_ruler, paint_feature_highlights,
+    paint_grid, paint_p2p_ruler, paint_snap_indicator, screen_to_world,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LeftTab {
@@ -22,21 +43,81 @@ enum RulerMode {
     MinEdgeGap,
 }
 
+struct CompletedImport {
+    board: Board,
+    spatial_indices: Vec<LayerSpatialIndex>,
+    nc_sources: Vec<Option<NcLayerSource>>,
+    companion: AllegroCompanionData,
+    mode: ImportMode,
+}
+
 pub struct GerberToolkitApp {
     config: UserConfig,
-    board: Option<Board>,
+    board: Option<Arc<Board>>,
+    board_gen: u64,
+    layer_revs: Vec<u64>,
+    layer_displays: Vec<LayerDisplay>,
+    spatial_indices: Vec<LayerSpatialIndex>,
+    nc_sources: Vec<Option<NcLayerSource>>,
+    companion: AllegroCompanionData,
+
+    // Background import job
+    pending_import: Option<Receiver<Result<CompletedImport, String>>>,
+    pending_import_name: Option<String>,
+
+    // Camera & viewport state
     camera: Camera2D,
+    prev_camera: Camera2D,
+    last_camera_motion: Option<Instant>,
+    last_viewport_rect: Rect,
+    last_ppp: f32,
+    needs_fit_on_next_frame: bool,
+
+    // Panels & tools
     left_tab: LeftTab,
     left_drawer_open: bool,
     diagnostics_open: bool,
+    diagnostics_file_filter: String,
+    expanded_layers: Vec<bool>,
+    solo_layer: Option<usize>,
+    pre_solo_visibility: Vec<bool>,
+    format_popover_layer: Option<usize>,
+
+    // Selection & overlapping hits
+    overlap_stack: Vec<(usize, usize)>,
+    overlap_index: usize,
+    overlap_popup_pos: Option<Pos2>,
+
+    // Drills & Apertures highlight
+    tool_highlight: ToolHighlight,
+    highlighted_features: Vec<(usize, usize)>,
+    highlight_zoom_cursor: usize,
+
+    // Dual-mode measurement ruler
     ruler_mode: RulerMode,
+    p2p_start: Option<PointNm>,
+    p2p_end: Option<PointNm>,
+    active_snap: Option<SnapTarget>,
+    gap_feature_a: Option<(usize, usize)>,
+    gap_feature_b: Option<(usize, usize)>,
+    gap_result: Option<EdgeGapResult>,
+
+    // Command & Jump Palette
+    palette_open: bool,
+    palette_query: String,
+
+    // Status bar telemetry
     cursor_world_nm: PointNm,
+    last_frame_instant: Instant,
+    smoothed_frame_ms: f32,
     startup_warnings: Vec<ParseWarning>,
     import_dialog: ImportDialogState,
 }
 
 impl GerberToolkitApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        init_gpu_resource(cc);
+
         let (config, config_warning) = UserConfig::load();
         match config.appearance.theme {
             ThemeMode::Dark => cc.egui_ctx.set_visuals(egui::Visuals::dark()),
@@ -52,12 +133,46 @@ impl GerberToolkitApp {
         Self {
             config,
             board: None,
+            board_gen: 0,
+            layer_revs: Vec::new(),
+            layer_displays: Vec::new(),
+            spatial_indices: Vec::new(),
+            nc_sources: Vec::new(),
+            companion: AllegroCompanionData::default(),
+            pending_import: None,
+            pending_import_name: None,
             camera: Camera2D::default(),
+            prev_camera: Camera2D::default(),
+            last_camera_motion: None,
+            last_viewport_rect: Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0)),
+            last_ppp: 1.0,
+            needs_fit_on_next_frame: false,
             left_tab: LeftTab::Layers,
             left_drawer_open: true,
             diagnostics_open: false,
+            diagnostics_file_filter: String::new(),
+            expanded_layers: Vec::new(),
+            solo_layer: None,
+            pre_solo_visibility: Vec::new(),
+            format_popover_layer: None,
+            overlap_stack: Vec::new(),
+            overlap_index: 0,
+            overlap_popup_pos: None,
+            tool_highlight: ToolHighlight::None,
+            highlighted_features: Vec::new(),
+            highlight_zoom_cursor: 0,
             ruler_mode: RulerMode::Off,
+            p2p_start: None,
+            p2p_end: None,
+            active_snap: None,
+            gap_feature_a: None,
+            gap_feature_b: None,
+            gap_result: None,
+            palette_open: false,
+            palette_query: String::new(),
             cursor_world_nm: PointNm::ZERO,
+            last_frame_instant: Instant::now(),
+            smoothed_frame_ms: 16.6,
             startup_warnings,
             import_dialog: ImportDialogState::default(),
         }
@@ -72,10 +187,213 @@ impl GerberToolkitApp {
             return;
         }
         match stage_paths(paths) {
-            Ok(plan) => self.import_dialog.stage(plan),
+            Ok(plan) => self.import_dialog.stage(plan, self.board.as_deref()),
             Err(err) => {
-                tracing::warn!("Import staging failed: {err}");
+                self.startup_warnings.push(ParseWarning {
+                    file: paths[0].display().to_string(),
+                    line: None,
+                    severity: WarningSeverity::Error,
+                    category: WarningCategory::Syntax,
+                    message: format!("Import staging failed: {err}"),
+                    location_nm: None,
+                });
+                self.diagnostics_open = true;
             }
+        }
+    }
+
+    fn start_background_import(
+        &mut self,
+        plan: ImportPlan,
+        mode: ImportMode,
+        ctx: egui::Context,
+    ) {
+        let board_name = plan.board_name.clone();
+        let (tx, rx) = mpsc::channel();
+        self.pending_import = Some(rx);
+        self.pending_import_name = Some(board_name);
+
+        std::thread::spawn(move || {
+            let result = import_plan(&plan)
+                .map_err(|e| e.to_string())
+                .map(|board| {
+                    // Build per-layer spatial R-trees in parallel via rayon off the UI thread
+                    let spatial_indices: Vec<LayerSpatialIndex> = board
+                        .layers
+                        .par_iter()
+                        .map(LayerSpatialIndex::from_layer)
+                        .collect();
+
+                    // Map NC drill/rout raw bytes & formats to each parsed layer for live overrides
+                    let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
+                    for sf in &plan.files {
+                        if sf.include
+                            && matches!(
+                                sf.kind,
+                                DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+                            )
+                            && let Some(fmt) = sf.format
+                        {
+                            nc_by_file.insert(
+                                sf.relative_path.clone(),
+                                NcLayerSource {
+                                    bytes: sf.bytes.clone(),
+                                    format: fmt,
+                                },
+                            );
+                        }
+                    }
+                    let nc_sources = board
+                        .layers
+                        .iter()
+                        .map(|l| nc_by_file.get(&l.source_filename).cloned())
+                        .collect();
+
+                    CompletedImport {
+                        board,
+                        spatial_indices,
+                        nc_sources,
+                        companion: plan.companion.clone(),
+                        mode,
+                    }
+                });
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_background_import(&mut self) {
+        let Some(rx) = &self.pending_import else {
+            return;
+        };
+        let Ok(result) = rx.try_recv() else {
+            return;
+        };
+        self.pending_import = None;
+        self.pending_import_name = None;
+
+        match result {
+            Ok(mut done) => {
+                let default_opacity = self.config.appearance.default_layer_opacity.clamp(0.05, 1.0);
+                for layer in &mut done.board.layers {
+                    layer.display.opacity = default_opacity;
+                }
+
+                if done.mode == ImportMode::Replace || self.board.is_none() {
+                    let layer_displays: Vec<LayerDisplay> =
+                        done.board.layers.iter().map(|l| l.display).collect();
+                    let n = done.board.layers.len();
+                    self.board = Some(Arc::new(done.board));
+                    self.board_gen = self.board_gen.wrapping_add(1);
+                    self.layer_revs = vec![1; n];
+                    self.layer_displays = layer_displays;
+                    self.spatial_indices = done.spatial_indices;
+                    self.nc_sources = done.nc_sources;
+                    self.companion = done.companion;
+                    self.expanded_layers = vec![false; n];
+                    self.solo_layer = None;
+                    self.pre_solo_visibility.clear();
+                    self.format_popover_layer = None;
+                    self.clear_selection_and_tools();
+                    self.needs_fit_on_next_frame = true;
+                } else if let Some(board_arc) = &mut self.board {
+                    // Incremental Append or OverwriteMatching: preserve camera, colors, and visibility.
+                    let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
+                    for (layer, nc) in done.board.layers.iter().zip(done.nc_sources) {
+                        if let Some(src) = nc {
+                            nc_by_file.insert(layer.source_filename.clone(), src);
+                        }
+                    }
+
+                    let board = Arc::make_mut(board_arc);
+                    let report = merge_board(board, done.board, done.mode);
+
+                    // Update companion metadata if the incoming package supplied any
+                    if done.companion.art_param.is_some() {
+                        self.companion.art_param = done.companion.art_param;
+                    }
+                    if done.companion.nc_param.is_some() {
+                        self.companion.nc_param = done.companion.nc_param;
+                    }
+                    self.companion.drill_tools.extend(done.companion.drill_tools);
+                    self.companion.rout_tools.extend(done.companion.rout_tools);
+
+                    for &idx in &report.overwritten_indices {
+                        if let Some(layer) = board.layers.get(idx) {
+                            if let Some(si) = self.spatial_indices.get_mut(idx) {
+                                *si = LayerSpatialIndex::from_layer(layer);
+                            }
+                            if let Some(nc_slot) = self.nc_sources.get_mut(idx) {
+                                *nc_slot = nc_by_file.get(&layer.source_filename).cloned();
+                            }
+                            if let Some(rev) = self.layer_revs.get_mut(idx) {
+                                *rev = rev.wrapping_add(1);
+                            }
+                        }
+                    }
+                    for &idx in &report.appended_indices {
+                        if let Some(layer) = board.layers.get(idx) {
+                            self.spatial_indices
+                                .push(LayerSpatialIndex::from_layer(layer));
+                            self.layer_displays.push(layer.display);
+                            self.nc_sources
+                                .push(nc_by_file.get(&layer.source_filename).cloned());
+                            self.expanded_layers.push(false);
+                            self.layer_revs.push(1);
+                        }
+                    }
+                    self.board_gen = self.board_gen.wrapping_add(1);
+                    self.solo_layer = None;
+                    self.pre_solo_visibility.clear();
+                }
+            }
+            Err(err) => {
+                self.startup_warnings.push(ParseWarning {
+                    file: "Import".into(),
+                    line: None,
+                    severity: WarningSeverity::Error,
+                    category: WarningCategory::Syntax,
+                    message: format!("Board import failed: {err}"),
+                    location_nm: None,
+                });
+                self.diagnostics_open = true;
+            }
+        }
+    }
+
+    fn clear_selection_and_tools(&mut self) {
+        self.overlap_stack.clear();
+        self.overlap_index = 0;
+        self.overlap_popup_pos = None;
+        self.tool_highlight = ToolHighlight::None;
+        self.highlighted_features.clear();
+        self.highlight_zoom_cursor = 0;
+        self.ruler_mode = RulerMode::Off;
+        self.p2p_start = None;
+        self.p2p_end = None;
+        self.active_snap = None;
+        self.gap_feature_a = None;
+        self.gap_feature_b = None;
+        self.gap_result = None;
+    }
+
+    fn fit_board_to_view(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let Some(bbox) = board.bbox else {
+            return;
+        };
+        let w_px = (self.last_viewport_rect.width() * self.last_ppp).max(1.0) as f64;
+        let h_px = (self.last_viewport_rect.height() * self.last_ppp).max(1.0) as f64;
+        self.camera.fit_bbox(bbox, w_px, h_px, 0.05);
+    }
+
+    fn jump_camera_to(&mut self, pt: PointNm) {
+        self.camera.center_x_nm = pt.x as f64;
+        self.camera.center_y_nm = pt.y as f64;
+        if self.camera.nm_per_pixel > 25_000.0 {
+            self.camera.nm_per_pixel = 10_000.0; // zoom in to ~10 um/px
         }
     }
 
@@ -96,11 +414,218 @@ impl GerberToolkitApp {
             self.stage_import_paths(&[folder]);
         }
     }
+
+    fn hit_test_all_visible(&self, world_pt: PointNm) -> Vec<(usize, usize)> {
+        let Some(board) = &self.board else {
+            return Vec::new();
+        };
+        let tol_nm = (4.0 * self.camera.nm_per_pixel).round() as i64;
+        let mut hits = Vec::new();
+        for (li, layer) in board.layers.iter().enumerate() {
+            if !self.layer_displays.get(li).is_some_and(|d| d.visible) {
+                continue;
+            }
+            if let Some(index) = self.spatial_indices.get(li)
+                && let Some(hit) = index.hit_test_layer(layer, world_pt, tol_nm)
+            {
+                hits.push((li, hit.primitive_index));
+            }
+        }
+        hits
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() {
+            return;
+        }
+        let kb = self.config.keybindings.clone();
+
+        if shortcut_pressed(ctx, &kb.command_palette) || ctx.input(|i| i.key_pressed(Key::Slash)) {
+            self.palette_open = true;
+            return;
+        }
+        if shortcut_pressed(ctx, &kb.search) {
+            self.palette_open = true;
+            return;
+        }
+        if shortcut_pressed(ctx, &kb.cancel) {
+            if self.palette_open {
+                self.palette_open = false;
+            } else if self.overlap_popup_pos.is_some() {
+                self.overlap_popup_pos = None;
+            } else {
+                self.clear_selection_and_tools();
+            }
+            return;
+        }
+        if shortcut_pressed(ctx, &kb.fit_view) {
+            self.fit_board_to_view();
+        }
+        if shortcut_pressed(ctx, &kb.flip_view) {
+            self.camera.flipped_x = !self.camera.flipped_x;
+        }
+        if shortcut_pressed(ctx, &kb.toggle_grid) {
+            self.config.viewport.show_grid = !self.config.viewport.show_grid;
+        }
+        if shortcut_pressed(ctx, &kb.ruler_cycle_mode) {
+            self.ruler_mode = match self.ruler_mode {
+                RulerMode::Off | RulerMode::MinEdgeGap => RulerMode::PointToPoint,
+                RulerMode::PointToPoint => RulerMode::MinEdgeGap,
+            };
+            self.p2p_start = None;
+            self.p2p_end = None;
+            self.gap_feature_a = None;
+            self.gap_feature_b = None;
+            self.gap_result = None;
+        } else if shortcut_pressed(ctx, &kb.ruler_toggle) {
+            self.ruler_mode = if self.ruler_mode == RulerMode::Off {
+                RulerMode::PointToPoint
+            } else {
+                RulerMode::Off
+            };
+            self.p2p_start = None;
+            self.p2p_end = None;
+            self.gap_feature_a = None;
+            self.gap_feature_b = None;
+            self.gap_result = None;
+        }
+        if !self.overlap_stack.is_empty() {
+            if shortcut_pressed(ctx, &kb.cycle_overlap_prev) {
+                let n = self.overlap_stack.len();
+                self.overlap_index = (self.overlap_index + n - 1) % n;
+            } else if shortcut_pressed(ctx, &kb.cycle_overlap_next) {
+                self.overlap_index = (self.overlap_index + 1) % self.overlap_stack.len();
+            }
+        }
+
+        // Quick layer visibility toggle (keys 1..9)
+        if !self.layer_displays.is_empty() {
+            let num_keys = [
+                Key::Num1,
+                Key::Num2,
+                Key::Num3,
+                Key::Num4,
+                Key::Num5,
+                Key::Num6,
+                Key::Num7,
+                Key::Num8,
+                Key::Num9,
+            ];
+            for (idx, key) in num_keys.into_iter().enumerate() {
+                if ctx.input(|i| i.key_pressed(key) && i.modifiers.is_none())
+                    && let Some(disp) = self.layer_displays.get_mut(idx)
+                {
+                    disp.visible = !disp.visible;
+                    self.solo_layer = None;
+                }
+            }
+        }
+    }
+
+    fn apply_layer_actions(&mut self, actions: Vec<LayerPanelAction>) {
+        for action in actions {
+            match action {
+                LayerPanelAction::Reorder { from, to } => {
+                    if let Some(board_arc) = &mut self.board {
+                        let board = Arc::make_mut(board_arc);
+                        if from < board.layers.len() && to < board.layers.len() && from != to {
+                            board.layers.swap(from, to);
+                            self.layer_displays.swap(from, to);
+                            self.spatial_indices.swap(from, to);
+                            self.nc_sources.swap(from, to);
+                            self.expanded_layers.swap(from, to);
+                            self.layer_revs.swap(from, to);
+                            self.board_gen = self.board_gen.wrapping_add(1);
+                        }
+                    }
+                }
+                LayerPanelAction::Solo(idx) => {
+                    if self.solo_layer == Some(idx) {
+                        for (i, disp) in self.layer_displays.iter_mut().enumerate() {
+                            if let Some(&vis) = self.pre_solo_visibility.get(i) {
+                                disp.visible = vis;
+                            }
+                        }
+                        self.solo_layer = None;
+                        self.pre_solo_visibility.clear();
+                    } else {
+                        if self.solo_layer.is_none() {
+                            self.pre_solo_visibility =
+                                self.layer_displays.iter().map(|d| d.visible).collect();
+                        }
+                        for (i, disp) in self.layer_displays.iter_mut().enumerate() {
+                            disp.visible = i == idx;
+                        }
+                        self.solo_layer = Some(idx);
+                    }
+                }
+                LayerPanelAction::Preset(preset) => {
+                    self.solo_layer = None;
+                    self.pre_solo_visibility.clear();
+                    if let Some(board) = &self.board {
+                        apply_layer_preset(board, &mut self.layer_displays, preset);
+                    }
+                }
+                LayerPanelAction::OverrideExcellon { layer_idx, format } => {
+                    if let (Some(board_arc), Some(Some(src))) =
+                        (&mut self.board, self.nc_sources.get(layer_idx))
+                    {
+                        let board = Arc::make_mut(board_arc);
+                        if let Some(existing) = board.layers.get(layer_idx) {
+                            let id = existing.id;
+                            let name = existing.name.clone();
+                            let filename = existing.source_filename.clone();
+                            let role = existing.role;
+                            let display = self
+                                .layer_displays
+                                .get(layer_idx)
+                                .copied()
+                                .unwrap_or(existing.display);
+                            let mut new_warnings = Vec::new();
+                            let mut reparsed = parse_excellon_with_companion(
+                                &src.bytes,
+                                id,
+                                name,
+                                filename,
+                                role,
+                                Some(format),
+                                Some(&self.companion),
+                                &mut board.interner,
+                                &mut board.meta,
+                                &mut new_warnings,
+                            );
+                            reparsed.display = display;
+                            let new_spatial = LayerSpatialIndex::from_layer(&reparsed);
+                            board.layers[layer_idx] = reparsed;
+                            board.warnings.extend(new_warnings);
+                            if let Some(si) = self.spatial_indices.get_mut(layer_idx) {
+                                *si = new_spatial;
+                            }
+                            if let Some(rev) = self.layer_revs.get_mut(layer_idx) {
+                                *rev = rev.wrapping_add(1);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl eframe::App for GerberToolkitApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+
+        // Update frame time / FPS telemetry
+        let now = Instant::now();
+        let dt_ms = (now - self.last_frame_instant).as_secs_f32() * 1000.0;
+        self.last_frame_instant = now;
+        if dt_ms > 0.1 && dt_ms < 500.0 {
+            self.smoothed_frame_ms = self.smoothed_frame_ms * 0.9 + dt_ms * 0.1;
+        }
+
+        // Poll background import completion
+        self.poll_background_import();
 
         // Handle OS drag-and-drop onto window
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -113,6 +638,9 @@ impl eframe::App for GerberToolkitApp {
         if !dropped.is_empty() {
             self.stage_import_paths(&dropped);
         }
+
+        // Global keyboard shortcuts
+        self.handle_shortcuts(&ctx);
 
         // Top toolbar
         egui::Panel::top("top_toolbar").show(ui, |ui| {
@@ -133,9 +661,25 @@ impl eframe::App for GerberToolkitApp {
                     .as_ref()
                     .map_or("No board loaded", |b| b.name.as_str());
                 ui.strong(title);
+                if let Some(board) = &self.board {
+                    ui.weak(format!("({} layers)", board.layers.len()));
+                }
+                if let Some(loading_name) = &self.pending_import_name {
+                    ui.separator();
+                    ui.spinner();
+                    ui.label(format!("Importing {loading_name}..."));
+                }
                 ui.separator();
+                if ui.button("Fit (F)").clicked() {
+                    self.fit_board_to_view();
+                }
+                let ruler_label = match self.ruler_mode {
+                    RulerMode::Off => "Ruler (M)",
+                    RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
+                    RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
+                };
                 if ui
-                    .selectable_label(self.ruler_mode != RulerMode::Off, "Ruler (M)")
+                    .selectable_label(self.ruler_mode != RulerMode::Off, ruler_label)
                     .clicked()
                 {
                     self.ruler_mode = match self.ruler_mode {
@@ -143,6 +687,11 @@ impl eframe::App for GerberToolkitApp {
                         RulerMode::PointToPoint => RulerMode::MinEdgeGap,
                         RulerMode::MinEdgeGap => RulerMode::Off,
                     };
+                    self.p2p_start = None;
+                    self.p2p_end = None;
+                    self.gap_feature_a = None;
+                    self.gap_feature_b = None;
+                    self.gap_result = None;
                 }
                 if ui
                     .selectable_label(self.camera.flipped_x, "Flip (V)")
@@ -156,18 +705,23 @@ impl eframe::App for GerberToolkitApp {
                 {
                     self.config.viewport.show_grid = !self.config.viewport.show_grid;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Jump / Search (Ctrl+K)").clicked() {
+                        self.palette_open = true;
+                    }
+                });
             });
         });
 
         // Bottom status bar
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                let x_mm = pcb_ir::coords::nm_to_mm(self.cursor_world_nm.x);
-                let y_mm = pcb_ir::coords::nm_to_mm(self.cursor_world_nm.y);
-                let x_mil = pcb_ir::coords::nm_to_mil(self.cursor_world_nm.x);
-                let y_mil = pcb_ir::coords::nm_to_mil(self.cursor_world_nm.y);
+                let x_mm = nm_to_mm(self.cursor_world_nm.x);
+                let y_mm = nm_to_mm(self.cursor_world_nm.y);
+                let x_mil = nm_to_mil(self.cursor_world_nm.x);
+                let y_mil = nm_to_mil(self.cursor_world_nm.y);
                 ui.monospace(format!(
-                    "X {x_mm:.3} mm ({x_mil:.2} mil)  Y {y_mm:.3} mm ({y_mil:.2} mil)"
+                    "X {x_mm:.3} mm ({x_mil:.1} mil)  Y {y_mm:.3} mm ({y_mil:.1} mil)"
                 ));
                 ui.separator();
                 if ui
@@ -188,6 +742,11 @@ impl eframe::App for GerberToolkitApp {
                 } else {
                     "TOP VIEW"
                 });
+                ui.separator();
+                ui.monospace(format!(
+                    "{:.2} µm/px",
+                    self.camera.nm_per_pixel / 1000.0
+                ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let count = self.warning_count();
                     if ui
@@ -196,18 +755,35 @@ impl eframe::App for GerberToolkitApp {
                     {
                         self.diagnostics_open = !self.diagnostics_open;
                     }
+                    ui.separator();
+                    let fps = (1000.0 / self.smoothed_frame_ms.max(0.1)).min(999.0);
+                    ui.weak(format!("{fps:.0} FPS ({:.1} ms)", self.smoothed_frame_ms));
                 });
             });
         });
 
         // Collapsible bottom diagnostics drawer
         if self.diagnostics_open {
+            let mut jump_target: Option<PointNm> = None;
             egui::Panel::bottom("diagnostics_drawer")
                 .resizable(true)
-                .default_size(140.0)
+                .default_size(150.0)
                 .show(ui, |ui| {
-                    ui.strong("Parse Warnings & Diagnostics");
+                    ui.horizontal(|ui| {
+                        ui.strong("Parse Warnings & Diagnostics");
+                        ui.separator();
+                        ui.label("Filter file:");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.diagnostics_file_filter)
+                                .desired_width(180.0),
+                        );
+                        if !self.diagnostics_file_filter.is_empty() && ui.small_button("×").clicked()
+                        {
+                            self.diagnostics_file_filter.clear();
+                        }
+                    });
                     ui.separator();
+                    let filter_low = self.diagnostics_file_filter.to_ascii_lowercase();
                     egui::ScrollArea::vertical().show(ui, |ui| {
                         let all_warnings = self
                             .startup_warnings
@@ -215,14 +791,42 @@ impl eframe::App for GerberToolkitApp {
                             .chain(self.board.iter().flat_map(|b| b.warnings.iter()));
                         let mut any = false;
                         for w in all_warnings {
+                            if !filter_low.is_empty()
+                                && !w.file.to_ascii_lowercase().contains(&filter_low)
+                            {
+                                continue;
+                            }
                             any = true;
-                            ui.label(format!("[{:?}] {}: {}", w.severity, w.file, w.message));
+                            ui.horizontal(|ui| {
+                                let sev_col = match w.severity {
+                                    WarningSeverity::Error => Color32::from_rgb(255, 95, 95),
+                                    WarningSeverity::Warning => Color32::from_rgb(255, 200, 80),
+                                    WarningSeverity::Info => Color32::from_rgb(130, 190, 255),
+                                };
+                                ui.colored_label(sev_col, format!("[{:?}]", w.severity));
+                                if ui.small_button(&w.file).on_hover_text("Filter by file").clicked()
+                                {
+                                    self.diagnostics_file_filter = w.file.clone();
+                                }
+                                if let Some(line) = w.line {
+                                    ui.weak(format!("L{line}"));
+                                }
+                                ui.label(&w.message);
+                                if let Some(loc) = w.location_nm
+                                    && ui.small_button("Jump").clicked()
+                                {
+                                    jump_target = Some(loc);
+                                }
+                            });
                         }
                         if !any {
-                            ui.weak("No warnings.");
+                            ui.weak("No matching warnings.");
                         }
                     });
                 });
+            if let Some(pt) = jump_target {
+                self.jump_camera_to(pt);
+            }
         }
 
         // Slim left activity rail
@@ -266,69 +870,453 @@ impl eframe::App for GerberToolkitApp {
 
         // Collapsible left compact drawer
         if self.left_drawer_open {
+            let mut layer_actions = Vec::new();
+            let mut jump_to_highlight: Option<PointNm> = None;
+
             egui::Panel::left("left_drawer")
                 .resizable(true)
-                .default_size(250.0)
+                .default_size(275.0)
                 .show(ui, |ui| match self.left_tab {
                     LeftTab::Layers => {
-                        ui.strong("Layers");
-                        ui.separator();
-                        if let Some(board) = &mut self.board {
-                            for layer in &mut board.layers {
-                                ui.horizontal(|ui| {
-                                    ui.checkbox(&mut layer.display.visible, "");
-                                    ui.label(&layer.name);
-                                });
-                            }
+                        if let Some(board) = &self.board {
+                            layer_actions = show_layers_panel(
+                                ui,
+                                board,
+                                &mut self.layer_displays,
+                                &mut self.expanded_layers,
+                                self.solo_layer,
+                                &mut self.nc_sources,
+                                &mut self.format_popover_layer,
+                            );
                         } else {
+                            ui.strong("Layers");
+                            ui.separator();
                             ui.weak("Drop a .zip or folder to load layers.");
                         }
                     }
                     LeftTab::DrillsAndApertures => {
-                        ui.strong("Drills & Apertures");
-                        ui.separator();
-                        ui.weak("No drill tools or apertures loaded.");
+                        if let Some(board) = &self.board {
+                            let prev_hl = self.tool_highlight.clone();
+                            jump_to_highlight = show_drills_and_apertures_panel(
+                                ui,
+                                board,
+                                &mut self.tool_highlight,
+                                &self.highlighted_features,
+                                &mut self.highlight_zoom_cursor,
+                            );
+                            if self.tool_highlight != prev_hl {
+                                self.highlighted_features = collect_highlighted_features(
+                                    board,
+                                    &self.layer_displays,
+                                    &self.tool_highlight,
+                                );
+                            }
+                        } else {
+                            ui.strong("Drills & Apertures");
+                            ui.separator();
+                            ui.weak("No drill tools or apertures loaded.");
+                        }
                     }
                 });
+
+            if !layer_actions.is_empty() {
+                self.apply_layer_actions(layer_actions);
+            }
+            if let Some(pt) = jump_to_highlight {
+                self.jump_camera_to(pt);
+            }
         }
 
         // Permanent right Inspector dock
+        let mut inspector_cycle: Option<isize> = None;
         egui::Panel::right("right_inspector")
             .resizable(true)
-            .default_size(270.0)
+            .default_size(280.0)
             .show(ui, |ui| {
-                ui.strong("Inspector");
-                ui.separator();
-                ui.weak("Click any feature on the canvas to inspect coordinates, aperture, and X2/X3 attributes.");
+                inspector_cycle = show_inspector_panel(
+                    ui,
+                    self.board.as_deref(),
+                    &self.layer_displays,
+                    &self.overlap_stack,
+                    self.overlap_index,
+                );
+            });
+        if let Some(delta) = inspector_cycle
+            && !self.overlap_stack.is_empty()
+        {
+            let n = self.overlap_stack.len() as isize;
+            self.overlap_index = (self.overlap_index as isize + delta).rem_euclid(n) as usize;
+        }
+
+        // Center GPU viewport canvas
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(Color32::from_rgb(14, 17, 22)))
+            .show(ui, |ui| {
+                let rect = ui.available_rect_before_wrap();
+                let ppp = ui.ctx().pixels_per_point();
+                self.last_viewport_rect = rect;
+                self.last_ppp = ppp;
+
+                if self.needs_fit_on_next_frame && self.board.is_some() {
+                    self.fit_board_to_view();
+                    self.needs_fit_on_next_frame = false;
+                }
+
+                if self.board.is_none() {
+                    ui.centered_and_justified(|ui| {
+                        ui.vertical_centered(|ui| {
+                            ui.heading("Gerber Toolkit");
+                            ui.add_space(6.0);
+                            ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File → Import…");
+                        });
+                    });
+                    return;
+                }
+
+                let response = ui.allocate_rect(rect, Sense::click_and_drag());
+
+                // Cursor world tracking + magnetic snap preview for P2P ruler
+                if let Some(pointer) = response.hover_pos() {
+                    let world_pt = screen_to_world(pointer, &self.camera, rect, ppp);
+                    self.cursor_world_nm = world_pt;
+
+                    if self.ruler_mode == RulerMode::PointToPoint
+                        && let Some(board) = &self.board
+                    {
+                        let snap_radius_nm = (12.0 * self.camera.nm_per_pixel).round() as i64;
+                        self.active_snap = find_nearest_snap(
+                            &board.layers,
+                            board.profile.as_ref(),
+                            world_pt,
+                            snap_radius_nm,
+                        );
+                    } else {
+                        self.active_snap = None;
+                    }
+                }
+
+                // Smooth cursor-centered scroll zoom
+                if response.hovered() {
+                    let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
+                    if scroll_y.abs() > 0.01
+                        && let Some(pointer) = response.hover_pos()
+                    {
+                        let sens = self.config.viewport.zoom_sensitivity.clamp(1.02, 2.0) as f64;
+                        let dir = if self.config.viewport.invert_scroll_zoom {
+                            -1.0
+                        } else {
+                            1.0
+                        };
+                        let factor = sens.powf((scroll_y as f64 / 40.0) * dir);
+                        let sx = ((pointer.x - rect.left()) * ppp) as f64;
+                        let sy = ((pointer.y - rect.top()) * ppp) as f64;
+                        let w_px = (rect.width() * ppp).max(1.0) as f64;
+                        let h_px = (rect.height() * ppp).max(1.0) as f64;
+                        self.camera.zoom_at(factor, sx, sy, w_px, h_px);
+                    }
+                }
+
+                // Pan: middle-click, right-click, or Space + Left-click drag
+                let space_held = ui.input(|i| i.key_down(Key::Space));
+                let panning = response.dragged_by(egui::PointerButton::Middle)
+                    || response.dragged_by(egui::PointerButton::Secondary)
+                    || (space_held && response.dragged_by(egui::PointerButton::Primary));
+                if panning {
+                    let delta = response.drag_delta();
+                    let flip = if self.camera.flipped_x { -1.0 } else { 1.0 };
+                    self.camera.center_x_nm -=
+                        (delta.x * ppp) as f64 * self.camera.nm_per_pixel * flip;
+                    self.camera.center_y_nm += (delta.y * ppp) as f64 * self.camera.nm_per_pixel;
+                }
+
+                // Click / double-click interactions (when not Space-panning)
+                if !space_held
+                    && response.double_clicked_by(egui::PointerButton::Primary)
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let world_pt = screen_to_world(pos, &self.camera, rect, ppp);
+                    let hits = self.hit_test_all_visible(world_pt);
+                    if !hits.is_empty() {
+                        self.overlap_stack = hits;
+                        self.overlap_index = 0;
+                        if self.overlap_stack.len() > 1 {
+                            self.overlap_popup_pos = Some(pos);
+                        }
+                    }
+                } else if !space_held
+                    && response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let world_pt = screen_to_world(pos, &self.camera, rect, ppp);
+                    self.overlap_popup_pos = None;
+
+                    match self.ruler_mode {
+                        RulerMode::PointToPoint => {
+                            let pt = self.active_snap.map_or(world_pt, |s| s.point);
+                            if self.p2p_start.is_none() || self.p2p_end.is_some() {
+                                self.p2p_start = Some(pt);
+                                self.p2p_end = None;
+                            } else {
+                                self.p2p_end = Some(pt);
+                            }
+                        }
+                        RulerMode::MinEdgeGap => {
+                            let hits = self.hit_test_all_visible(world_pt);
+                            if let Some(&picked) = hits.first() {
+                                if self.gap_feature_a.is_none() || self.gap_feature_b.is_some() {
+                                    self.gap_feature_a = Some(picked);
+                                    self.gap_feature_b = None;
+                                    self.gap_result = None;
+                                } else if let (Some(fa), Some(board)) =
+                                    (self.gap_feature_a, &self.board)
+                                {
+                                    self.gap_feature_b = Some(picked);
+                                    self.gap_result = min_edge_gap(
+                                        &board.layers[fa.0],
+                                        fa.1,
+                                        &board.layers[picked.0],
+                                        picked.1,
+                                    );
+                                }
+                            }
+                        }
+                        RulerMode::Off => {
+                            self.overlap_stack = self.hit_test_all_visible(world_pt);
+                            self.overlap_index = 0;
+                        }
+                    }
+                }
+
+                // 1. Schedule GPU BoardRenderer wgpu paint callback
+                // Use fast 1x direct rendering while actively panning/zooming, upgrading to crisp
+                // 4x MSAA automatically 120 ms after camera motion settles.
+                if self.camera != self.prev_camera {
+                    self.prev_camera = self.camera;
+                    self.last_camera_motion = Some(Instant::now());
+                }
+                let use_msaa = self
+                    .last_camera_motion
+                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(120));
+                if !use_msaa {
+                    ui.ctx().request_repaint_after(Duration::from_millis(130));
+                }
+
+                if let Some(board) = &self.board {
+                    let viewport_px = (
+                        (rect.width() * ppp).round().max(1.0) as u32,
+                        (rect.height() * ppp).round().max(1.0) as u32,
+                    );
+                    let cb = egui_wgpu::Callback::new_paint_callback(
+                        rect,
+                        BoardViewportCallback {
+                            board: Arc::clone(board),
+                            board_gen: self.board_gen,
+                            layer_revs: self.layer_revs.clone(),
+                            layer_displays: self.layer_displays.clone(),
+                            camera: self.camera,
+                            viewport_px,
+                            use_msaa,
+                        },
+                    );
+                    ui.painter().add(cb);
+
+                    let painter = ui.painter_at(rect);
+
+                    // 2. Auto-scaling CAD grid
+                    if self.config.viewport.show_grid {
+                        paint_grid(
+                            &painter,
+                            rect,
+                            &self.camera,
+                            ppp,
+                            self.config.units.primary,
+                            ui.visuals().dark_mode,
+                        );
+                    }
+
+                    // 3. Highlighted Drills & Apertures instances
+                    if !self.highlighted_features.is_empty() {
+                        paint_feature_highlights(
+                            &painter,
+                            board,
+                            &self.highlighted_features,
+                            &self.camera,
+                            rect,
+                            ppp,
+                            Color32::from_rgb(255, 210, 60),
+                            Color32::from_rgba_unmultiplied(255, 210, 60, 45),
+                        );
+                    }
+
+                    // 4. Selected feature highlight (and Edge-Gap A/B features)
+                    if let Some(&sel) = self.overlap_stack.get(self.overlap_index) {
+                        paint_feature_highlights(
+                            &painter,
+                            board,
+                            &[sel],
+                            &self.camera,
+                            rect,
+                            ppp,
+                            Color32::from_rgb(80, 220, 255),
+                            Color32::from_rgba_unmultiplied(80, 220, 255, 55),
+                        );
+                    }
+                    if let Some(fa) = self.gap_feature_a {
+                        paint_feature_highlights(
+                            &painter,
+                            board,
+                            &[fa],
+                            &self.camera,
+                            rect,
+                            ppp,
+                            Color32::from_rgb(110, 255, 140),
+                            Color32::from_rgba_unmultiplied(110, 255, 140, 45),
+                        );
+                    }
+                    if let Some(fb) = self.gap_feature_b {
+                        paint_feature_highlights(
+                            &painter,
+                            board,
+                            &[fb],
+                            &self.camera,
+                            rect,
+                            ppp,
+                            Color32::from_rgb(110, 255, 140),
+                            Color32::from_rgba_unmultiplied(110, 255, 140, 45),
+                        );
+                    }
+
+                    // 5. Magnetic snap & Ruler overlays
+                    if let Some(snap) = self.active_snap {
+                        paint_snap_indicator(&painter, snap, &self.camera, rect, ppp);
+                    }
+                    if self.ruler_mode == RulerMode::PointToPoint
+                        && let Some(start) = self.p2p_start
+                    {
+                        let end = self
+                            .p2p_end
+                            .or_else(|| self.active_snap.map(|s| s.point))
+                            .unwrap_or(self.cursor_world_nm);
+                        paint_p2p_ruler(&painter, start, end, &self.camera, rect, ppp);
+                    }
+                    if self.ruler_mode == RulerMode::MinEdgeGap
+                        && let Some(gap) = self.gap_result
+                    {
+                        paint_edge_gap_ruler(&painter, gap, &self.camera, rect, ppp);
+                    }
+                }
             });
 
-        // Center viewport canvas
-        egui::CentralPanel::default().show(ui, |ui| {
-            if self.board.is_none() {
-                ui.centered_and_justified(|ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.heading("Gerber Toolkit");
-                        ui.add_space(6.0);
-                        ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File -> Import...");
+        // Double-click Overlapping Hits cursor-anchored popup
+        if let (Some(popup_pos), Some(board)) = (self.overlap_popup_pos, &self.board) {
+            let mut close_popup = false;
+            egui::Area::new(egui::Id::from(ctx.viewport_id()).with("overlap_hits_popup"))
+                .fixed_pos(popup_pos + egui::vec2(10.0, 10.0))
+                .order(egui::Order::Foreground)
+                .show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.strong("Overlapping Hits");
+                        ui.separator();
+                        for (i, &(li, pi)) in self.overlap_stack.iter().enumerate() {
+                            let Some(layer) = board.layers.get(li) else {
+                                continue;
+                            };
+                            let Some(prim) = layer.primitives.get(pi) else {
+                                continue;
+                            };
+                            let net_s = if prim.meta_id.is_none() {
+                                String::new()
+                            } else {
+                                match &board.meta.get(prim.meta_id).nets {
+                                    NetRef::Nets(syms) => syms
+                                        .first()
+                                        .and_then(|&s| board.interner.resolve(s))
+                                        .map(|n| format!(" [{n}]"))
+                                        .unwrap_or_default(),
+                                    _ => String::new(),
+                                }
+                            };
+                            let label = format!(
+                                "{} — {}{}",
+                                primitive_kind_title(&prim.kind),
+                                layer.name,
+                                net_s
+                            );
+                            let selected = i == self.overlap_index;
+                            let resp = ui.selectable_label(selected, label);
+                            if resp.hovered() {
+                                self.overlap_index = i;
+                            }
+                            if resp.clicked() {
+                                self.overlap_index = i;
+                                close_popup = true;
+                            }
+                        }
                     });
                 });
-            } else {
-                ui.centered_and_justified(|ui| {
-                    ui.weak("GPU viewport canvas ready for pcb-render wgpu callback.");
-                });
+            if close_popup {
+                self.overlap_popup_pos = None;
             }
-        });
+        }
 
-        // Import Review modal dialog
-        if let Some(plan) = self.import_dialog.show(&ctx) {
-            match import_plan(&plan) {
-                Ok(board) => {
-                    self.board = Some(board);
+        // Command & Jump Palette modal (Ctrl+K / / / Ctrl+F)
+        if let Some(action) = show_command_palette(
+            &ctx,
+            &mut self.palette_open,
+            &mut self.palette_query,
+            self.board.as_deref(),
+        ) {
+            match action {
+                PaletteAction::JumpToPoint(pt) => self.jump_camera_to(pt),
+                PaletteAction::FocusLayer(li) => {
+                    if let Some(disp) = self.layer_displays.get_mut(li) {
+                        disp.visible = true;
+                    }
+                    if li < self.expanded_layers.len() {
+                        self.expanded_layers[li] = true;
+                    }
+                    self.left_tab = LeftTab::Layers;
+                    self.left_drawer_open = true;
                 }
-                Err(err) => {
-                    tracing::error!("Board import failed: {err}");
+                PaletteAction::SelectFeature(li, pi, pt) => {
+                    self.overlap_stack = vec![(li, pi)];
+                    self.overlap_index = 0;
+                    self.jump_camera_to(pt);
                 }
             }
         }
+
+        // Import Review modal dialog -> launches parallel background import thread
+        if let Some((plan, mode)) = self.import_dialog.show(&ctx, self.board.is_some()) {
+            self.start_background_import(plan, mode, ctx);
+        }
     }
+}
+
+/// Match a human-readable keybinding string from `config.toml` (e.g. `"Ctrl+K"`, `"Shift+M"`, `"F"`).
+fn shortcut_pressed(ctx: &egui::Context, binding: &str) -> bool {
+    let mut want_ctrl = false;
+    let mut want_shift = false;
+    let mut want_alt = false;
+    let mut key_token = "";
+
+    for part in binding.split('+').map(str::trim) {
+        match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" | "cmd" | "command" => want_ctrl = true,
+            "shift" => want_shift = true,
+            "alt" => want_alt = true,
+            _ => key_token = part,
+        }
+    }
+
+    let Some(key) = Key::from_name(key_token) else {
+        return false;
+    };
+
+    ctx.input(|i| {
+        i.key_pressed(key)
+            && i.modifiers.command == want_ctrl
+            && i.modifiers.shift == want_shift
+            && i.modifiers.alt == want_alt
+    })
 }

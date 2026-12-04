@@ -640,6 +640,53 @@ pub fn parse_excellon_with_companion(
             continue;
         }
 
+        // Excellon Repeat Hole command `R<count>[X<dx>][Y<dy>]`:
+        // steps incrementally by (dx, dy) `count` times from `current_pt`.
+        if upper.starts_with('R')
+            && upper
+                .as_bytes()
+                .get(1)
+                .is_some_and(u8::is_ascii_digit)
+        {
+            if let Some(count_str) = extract_word(&upper, 'R')
+                && let Ok(count) = count_str.parse::<usize>()
+            {
+                let dx = extract_word(&upper, 'X')
+                    .map_or(0, |s| parse_excellon_coord(s, fmt));
+                let dy = extract_word(&upper, 'Y')
+                    .map_or(0, |s| parse_excellon_coord(s, fmt));
+                if !rout_mode
+                    && let Some(tnum) = current_tool
+                    && let Some(ti) = tools.get(&tnum)
+                {
+                    let meta_id = build_drill_meta(ti, FeatureKind::Drill, meta);
+                    let is_backdrill = matches!(file_span, LayerSpan::Backdrill { .. })
+                        || ti.aper_function == Some(AperFunction::Backdrill);
+                    for _ in 0..count {
+                        current_pt = PointNm::new(
+                            current_pt.x.saturating_add(dx),
+                            current_pt.y.saturating_add(dy),
+                        );
+                        layer.primitives.push(Primitive {
+                            polarity: Polarity::Dark,
+                            draw_order: next_draw_order,
+                            meta_id,
+                            kind: PrimitiveKind::DrillHit {
+                                center: current_pt,
+                                finished_diameter_nm: ti.diameter_nm,
+                                plated: ti.plated.unwrap_or(file_plated_default),
+                                span: file_span,
+                                is_backdrill,
+                                tool_number: Some(tnum),
+                            },
+                        });
+                        next_draw_order += 1;
+                    }
+                }
+            }
+            continue;
+        }
+
         // Coordinate hit line `X#Y#` (or modal `X#` / `Y#`)
         if upper.contains('X') || upper.contains('Y') {
             let next_pt = apply_coord_words(&upper, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);

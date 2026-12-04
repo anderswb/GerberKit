@@ -271,3 +271,122 @@ fn ucamco_golden_layer_format_and_xnc_archives_parse_cleanly() {
         assert!(has_slots, "xnc zip should contain routed DrillSlot primitives");
     }
 }
+
+#[test]
+fn allegro_3306707_12_complete_production_zip() {
+    let Some(zip_path) = ref_path("samples/3306707-12.zip") else {
+        eprintln!("skipping 3306707-12.zip test: reference/samples/3306707-12.zip absent");
+        return;
+    };
+
+    let plan = stage_paths(&[zip_path]).expect("stage 3306707-12.zip");
+
+    // PDF files must be ignored completely during staging
+    assert!(
+        !plan
+            .files
+            .iter()
+            .any(|f| f.relative_path.to_ascii_lowercase().ends_with(".pdf")),
+        "PDF files must be ignored during import discovery"
+    );
+
+    // Masterdrawing and all 12 z-ctrl files must be classified as Drawing(Mechanical)
+    let master = plan
+        .files
+        .iter()
+        .find(|f| f.relative_path.contains("Masterdrawing.art"))
+        .expect("Masterdrawing.art staged");
+    assert_eq!(master.role, LayerRole::Drawing(DrawingKind::Mechanical));
+
+    let zctrl_files: Vec<_> = plan
+        .files
+        .iter()
+        .filter(|f| f.relative_path.contains("Z-CTRL"))
+        .collect();
+    assert_eq!(zctrl_files.len(), 12);
+    for zf in zctrl_files {
+        assert_eq!(
+            zf.role,
+            LayerRole::Drawing(DrawingKind::Mechanical),
+            "{} should be Drawing(Mechanical)",
+            zf.relative_path
+        );
+    }
+
+    // Only Board_outline.art should be classified as Outline
+    let outlines: Vec<_> = plan
+        .files
+        .iter()
+        .filter(|f| matches!(f.role, LayerRole::Outline { .. }))
+        .collect();
+    assert_eq!(outlines.len(), 1);
+    assert!(outlines[0].relative_path.contains("Board_outline.art"));
+
+    // Bottom copper must normalize to L8 during staging (not placeholder 99)
+    let bot_cu = plan
+        .files
+        .iter()
+        .find(|f| f.relative_path.contains("08_BOTTOM.art"))
+        .expect("08_BOTTOM.art staged");
+    assert_eq!(
+        bot_cu.role,
+        LayerRole::Copper {
+            index: 8,
+            side: CopperSide::Bottom,
+            kind: None,
+        }
+    );
+
+    // Full import succeeds with 8 copper layers + reconstructed profile
+    let board = import_plan(&plan).expect("import 3306707-12.zip");
+    let copper_count = board
+        .layers
+        .iter()
+        .filter(|l| matches!(l.role, LayerRole::Copper { .. }))
+        .count();
+    assert_eq!(copper_count, 8, "expected 8 copper layers");
+    assert!(board.profile.is_some(), "expected reconstructed BoardProfile");
+
+    // Verify all plated drill hits (including R-repeat holes) lie inside the board outline bbox!
+    let outline_bb = board
+        .layers
+        .iter()
+        .find(|l| matches!(l.role, LayerRole::Outline { .. }))
+        .and_then(|l| l.bbox)
+        .expect("outline bbox");
+    let plated_drl = board
+        .layers
+        .iter()
+        .find(|l| l.source_filename.ends_with("3306707-12-1-8.drl"))
+        .expect("plated drill layer");
+    let drl_bb = plated_drl.bbox.expect("drill bbox");
+    assert!(
+        drl_bb.min.x >= outline_bb.min.x
+            && drl_bb.max.x <= outline_bb.max.x
+            && drl_bb.min.y >= outline_bb.min.y
+            && drl_bb.max.y <= outline_bb.max.y,
+        "drill bbox {:?} extends outside board outline {:?}",
+        drl_bb,
+        outline_bb
+    );
+    assert_eq!(
+        plated_drl.primitives.len(),
+        1902,
+        "expected exact 1902 plated drill hits including R-repeat holes"
+    );
+
+    // Verify all 3 Pick-and-Place files import as Component layers with origin crosshairs
+    let pnp_layers: Vec<_> = board
+        .layers
+        .iter()
+        .filter(|l| matches!(l.role, LayerRole::Component { .. }))
+        .collect();
+    assert_eq!(pnp_layers.len(), 3, "expected 3 PnP component layers");
+    for pl in pnp_layers {
+        assert!(
+            pl.primitives.len() >= 20,
+            "PnP layer {} should have crosshair primitives",
+            pl.name
+        );
+    }
+}

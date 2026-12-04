@@ -13,6 +13,10 @@ pub mod mesh;
 pub mod pipeline;
 
 pub use camera::Camera2D;
-pub use headless::{render_board_to_rgba, HeadlessRenderError};
-pub use mesh::{DrawRun, LayerGpuData, MeshVertex, SdfInstance};
+pub use headless::{HeadlessRenderError, HeadlessRenderer, render_board_to_rgba};
+pub use mesh::{
+    Affine2D, BlockGpuData, DrawItem, DrawRun, DrawRunKind, LayerGpuData, MeshInstance, MeshVertex,
+    ProfileGpuData, SdfInstance, build_all_layers_gpu_data, build_layer_gpu_data,
+    build_profile_gpu_data,
+};
 pub use pipeline::BoardRenderer;

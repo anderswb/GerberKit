@@ -52,6 +52,7 @@ pub enum DrawingKind {
     DrillMap,
     Fabrication,
     Assembly,
+    Mechanical,
     Array,
     Other,
 }

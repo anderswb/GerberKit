@@ -1,82 +1,531 @@
 //! Interactive `File -> Import...` Review Dialog staging discovered files prior to commit.
 
-use pcb_import::ImportPlan;
+use pcb_import::{
+    DetectedFileKind, DetectionSource, ExcellonFormat, ImportMode, ImportPlan, Units,
+    ZeroSuppression,
+};
+use pcb_ir::{
+    Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, LayerRole, LayerSpan, Side,
+};
 
 #[derive(Debug, Default)]
 pub struct ImportDialogState {
     pub open: bool,
     pub plan: Option<ImportPlan>,
+    pub mode: ImportMode,
 }
 
 impl ImportDialogState {
-    pub fn stage(&mut self, plan: ImportPlan) {
+    pub fn stage(&mut self, plan: ImportPlan, existing_board: Option<&Board>) {
+        self.mode = match existing_board {
+            None => ImportMode::Replace,
+            Some(board) => {
+                let any_match = plan.files.iter().filter(|f| f.include).any(|sf| {
+                    let base = sf
+                        .relative_path
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(&sf.relative_path);
+                    board.layers.iter().any(|l| {
+                        let lb = l
+                            .source_filename
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or(&l.source_filename);
+                        lb.eq_ignore_ascii_case(base)
+                    })
+                });
+                if any_match {
+                    ImportMode::OverwriteMatching
+                } else {
+                    ImportMode::Append
+                }
+            }
+        };
         self.plan = Some(plan);
         self.open = true;
     }
 
-    /// Show modal review dialog; returns `Some(plan)` when the user clicks **Import**.
-    pub fn show(&mut self, ctx: &egui::Context) -> Option<ImportPlan> {
+    /// Show modal review dialog; returns `Some((plan, mode))` when the user commits.
+    pub fn show(
+        &mut self,
+        ctx: &egui::Context,
+        has_existing_board: bool,
+    ) -> Option<(ImportPlan, ImportMode)> {
         if !self.open {
             return None;
         }
         let mut committed = None;
         let mut keep_open = self.open;
+        let mut cancelled = false;
 
         egui::Window::new("Import Manufacturing Package")
             .collapsible(false)
-            .resizable(true)
-            .default_width(780.0)
+            .resizable([true, true])
+            .min_width(520.0)
+            .min_height(260.0)
+            .default_width(1040.0)
+            .default_height(560.0)
             .open(&mut keep_open)
             .show(ctx, |ui| {
-                if let Some(plan) = &mut self.plan {
-                    ui.horizontal(|ui| {
-                        ui.label("Board:");
-                        ui.text_edit_singleline(&mut plan.board_name);
-                    });
+                let Some(plan) = &mut self.plan else {
+                    return;
+                };
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Board Name:");
+                    ui.add(
+                        egui::TextEdit::singleline(&mut plan.board_name)
+                            .desired_width(240.0),
+                    );
                     ui.separator();
+                    let included = plan.files.iter().filter(|f| f.include).count();
+                    ui.label(format!(
+                        "{included} / {} files selected for import",
+                        plan.files.len()
+                    ));
+                    if let Some(specs) = &plan.specs
+                        && let Some(cu) = specs.copper_layer_count
+                    {
+                        ui.separator();
+                        ui.weak(format!("{cu}-layer stackup detected"));
+                    }
+                });
 
-                    egui::ScrollArea::vertical()
-                        .max_height(360.0)
-                        .show(ui, |ui| {
-                            egui::Grid::new("import_review_grid")
-                                .striped(true)
-                                .show(ui, |ui| {
-                                    ui.strong("Use");
-                                    ui.strong("File");
-                                    ui.strong("Type");
-                                    ui.strong("Role");
-                                    ui.strong("Polarity");
-                                    ui.strong("Source");
-                                    ui.end_row();
-
-                                    for file in &mut plan.files {
-                                        ui.checkbox(&mut file.include, "");
-                                        ui.monospace(&file.relative_path);
-                                        ui.label(format!("{:?}", file.kind));
-                                        ui.label(format!("{:?}", file.role));
-                                        ui.label(format!("{:?}", file.polarity));
-                                        ui.label(format!("{:?}", file.detection_source));
-                                        ui.end_row();
-                                    }
-                                });
-                        });
-
-                    ui.separator();
-                    ui.horizontal(|ui| {
-                        if ui.button("Import").clicked() {
-                            committed = Some(plan.clone());
-                        }
-                        if ui.button("Cancel").clicked() {
-                            self.open = false;
-                        }
+                if has_existing_board {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong("Import Mode:");
+                        ui.radio_value(&mut self.mode, ImportMode::Append, "Append Layers")
+                            .on_hover_text(
+                                "Add imported layers alongside existing ones (great for comparing revisions or adding missing files)",
+                            );
+                        ui.radio_value(
+                            &mut self.mode,
+                            ImportMode::OverwriteMatching,
+                            "Overwrite Matching",
+                        )
+                        .on_hover_text(
+                            "Replace existing layers with the same filename/name (preserving colors & visibility) and append new ones",
+                        );
+                        ui.radio_value(&mut self.mode, ImportMode::Replace, "Replace Board")
+                            .on_hover_text("Discard the current board and load this package fresh");
                     });
+                } else {
+                    self.mode = ImportMode::Replace;
                 }
+
+                ui.separator();
+
+                let mut apply_fmt_to_all: Option<ExcellonFormat> = None;
+
+                let table_w = ui.available_width().max(200.0);
+                let table_h = (ui.available_height() - 38.0).max(120.0);
+
+                egui::ScrollArea::both()
+                    .auto_shrink([false, false])
+                    .max_width(table_w)
+                    .max_height(table_h)
+                    .show(ui, |ui| {
+                        egui::Grid::new("import_review_grid")
+                            .striped(true)
+                            .spacing([10.0, 4.0])
+                            .show(ui, |ui| {
+                                ui.strong("Use");
+                                ui.strong("File");
+                                ui.strong("Type");
+                                ui.strong("Layer Role");
+                                ui.strong("Polarity");
+                                ui.strong("NC Format (Units / Int:Dec / Zero)");
+                                ui.strong("Source");
+                                ui.end_row();
+
+                                for (row_idx, file) in plan.files.iter_mut().enumerate() {
+                                    let is_nc = matches!(
+                                        file.kind,
+                                        DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+                                    );
+                                    let is_geom = is_nc
+                                        || matches!(
+                                            file.kind,
+                                            DetectedFileKind::Gerber
+                                                | DetectedFileKind::PickAndPlace
+                                        );
+
+                                    ui.add_enabled(is_geom, egui::Checkbox::without_text(&mut file.include));
+                                    ui.monospace(&file.relative_path);
+                                    ui.label(file_kind_label(file.kind));
+
+                                    // Editable LayerRole dropdown
+                                    if is_geom {
+                                        let prev_role = file.role;
+                                        egui::ComboBox::from_id_salt(("import_role", row_idx))
+                                            .selected_text(role_short_label(file.role))
+                                            .width(155.0)
+                                            .show_ui(ui, |ui| {
+                                                for (label, candidate) in role_presets(file.role) {
+                                                    ui.selectable_value(&mut file.role, candidate, label);
+                                                }
+                                            });
+                                        if file.role != prev_role {
+                                            file.detection_source = DetectionSource::UserOverride;
+                                        }
+                                    } else {
+                                        ui.weak("—");
+                                    }
+
+                                    // Editable Polarity toggle
+                                    if is_geom {
+                                        let prev_pol = file.polarity;
+                                        let label = match file.polarity {
+                                            FilePolarity::Positive => "Positive",
+                                            FilePolarity::Negative => "Negative",
+                                        };
+                                        if ui.small_button(label).clicked() {
+                                            file.polarity = match file.polarity {
+                                                FilePolarity::Positive => FilePolarity::Negative,
+                                                FilePolarity::Negative => FilePolarity::Positive,
+                                            };
+                                        }
+                                        if file.polarity != prev_pol {
+                                            file.detection_source = DetectionSource::UserOverride;
+                                        }
+                                    } else {
+                                        ui.weak("—");
+                                    }
+
+                                    // Editable Excellon / NC format controls
+                                    if is_nc {
+                                        let fmt = file.format.get_or_insert(ExcellonFormat {
+                                            units: Units::Millimeters,
+                                            integer_digits: 3,
+                                            decimal_digits: 3,
+                                            zero_suppression: ZeroSuppression::Leading,
+                                        });
+                                        let before = *fmt;
+                                        ui.horizontal(|ui| {
+                                            if ui
+                                                .small_button(match fmt.units {
+                                                    Units::Millimeters => "MM",
+                                                    Units::Inches => "IN",
+                                                })
+                                                .clicked()
+                                            {
+                                                fmt.units = match fmt.units {
+                                                    Units::Millimeters => Units::Inches,
+                                                    Units::Inches => Units::Millimeters,
+                                                };
+                                            }
+                                            ui.add(
+                                                egui::DragValue::new(&mut fmt.integer_digits)
+                                                    .range(1..=6)
+                                                    .speed(0.1),
+                                            );
+                                            ui.label(":");
+                                            ui.add(
+                                                egui::DragValue::new(&mut fmt.decimal_digits)
+                                                    .range(1..=6)
+                                                    .speed(0.1),
+                                            );
+                                            if ui
+                                                .small_button(match fmt.zero_suppression {
+                                                    ZeroSuppression::None => "None",
+                                                    ZeroSuppression::Leading => "LZ",
+                                                    ZeroSuppression::Trailing => "TZ",
+                                                })
+                                                .clicked()
+                                            {
+                                                fmt.zero_suppression = match fmt.zero_suppression {
+                                                    ZeroSuppression::None => ZeroSuppression::Leading,
+                                                    ZeroSuppression::Leading => ZeroSuppression::Trailing,
+                                                    ZeroSuppression::Trailing => ZeroSuppression::None,
+                                                };
+                                            }
+                                            if ui
+                                                .small_button("All")
+                                                .on_hover_text("Apply this format to all NC Drill/Rout files")
+                                                .clicked()
+                                            {
+                                                apply_fmt_to_all = Some(*fmt);
+                                            }
+                                        });
+                                        if *fmt != before {
+                                            file.detection_source = DetectionSource::UserOverride;
+                                        }
+                                    } else {
+                                        ui.weak("—");
+                                    }
+
+                                    ui.label(source_badge(file.detection_source));
+                                    ui.end_row();
+                                }
+                            });
+                    });
+
+                if let Some(fmt) = apply_fmt_to_all {
+                    for file in &mut plan.files {
+                        if matches!(
+                            file.kind,
+                            DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+                        ) {
+                            file.format = Some(fmt);
+                            file.detection_source = DetectionSource::UserOverride;
+                        }
+                    }
+                }
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let any_included = plan.files.iter().any(|f| f.include);
+                    let commit_label = match self.mode {
+                        ImportMode::Replace => "Import Board",
+                        ImportMode::Append => "Append Layers",
+                        ImportMode::OverwriteMatching => "Overwrite & Append",
+                    };
+                    if ui
+                        .add_enabled(any_included, egui::Button::new(commit_label))
+                        .clicked()
+                    {
+                        committed = Some((plan.clone(), self.mode));
+                    }
+                    if ui.button("Select All Geometry").clicked() {
+                        for f in &mut plan.files {
+                            if matches!(
+                                f.kind,
+                                DetectedFileKind::Gerber
+                                    | DetectedFileKind::NcDrill
+                                    | DetectedFileKind::NcRout
+                                    | DetectedFileKind::PickAndPlace
+                            ) {
+                                f.include = true;
+                            }
+                        }
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancelled = true;
+                    }
+                });
             });
 
-        self.open = keep_open && committed.is_none();
-        if committed.is_some() {
+        self.open = keep_open && !cancelled && committed.is_none();
+        if committed.is_some() || !self.open {
             self.plan = None;
         }
         committed
     }
+}
+
+fn file_kind_label(kind: DetectedFileKind) -> &'static str {
+    match kind {
+        DetectedFileKind::Gerber => "Gerber",
+        DetectedFileKind::NcDrill => "NC Drill",
+        DetectedFileKind::NcRout => "NC Rout",
+        DetectedFileKind::PickAndPlace => "Pick & Place",
+        DetectedFileKind::GerberJob => "Job (.gbrjob)",
+        DetectedFileKind::NetlistIpc356 => "Netlist (M2)",
+        DetectedFileKind::CompanionParam => "Param",
+        DetectedFileKind::Unknown => "Unknown",
+    }
+}
+
+fn source_badge(src: DetectionSource) -> &'static str {
+    match src {
+        DetectionSource::GbrJob => ".gbrjob",
+        DetectionSource::GerberX2 => "X2",
+        DetectionSource::XncAttribute => "XNC",
+        DetectionSource::AllegroG04 => "Allegro G04",
+        DetectionSource::AllegroNcParam => "nc_param",
+        DetectionSource::AutoBBox => "Auto-bbox",
+        DetectionSource::Filename => "Filename",
+        DetectionSource::UserOverride => "Override",
+    }
+}
+
+pub fn role_short_label(role: LayerRole) -> String {
+    match role {
+        LayerRole::Copper { index, side, .. } => match side {
+            CopperSide::Top => format!("L{index} Copper Top"),
+            CopperSide::Inner => format!("L{index} Copper Inner"),
+            CopperSide::Bottom => {
+                if index == 99 {
+                    "Copper Bottom".into()
+                } else {
+                    format!("L{index} Copper Bottom")
+                }
+            }
+        },
+        LayerRole::SolderMask { side, .. } => match side {
+            Side::Top => "Solder Mask Top".into(),
+            Side::Bottom => "Solder Mask Bot".into(),
+        },
+        LayerRole::Silkscreen { side, .. } => match side {
+            Side::Top => "Silkscreen Top".into(),
+            Side::Bottom => "Silkscreen Bot".into(),
+        },
+        LayerRole::Paste { side } => match side {
+            Side::Top => "Paste Top".into(),
+            Side::Bottom => "Paste Bot".into(),
+        },
+        LayerRole::Component { side, .. } => match side {
+            Side::Top => "Component Top".into(),
+            Side::Bottom => "Component Bot".into(),
+        },
+        LayerRole::Outline { .. } => "Board Outline".into(),
+        LayerRole::VScore { .. } => "V-Score".into(),
+        LayerRole::Drill { plated, span, kind } => {
+            let p = if plated { "PTH" } else { "NPTH" };
+            let k = match kind {
+                DrillLayerKind::Drill => "Drill",
+                DrillLayerKind::Rout => "Rout",
+                DrillLayerKind::Mixed => "Drill/Rout",
+            };
+            let s = match span {
+                LayerSpan::ThroughHole => String::new(),
+                LayerSpan::Blind { from, to } => format!(" {from}-{to} Blind"),
+                LayerSpan::Buried { from, to } => format!(" {from}-{to} Buried"),
+                LayerSpan::Backdrill { from, to } => format!(" {from}-{to} Backdrill"),
+            };
+            format!("{p} {k}{s}")
+        }
+        LayerRole::Drawing(kind) => format!("Drawing ({kind:?})"),
+        LayerRole::Unknown => "Unknown".into(),
+    }
+}
+
+fn role_presets(current: LayerRole) -> Vec<(String, LayerRole)> {
+    let mut list = vec![
+        (
+            "L1 Copper Top".into(),
+            LayerRole::Copper {
+                index: 1,
+                side: CopperSide::Top,
+                kind: None,
+            },
+        ),
+        (
+            "L2 Copper Inner".into(),
+            LayerRole::Copper {
+                index: 2,
+                side: CopperSide::Inner,
+                kind: None,
+            },
+        ),
+        (
+            "L3 Copper Inner".into(),
+            LayerRole::Copper {
+                index: 3,
+                side: CopperSide::Inner,
+                kind: None,
+            },
+        ),
+        (
+            "Copper Bottom".into(),
+            LayerRole::Copper {
+                index: 2,
+                side: CopperSide::Bottom,
+                kind: None,
+            },
+        ),
+        (
+            "Solder Mask Top".into(),
+            LayerRole::SolderMask {
+                side: Side::Top,
+                index: 1,
+            },
+        ),
+        (
+            "Solder Mask Bot".into(),
+            LayerRole::SolderMask {
+                side: Side::Bottom,
+                index: 1,
+            },
+        ),
+        (
+            "Silkscreen Top".into(),
+            LayerRole::Silkscreen {
+                side: Side::Top,
+                index: 1,
+            },
+        ),
+        (
+            "Silkscreen Bot".into(),
+            LayerRole::Silkscreen {
+                side: Side::Bottom,
+                index: 1,
+            },
+        ),
+        ("Paste Top".into(), LayerRole::Paste { side: Side::Top }),
+        ("Paste Bot".into(), LayerRole::Paste { side: Side::Bottom }),
+        (
+            "Board Outline".into(),
+            LayerRole::Outline { edge_plated: false },
+        ),
+        (
+            "PTH Drill".into(),
+            LayerRole::Drill {
+                plated: true,
+                span: LayerSpan::ThroughHole,
+                kind: DrillLayerKind::Drill,
+            },
+        ),
+        (
+            "NPTH Drill".into(),
+            LayerRole::Drill {
+                plated: false,
+                span: LayerSpan::ThroughHole,
+                kind: DrillLayerKind::Drill,
+            },
+        ),
+        (
+            "PTH Rout".into(),
+            LayerRole::Drill {
+                plated: true,
+                span: LayerSpan::ThroughHole,
+                kind: DrillLayerKind::Rout,
+            },
+        ),
+        (
+            "NPTH Rout".into(),
+            LayerRole::Drill {
+                plated: false,
+                span: LayerSpan::ThroughHole,
+                kind: DrillLayerKind::Rout,
+            },
+        ),
+        (
+            "Component Top".into(),
+            LayerRole::Component {
+                side: Side::Top,
+                layer_index: 1,
+            },
+        ),
+        (
+            "Component Bot".into(),
+            LayerRole::Component {
+                side: Side::Bottom,
+                layer_index: 2,
+            },
+        ),
+        (
+            "Drawing (Mechanical)".into(),
+            LayerRole::Drawing(DrawingKind::Mechanical),
+        ),
+        (
+            "Drawing (Assembly)".into(),
+            LayerRole::Drawing(DrawingKind::Assembly),
+        ),
+        (
+            "Drawing (Fabrication)".into(),
+            LayerRole::Drawing(DrawingKind::Fabrication),
+        ),
+        (
+            "Drawing (DrillMap)".into(),
+            LayerRole::Drawing(DrawingKind::DrillMap),
+        ),
+        ("Unknown".into(), LayerRole::Unknown),
+    ];
+
+    if !list.iter().any(|(_, r)| *r == current) {
+        list.insert(0, (role_short_label(current), current));
+    }
+    list
 }
