@@ -1,0 +1,33 @@
+//! Canonical Board Intermediate Representation (`pcb-ir`).
+//!
+//! All parsers normalize into `pcb-ir` so `pcb-geom`, `pcb-render`, `pcb-ui`,
+//! and future `pcb-drc`/`pcb-cli` crates share a single source of truth.
+
+pub mod aperture;
+pub mod board;
+pub mod coords;
+pub mod geometry;
+pub mod intern;
+pub mod layer;
+pub mod meta;
+pub mod transform;
+
+pub use aperture::{ApertureDef, ApertureId, ApertureShape, MacroGeometry, PolygonNm};
+pub use board::{
+    Board, BoardProfile, BoardSpecs, DesignRuleEntry, MaterialStackupEntry, ParseWarning,
+    WarningCategory, WarningSeverity,
+};
+pub use coords::{BBoxNm, PointNm, MIL_NM, MM_NM, UM_NM};
+pub use geometry::{
+    BlockDef, BlockId, CapStyle, Contour, ContourSegment, Polarity, Primitive, PrimitiveKind,
+};
+pub use intern::{SymbolId, SymbolInterner};
+pub use layer::{
+    CopperKind, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, Layer, LayerDisplay,
+    LayerId, LayerRole, LayerSpan, Side,
+};
+pub use meta::{
+    AperFunction, ComponentMeta, FeatureKind, FeatureMeta, MetaId, MetaTable, MountType, NetRef,
+    PinRef,
+};
+pub use transform::{ApertureTransform, MirrorMode};

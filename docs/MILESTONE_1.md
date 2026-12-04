@@ -203,6 +203,7 @@ Both geometry pipelines target `R8Unorm` at **`sample_count = 4`** so they execu
 ### 4.4 Headless Visual Regression Harness
 - `pcb-render` exposes a windowless offscreen entry point (`render_board_to_rgba`, supporting hardware adapters and software/WARP fallback in headless CI) used by `cargo test -p pcb-render`.
 - **Golden PNG Comparison Protocol**: Because Ucamco's 8 reference `.png` renders in `gerber-layer-format-test-files_en.zip` are binary orange `(255, 92, 38)` on black `(0, 0, 0)` captures with arbitrary asymmetric margins, the harness extracts each golden PNG's non-black content bounding box `(span_w, span_h)`, renders the Gerber file's exact world bounding box into a matching `(span_w, span_h)` offscreen viewport, binarizes rendered coverage, and asserts strict IoU similarity plus 1-px dilated edge tolerance against all 8 reference renders.
+- **Local Fixture Discovery**: Integration and golden-image tests reading from the gitignored `reference/` directory run automatically when those fixtures are present on disk and skip cleanly if absent.
 
 ---
 

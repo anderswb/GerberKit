@@ -1,0 +1,22 @@
+[package]
+name = "pcb-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pcb-ir.workspace = true
+pcb-geom.workspace = true
+bytemuck.workspace = true
+image.workspace = true
+lyon_tessellation.workspace = true
+pollster.workspace = true
+rayon.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+wgpu.workspace = true

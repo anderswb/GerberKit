@@ -59,13 +59,14 @@ Separate concerns cleanly from Day 1:
 ```text
 gerber-toolkit/
 ├── Cargo.toml
+├── Cargo.lock
+├── README.md
+├── AGENTS.md            # Project conventions & agent learnings
 ├── docs/
 │   ├── SPEC.md          # Overall architecture & roadmap (this document)
 │   ├── MILESTONE_1.md   # Detailed v0.1 Importer + GPU Viewer specification
 │   └── mockups/         # Exploratory GUI design mockups & ideas (non-binding reference)
-├── reference/
-│   ├── ucamco/          # Official Ucamco specs & golden PNG test suites
-│   └── samples/         # Real-world EDA test packages (e.g. Cadence Allegro 23.1)
+├── reference/           # [Local-only, gitignored] Ucamco specs/golden suites & private EDA test packages
 └── crates/
     ├── pcb-ir/          # Unified Board IR (i64 nm coords, interned symbols, lossless contours, stackup, primitives)
     ├── pcb-geom/        # Shared 2D geometry & spatial engine (i128 predicates, i_overlay i64↔i32 rebasing, rstar R-trees, polarity-aware hit-testing, snapping, pairwise edge-gap)
