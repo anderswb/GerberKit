@@ -1,6 +1,6 @@
 # Gerber Toolkit — Agent Instructions & Project Learnings
 
-Authoritative design specs live in `docs/SPEC.md` and `docs/MILESTONE_1.md`.
+Authoritative design specs live in `docs/SPEC.md`, `docs/MILESTONE_1.md`, and `docs/PREFLIGHT_SPEC.md`.
 Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid Workbench) are non-binding visual references only.
 
 ## 1. Repository & Git Rules
@@ -21,6 +21,7 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
   - Use `ring.simplify(FillRule::NonZero, IntOverlayOptions::<u64>::default())` and `Overlay::<i32>::from_subj_and_clip(&a, &b).overlay(OverlayRule::..., FillRule::NonZero)`.
 - **`egui 0.37` API notes:**
   - Use `egui::Panel::top/bottom/left/right(...).show(ui, ...)` and `egui::CentralPanel::default().show(ui, ...)` (not deprecated `show_inside`).
+  - Use `egui::MenuBar::new().ui(ui, ...)` for the classic top menu bar (`File | Edit | View | Layers | Tools | Help`, above the toggleable `top_toolbar` row).
   - `egui::DroppedFile::path()` is a method returning `&Path` (not a field).
 
 ## 3. Architecture & Hard Invariants
@@ -46,6 +47,7 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
 - **GPU Rendering, UI Perf & Golden Tests (`pcb-render` / `pcb-ui`):**
   - WGSL has no `@builtin(sample_pos)` — use `@interpolate(perspective, sample)` (NOT `@builtin(sample_mask)`, which crashes Intel Windows Vulkan drivers like Iris Xe `101.7088` inside `vkCreateGraphicsPipelines` on Naga SPIR-V). Always verify shader/pipeline changes on **both** Intel iGPU (Vulkan + DX12) and discrete GPU — `HeadlessRenderer` defaults to `HighPerformance` and will miss Intel-only Vulkan crashes.
   - `pcb-render` uses a single-pass reverse-order `TextureFormat::Stencil8` renderer (`1x` during interactive pan/zoom, `4x` MSAA when settled / headless) into linear `Rgba8Unorm` (`StoreOp::Discard` on MSAA/stencil), reserving stencil bit 7 (`0x80`) for `BoardProfile` and bits `0..6` (`1..=127`, with fullscreen stencil-reset for `>127` layers) for per-layer slots. Avoid per-layer offscreen `R8Unorm` passes (bandwidth-bound even when empty), and prefer `Stencil8` over `Depth24PlusStencil8` (cuts stencil bandwidth 4× and halves `4x` MSAA time on MX550).
+  - **Realistic 2D PCB Preview (`RenderMode::Realistic2D`)**: Reuses the same single-pass `Rgba8Unorm` + `Stencil8` target via additive channel packing (`BlendFactor::One` + `BlendFactor::One`: `R` = outer copper, `G` = solder mask opening, `B` = silkscreen, `A` = `BoardProfile` / `board.bbox` substrate minus stencil-punched piercing drills/routs) and shades in `realistic.wgsl` (linearizing sRGB material colors when `target_format.is_srgb()`). Respect solder mask `file_polarity` inverted between `Negative` (standard openings → resist film everywhere else) and `Positive` (resist film → openings everywhere else), always clipped to the PCB border via `A`. Changing material presets updates only `RealisticMaterialUniform` without re-rasterizing geometry. Keep `realistic_pipelines_compile_on_all_available_gpu_backends` testing every non-CPU `wgpu` adapter.
   - Keep `eframe` on default `PowerPreference::None` (do not hardcode `HighPerformance`): with single-pass `Stencil8`, Intel Iris Xe Vulkan is 2.2×–2.7× faster than 64-bit/16-ROP laptop dGPUs (MX550) and avoids Optimus copy latency.
   - Spatial culling & shaders: Morton-sort and chunk (`256` items) large contiguous same-polarity `SdfRun` and macro `MeshRun` batches, coalescing adjacent visible chunks during reverse-order `collect_block_ops`; use tight oriented `SDF_ARC` quads; blit `resolved_color` via `textureLoad` indexed by `in.uv * textureDimensions(resolved_tex)` (not raw `@builtin(position)`, since `egui-wgpu` uses non-zero viewport offsets).
   - Use `cull_mode: None` on the transformed region/macro mesh pipeline for odd-parity mirrored instances.

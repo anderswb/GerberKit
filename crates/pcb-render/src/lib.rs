@@ -11,6 +11,7 @@ pub mod camera;
 pub mod headless;
 pub mod mesh;
 pub mod pipeline;
+pub mod realistic;
 
 pub use camera::Camera2D;
 pub use headless::{HeadlessRenderError, HeadlessRenderer, render_board_to_rgba};
@@ -20,3 +21,4 @@ pub use mesh::{
     build_profile_gpu_data,
 };
 pub use pipeline::BoardRenderer;
+pub use realistic::{RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};

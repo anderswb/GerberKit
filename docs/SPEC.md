@@ -65,6 +65,7 @@ gerber-toolkit/
 ├── docs/
 │   ├── SPEC.md          # Overall architecture & roadmap (this document)
 │   ├── MILESTONE_1.md   # Detailed v0.1 Importer + GPU Viewer specification
+│   ├── PREFLIGHT_SPEC.md # Milestone 1.5 CAM Intake Pre-Flight Audit specification
 │   └── mockups/         # Exploratory GUI design mockups & ideas (non-binding reference)
 ├── reference/           # [Local-only, gitignored] Ucamco specs/golden suites & private EDA test packages
 └── crates/
@@ -122,7 +123,7 @@ gerber-toolkit/
   - Within each layer, primitives draw in **reverse painter's order** (newest → oldest) with an incrementing 7-bit stencil slot (`1..=127`, with an in-pass fullscreen reset for `>127` layers) and stencil test `NotEqual(slot)` → `Replace(slot)`. Effective `Dark` primitives blend once (`PREMULTIPLIED_ALPHA_BLENDING`, preventing translucent self-overlap double-blending), while `%LPC*%` `Clear` primitives stamp stencil with `ColorWrites::empty()` to mask earlier features on that layer without touching underlying layers. Stencil bit 7 (`0x80`) caches `BoardProfile` for exact semantic negative copper and solder-mask film clipping.
   - Evaluating binary SDF coverage per MSAA sample via WGSL `@interpolate(perspective, sample)` avoids abutting-polygon alpha-conflation seams and Clear-polarity 1px ghost halos while remaining compatible across Intel/NVIDIA/AMD Vulkan, DX12, and Metal drivers.
   - Intentional `0`-width strokes/pins (`C,0`) on `Outline`, `Component`, and `VScore` layers render as cosmetic 1–2 px screen-space hairlines/markers, while remaining invisible on copper/mask/silk layers.
-  - **Morton Spatial Chunking & Cached Blit**: Contiguous same-polarity SDF and macro runs are 2D Morton-sorted and split into 256-item chunks with tight bounds for fast frustum culling when zoomed in, then coalesced back into minimal draw calls when zoomed out. Static frames skip the geometry pass completely and blit the single cached `1× Rgba8Unorm` texture via `textureLoad`; future **Realistic 2D Board Preview** and **GPU Revision Diff** modes pack only their 2–4 participating channels when active.
+  - **Morton Spatial Chunking & Cached Blit**: Contiguous same-polarity SDF and macro runs are 2D Morton-sorted and split into 256-item chunks with tight bounds for fast frustum culling when zoomed in, then coalesced back into minimal draw calls when zoomed out. Static frames skip the geometry pass completely and blit the single cached `1× Rgba8Unorm` texture via `textureLoad`; **Realistic 2D Board Preview** (and future **GPU Revision Diff**) reuses this same single-pass target by additive channel packing (`R` copper, `G` mask opening, `B` silkscreen, `A` substrate minus stencil-punched drills) shaded in `realistic.wgsl`.
 
 ---
 

@@ -6,7 +6,7 @@ use egui::{Color32, FontId, Painter, Pos2, Rect, Stroke};
 use pcb_geom::{EdgeGapResult, SnapTarget, compute_primitive_bbox};
 use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{BBoxNm, Board, LayerDisplay, PointNm};
-use pcb_render::{BoardRenderer, Camera2D};
+use pcb_render::{BoardRenderer, Camera2D, RealisticStyle, RenderMode};
 
 use crate::config::DisplayUnit;
 
@@ -26,6 +26,8 @@ pub struct BoardViewportCallback {
     pub camera: Camera2D,
     pub viewport_px: (u32, u32),
     pub use_msaa: bool,
+    pub render_mode: RenderMode,
+    pub realistic_style: RealisticStyle,
 }
 
 impl egui_wgpu::CallbackTrait for BoardViewportCallback {
@@ -63,7 +65,7 @@ impl egui_wgpu::CallbackTrait for BoardViewportCallback {
             }
         }
 
-        res.renderer.prepare_frame_with_options(
+        res.renderer.prepare_frame_with_mode(
             device,
             queue,
             egui_encoder,
@@ -71,6 +73,8 @@ impl egui_wgpu::CallbackTrait for BoardViewportCallback {
             &self.board,
             Some(&self.layer_displays),
             self.use_msaa,
+            self.render_mode,
+            self.realistic_style,
         );
 
         Vec::new()
@@ -88,12 +92,13 @@ impl egui_wgpu::CallbackTrait for BoardViewportCallback {
     }
 }
 
-/// Initialize [`PcbGpuResource`] inside `eframe`'s `wgpu` render state.
-pub fn init_gpu_resource(cc: &eframe::CreationContext<'_>) {
+/// Initialize [`PcbGpuResource`] inside `eframe`'s `wgpu` render state, returning adapter info.
+pub fn init_gpu_resource(cc: &eframe::CreationContext<'_>) -> Option<wgpu::AdapterInfo> {
     let Some(wgpu_state) = &cc.wgpu_render_state else {
         tracing::warn!("wgpu_render_state unavailable; GPU viewport disabled");
-        return;
+        return None;
     };
+    let info = wgpu_state.adapter.get_info();
     let renderer = BoardRenderer::new(
         &wgpu_state.device,
         &wgpu_state.queue,
@@ -108,6 +113,7 @@ pub fn init_gpu_resource(cc: &eframe::CreationContext<'_>) {
             synced_board_gen: 0,
             synced_layer_revs: Vec::new(),
         });
+    Some(info)
 }
 
 /// Convert an `egui` screen position inside `rect` to world [`PointNm`].

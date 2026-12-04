@@ -108,6 +108,12 @@ impl Default for AppearanceConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentImport {
+    pub label: String,
+    pub paths: Vec<PathBuf>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserConfig {
@@ -115,13 +121,67 @@ pub struct UserConfig {
     pub units: UnitsConfig,
     pub viewport: ViewportConfig,
     pub appearance: AppearanceConfig,
+    pub recent_imports: Vec<RecentImport>,
 }
 
+const MAX_RECENT_IMPORTS: usize = 8;
+
 impl UserConfig {
+    /// OS-standard config directory (`%APPDATA%\gerber-toolkit\`, etc.).
+    pub fn config_dir() -> Option<PathBuf> {
+        ProjectDirs::from("", "", "gerber-toolkit").map(|dirs| dirs.config_dir().to_path_buf())
+    }
+
     /// OS-standard config file path (`%APPDATA%\gerber-toolkit\config.toml`, etc.).
     pub fn config_path() -> Option<PathBuf> {
-        ProjectDirs::from("", "", "gerber-toolkit")
-            .map(|dirs| dirs.config_dir().join("config.toml"))
+        Self::config_dir().map(|dir| dir.join("config.toml"))
+    }
+
+    /// Persist `UserConfig` to `config.toml`, creating parent directories as needed.
+    pub fn save(&self) -> std::io::Result<PathBuf> {
+        let path = Self::config_path().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "Could not determine OS config directory",
+            )
+        })?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let encoded = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
+        fs::write(&path, encoded)?;
+        Ok(path)
+    }
+
+    /// Ensure `config.toml` exists on disk (writing current settings if absent) and return its path.
+    pub fn ensure_config_file(&self) -> std::io::Result<PathBuf> {
+        let path = Self::config_path().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                "Could not determine OS config directory",
+            )
+        })?;
+        if !path.exists() {
+            return self.save();
+        }
+        Ok(path)
+    }
+
+    /// Record a recently opened board/package, deduplicating and keeping up to [`MAX_RECENT_IMPORTS`].
+    pub fn record_recent(&mut self, label: String, paths: Vec<PathBuf>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.recent_imports.retain(|r| r.paths != paths);
+        self.recent_imports.insert(0, RecentImport { label, paths });
+        self.recent_imports.truncate(MAX_RECENT_IMPORTS);
+        let _ = self.save();
+    }
+
+    /// Clear recent imports list and persist.
+    pub fn clear_recent(&mut self) {
+        self.recent_imports.clear();
+        let _ = self.save();
     }
 
     /// Load `config.toml`, falling back cleanly to defaults and returning a non-fatal warning on syntax errors.

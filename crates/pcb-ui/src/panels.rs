@@ -804,6 +804,196 @@ pub fn show_inspector_panel(
     cycle_delta
 }
 
+/// Format a concise multi-line text summary of a selected feature for clipboard copy (`Ctrl+C`).
+pub fn format_selected_feature_summary(
+    board: &Board,
+    layer_idx: usize,
+    prim_idx: usize,
+) -> Option<String> {
+    use std::fmt::Write as _;
+
+    let layer = board.layers.get(layer_idx)?;
+    let prim = layer.primitives.get(prim_idx)?;
+    let mut out = String::new();
+    let _ = writeln!(out, "Layer: {} ({})", layer.name, role_short_label(layer.role));
+    let _ = writeln!(
+        out,
+        "Feature: {} | Polarity: {:?} | Draw Order: #{}",
+        primitive_kind_title(&prim.kind),
+        prim.polarity,
+        prim.draw_order
+    );
+
+    match &prim.kind {
+        PrimitiveKind::Flash {
+            aperture_id,
+            position,
+            ..
+        } => {
+            let _ = writeln!(
+                out,
+                "Center: ({:.4}, {:.4}) mm ({:.2}, {:.2}) mil",
+                nm_to_mm(position.x),
+                nm_to_mm(position.y),
+                nm_to_mil(position.x),
+                nm_to_mil(position.y)
+            );
+            if let Some(ap) = layer.apertures.get(aperture_id.0 as usize) {
+                let _ = writeln!(
+                    out,
+                    "Aperture: D{} ({})",
+                    ap.d_code,
+                    aperture_summary(&ap.shape)
+                );
+            }
+        }
+        PrimitiveKind::TraceSegment {
+            start,
+            end,
+            width_nm,
+            ..
+        } => {
+            let _ = writeln!(
+                out,
+                "Start: ({:.4}, {:.4}) mm  End: ({:.4}, {:.4}) mm",
+                nm_to_mm(start.x),
+                nm_to_mm(start.y),
+                nm_to_mm(end.x),
+                nm_to_mm(end.y)
+            );
+            let _ = writeln!(
+                out,
+                "Width: {:.4} mm ({:.2} mil)",
+                nm_to_mm(*width_nm),
+                nm_to_mil(*width_nm)
+            );
+        }
+        PrimitiveKind::TraceArc {
+            start,
+            end,
+            center,
+            width_nm,
+            clockwise,
+            ..
+        } => {
+            let _ = writeln!(
+                out,
+                "Arc ({}): Start ({:.4}, {:.4}) -> End ({:.4}, {:.4}) Center ({:.4}, {:.4}) mm",
+                if *clockwise { "CW" } else { "CCW" },
+                nm_to_mm(start.x),
+                nm_to_mm(start.y),
+                nm_to_mm(end.x),
+                nm_to_mm(end.y),
+                nm_to_mm(center.x),
+                nm_to_mm(center.y)
+            );
+            let _ = writeln!(
+                out,
+                "Width: {:.4} mm ({:.2} mil)",
+                nm_to_mm(*width_nm),
+                nm_to_mil(*width_nm)
+            );
+        }
+        PrimitiveKind::Region { contours } => {
+            let _ = writeln!(out, "Contours: {}", contours.len());
+        }
+        PrimitiveKind::DrillHit {
+            center,
+            finished_diameter_nm,
+            plated,
+            tool_number,
+            ..
+        } => {
+            let _ = writeln!(
+                out,
+                "Center: ({:.4}, {:.4}) mm ({:.2}, {:.2}) mil",
+                nm_to_mm(center.x),
+                nm_to_mm(center.y),
+                nm_to_mil(center.x),
+                nm_to_mil(center.y)
+            );
+            let _ = writeln!(
+                out,
+                "Finished Dia: {:.4} mm ({:.2} mil) | {}",
+                nm_to_mm(*finished_diameter_nm),
+                nm_to_mil(*finished_diameter_nm),
+                if *plated { "PTH" } else { "NPTH" }
+            );
+            if let Some(t) = tool_number {
+                let _ = writeln!(out, "Tool: T{t:02}");
+            }
+        }
+        PrimitiveKind::DrillSlot {
+            path,
+            width_nm,
+            plated,
+            tool_number,
+            ..
+        } => {
+            let _ = writeln!(
+                out,
+                "Slot Width: {:.4} mm ({:.2} mil) | Segments: {} | {}",
+                nm_to_mm(*width_nm),
+                nm_to_mil(*width_nm),
+                path.len(),
+                if *plated { "PTH" } else { "NPTH" }
+            );
+            if let Some(t) = tool_number {
+                let _ = writeln!(out, "Tool: T{t:02}");
+            }
+        }
+        PrimitiveKind::BlockInstance {
+            block_id, offset, ..
+        } => {
+            let _ = writeln!(
+                out,
+                "Block #{} @ ({:.4}, {:.4}) mm",
+                block_id.0,
+                nm_to_mm(offset.x),
+                nm_to_mm(offset.y)
+            );
+        }
+    }
+
+    if !prim.meta_id.is_none() {
+        let meta = board.meta.get(prim.meta_id);
+        if let Some(af) = meta.aper_function {
+            let _ = writeln!(out, "Function: {af:?}");
+        }
+        match &meta.nets {
+            NetRef::Unassigned => {}
+            NetRef::Unconnected => {
+                let _ = writeln!(out, "Net: (Unconnected)");
+            }
+            NetRef::NoConnect => {
+                let _ = writeln!(out, "Net: N/C");
+            }
+            NetRef::Nets(syms) => {
+                let names: Vec<&str> = syms
+                    .iter()
+                    .filter_map(|&s| board.interner.resolve(s))
+                    .collect();
+                if !names.is_empty() {
+                    let _ = writeln!(out, "Net: {}", names.join(", "));
+                }
+            }
+        }
+        if let Some(comp) = meta.component_ref.and_then(|s| board.interner.resolve(s)) {
+            let _ = writeln!(out, "Component: {comp}");
+        }
+        if let Some(pin) = &meta.pin_ref {
+            let comp = board.interner.resolve(pin.component).unwrap_or("?");
+            let pin_s = pin
+                .pin
+                .and_then(|s| board.interner.resolve(s))
+                .unwrap_or("—");
+            let _ = writeln!(out, "Pin: {comp}.{pin_s}");
+        }
+    }
+
+    Some(out.trim_end().to_string())
+}
+
 /// Command & Jump Palette (`Ctrl+K` / `/` / `Ctrl+F`) action result.
 #[derive(Debug)]
 pub enum PaletteAction {

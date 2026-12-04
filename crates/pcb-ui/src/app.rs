@@ -17,14 +17,17 @@ use pcb_import::{
 };
 use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{Board, LayerDisplay, NetRef, ParseWarning, PointNm, WarningCategory, WarningSeverity};
-use pcb_render::Camera2D;
+use pcb_render::{
+    Camera2D, RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish,
+};
 use rayon::prelude::*;
 
 use crate::config::{DisplayUnit, ThemeMode, UserConfig};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    DrillsAndAperturesStats, LayerPanelAction, NcLayerSource, PaletteAction, ToolHighlight,
-    apply_layer_preset, collect_highlighted_features, primitive_kind_title, show_command_palette,
+    DrillsAndAperturesStats, LayerPanelAction, LayerPreset, NcLayerSource, PaletteAction,
+    ToolHighlight, apply_layer_preset, collect_highlighted_features,
+    format_selected_feature_summary, primitive_kind_title, show_command_palette,
     show_drills_and_apertures_panel, show_inspector_panel, show_layers_panel,
 };
 use crate::viewport::{
@@ -66,6 +69,9 @@ pub struct GerberToolkitApp {
     // Background import job
     pending_import: Option<Receiver<Result<CompletedImport, String>>>,
     pending_import_name: Option<String>,
+    pending_import_paths: Vec<PathBuf>,
+    staged_import_paths: Vec<PathBuf>,
+    last_import_paths: Vec<PathBuf>,
 
     // Camera & viewport state
     camera: Camera2D,
@@ -74,16 +80,26 @@ pub struct GerberToolkitApp {
     last_viewport_rect: Rect,
     last_ppp: f32,
     needs_fit_on_next_frame: bool,
+    render_mode: RenderMode,
+    realistic_style: RealisticStyle,
 
     // Panels & tools
+    show_toolbar: bool,
     left_tab: LeftTab,
     left_drawer_open: bool,
+    inspector_open: bool,
     diagnostics_open: bool,
     diagnostics_file_filter: String,
     expanded_layers: Vec<bool>,
     solo_layer: Option<usize>,
     pre_solo_visibility: Vec<bool>,
     format_popover_layer: Option<usize>,
+
+    // Modals & status feedback
+    shortcuts_modal_open: bool,
+    about_modal_open: bool,
+    gpu_info: Option<wgpu::AdapterInfo>,
+    status_toast: Option<(String, Instant)>,
 
     // Selection & overlapping hits
     overlap_stack: Vec<(usize, usize)>,
@@ -121,7 +137,7 @@ pub struct GerberToolkitApp {
 
 impl GerberToolkitApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        init_gpu_resource(cc);
+        let gpu_info = init_gpu_resource(cc);
 
         let (config, config_warning) = UserConfig::load();
         match config.appearance.theme {
@@ -146,20 +162,31 @@ impl GerberToolkitApp {
             companion: AllegroCompanionData::default(),
             pending_import: None,
             pending_import_name: None,
+            pending_import_paths: Vec::new(),
+            staged_import_paths: Vec::new(),
+            last_import_paths: Vec::new(),
             camera: Camera2D::default(),
             prev_camera: Camera2D::default(),
             last_camera_motion: None,
             last_viewport_rect: Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0)),
             last_ppp: 1.0,
             needs_fit_on_next_frame: false,
+            render_mode: RenderMode::CamXRay,
+            realistic_style: RealisticStyle::default(),
+            show_toolbar: true,
             left_tab: LeftTab::Layers,
             left_drawer_open: true,
+            inspector_open: true,
             diagnostics_open: false,
             diagnostics_file_filter: String::new(),
             expanded_layers: Vec::new(),
             solo_layer: None,
             pre_solo_visibility: Vec::new(),
             format_popover_layer: None,
+            shortcuts_modal_open: false,
+            about_modal_open: false,
+            gpu_info,
+            status_toast: None,
             overlap_stack: Vec::new(),
             overlap_index: 0,
             overlap_popup_pos: None,
@@ -195,7 +222,10 @@ impl GerberToolkitApp {
             return;
         }
         match stage_paths(paths) {
-            Ok(plan) => self.import_dialog.stage(plan, self.board.as_deref()),
+            Ok(plan) => {
+                self.staged_import_paths = paths.to_vec();
+                self.import_dialog.stage(plan, self.board.as_deref());
+            }
             Err(err) => {
                 self.startup_warnings.push(ParseWarning {
                     file: paths[0].display().to_string(),
@@ -214,12 +244,14 @@ impl GerberToolkitApp {
         &mut self,
         plan: ImportPlan,
         mode: ImportMode,
+        source_paths: Vec<PathBuf>,
         ctx: egui::Context,
     ) {
         let board_name = plan.board_name.clone();
         let (tx, rx) = mpsc::channel();
         self.pending_import = Some(rx);
         self.pending_import_name = Some(board_name);
+        self.pending_import_paths = source_paths;
 
         std::thread::spawn(move || {
             let result = import_plan(&plan)
@@ -279,6 +311,7 @@ impl GerberToolkitApp {
         };
         self.pending_import = None;
         self.pending_import_name = None;
+        let imported_paths = std::mem::take(&mut self.pending_import_paths);
 
         match result {
             Ok(mut done) => {
@@ -287,6 +320,7 @@ impl GerberToolkitApp {
                     layer.display.opacity = default_opacity;
                 }
 
+                let board_label = done.board.name.clone();
                 if done.mode == ImportMode::Replace || self.board.is_none() {
                     let layer_displays: Vec<LayerDisplay> =
                         done.board.layers.iter().map(|l| l.display).collect();
@@ -304,6 +338,10 @@ impl GerberToolkitApp {
                     self.format_popover_layer = None;
                     self.clear_selection_and_tools();
                     self.needs_fit_on_next_frame = true;
+                    if !imported_paths.is_empty() {
+                        self.last_import_paths = imported_paths.clone();
+                        self.config.record_recent(board_label, imported_paths);
+                    }
                 } else if let Some(board_arc) = &mut self.board {
                     // Incremental Append or OverwriteMatching: preserve camera, colors, and visibility.
                     let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
@@ -423,6 +461,166 @@ impl GerberToolkitApp {
         }
     }
 
+    fn show_toast(&mut self, msg: impl Into<String>) {
+        self.status_toast = Some((msg.into(), Instant::now()));
+    }
+
+    fn close_board(&mut self) {
+        self.board = None;
+        self.board_gen = self.board_gen.wrapping_add(1);
+        self.layer_revs.clear();
+        self.layer_displays.clear();
+        self.spatial_indices.clear();
+        self.nc_sources.clear();
+        self.companion = AllegroCompanionData::default();
+        self.expanded_layers.clear();
+        self.solo_layer = None;
+        self.pre_solo_visibility.clear();
+        self.format_popover_layer = None;
+        self.cached_stats_key = None;
+        self.cached_stats = DrillsAndAperturesStats::default();
+        self.clear_selection_and_tools();
+    }
+
+    fn reload_board(&mut self, ctx: egui::Context) {
+        if self.last_import_paths.is_empty() || self.pending_import.is_some() {
+            return;
+        }
+        let paths = self.last_import_paths.clone();
+        match stage_paths(&paths) {
+            Ok(plan) => {
+                self.start_background_import(plan, ImportMode::Replace, paths, ctx);
+                self.show_toast("Reloading board...");
+            }
+            Err(err) => {
+                self.startup_warnings.push(ParseWarning {
+                    file: paths[0].display().to_string(),
+                    line: None,
+                    severity: WarningSeverity::Error,
+                    category: WarningCategory::Syntax,
+                    message: format!("Reload failed: {err}"),
+                    location_nm: None,
+                });
+                self.diagnostics_open = true;
+            }
+        }
+    }
+
+    fn zoom_viewport(&mut self, factor: f64) {
+        if self.board.is_none() {
+            return;
+        }
+        let w_px = (self.last_viewport_rect.width() * self.last_ppp).max(1.0) as f64;
+        let h_px = (self.last_viewport_rect.height() * self.last_ppp).max(1.0) as f64;
+        self.camera
+            .zoom_at(factor, w_px * 0.5, h_px * 0.5, w_px, h_px);
+    }
+
+    fn apply_theme(&mut self, ctx: &egui::Context, theme: ThemeMode) {
+        self.config.appearance.theme = theme;
+        match theme {
+            ThemeMode::Dark => ctx.set_visuals(egui::Visuals::dark()),
+            ThemeMode::Light => ctx.set_visuals(egui::Visuals::light()),
+            ThemeMode::System => {
+                let visuals = match ctx.system_theme() {
+                    Some(egui::Theme::Light) => egui::Visuals::light(),
+                    _ => egui::Visuals::dark(),
+                };
+                ctx.set_visuals(visuals);
+            }
+        }
+        let _ = self.config.save();
+    }
+
+    fn set_ruler_mode(&mut self, mode: RulerMode) {
+        self.ruler_mode = mode;
+        self.p2p_start = None;
+        self.p2p_end = None;
+        self.active_snap = None;
+        self.gap_feature_a = None;
+        self.gap_feature_b = None;
+        self.gap_result = None;
+    }
+
+    fn copy_cursor_coords(&mut self, ctx: &egui::Context) {
+        let text = match self.config.units.primary {
+            DisplayUnit::Mm => {
+                let d = self.config.units.mm_decimals as usize;
+                format!(
+                    "{:.d$}, {:.d$} mm",
+                    nm_to_mm(self.cursor_world_nm.x),
+                    nm_to_mm(self.cursor_world_nm.y)
+                )
+            }
+            DisplayUnit::Mil => {
+                let d = self.config.units.mil_decimals as usize;
+                format!(
+                    "{:.d$}, {:.d$} mil",
+                    nm_to_mil(self.cursor_world_nm.x),
+                    nm_to_mil(self.cursor_world_nm.y)
+                )
+            }
+        };
+        ctx.copy_text(text.clone());
+        self.show_toast(format!("Copied coordinates: {text}"));
+    }
+
+    fn copy_selected_feature(&mut self, ctx: &egui::Context) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let Some(&(li, pi)) = self.overlap_stack.get(self.overlap_index) else {
+            return;
+        };
+        if let Some(summary) = format_selected_feature_summary(board, li, pi) {
+            ctx.copy_text(summary);
+            self.show_toast("Copied selected feature info");
+        }
+    }
+
+    fn open_config_file(&mut self) {
+        match self.config.ensure_config_file() {
+            Ok(path) => {
+                if let Err(err) = open_path_in_os(&path) {
+                    self.show_toast(format!("Could not open config.toml: {err}"));
+                } else {
+                    self.show_toast(format!("Opened {}", path.display()));
+                }
+            }
+            Err(err) => self.show_toast(format!("Could not create config.toml: {err}")),
+        }
+    }
+
+    fn open_config_folder(&mut self) {
+        let _ = self.config.ensure_config_file();
+        if let Some(dir) = UserConfig::config_dir() {
+            if let Err(err) = open_path_in_os(&dir) {
+                self.show_toast(format!("Could not open config folder: {err}"));
+            }
+        } else {
+            self.show_toast("Config folder unavailable on this OS");
+        }
+    }
+
+    fn exit_solo_mode(&mut self) {
+        if self.solo_layer.is_some() {
+            for (i, disp) in self.layer_displays.iter_mut().enumerate() {
+                if let Some(&vis) = self.pre_solo_visibility.get(i) {
+                    disp.visible = vis;
+                }
+            }
+            self.solo_layer = None;
+            self.pre_solo_visibility.clear();
+        }
+    }
+
+    fn set_all_layers_expanded(&mut self, expanded: bool) {
+        if let Some(board) = &self.board {
+            self.expanded_layers.resize(board.layers.len(), false);
+            self.expanded_layers.fill(expanded);
+        }
+    }
+
     fn hit_test_all_visible(&self, world_pt: PointNm) -> Vec<(usize, usize)> {
         let Some(board) = &self.board else {
             return Vec::new();
@@ -448,6 +646,63 @@ impl GerberToolkitApp {
         }
         let kb = self.config.keybindings.clone();
 
+        // Standard desktop application shortcuts
+        if shortcut_pressed(ctx, "Ctrl+Shift+O") {
+            self.trigger_folder_import();
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+O") {
+            self.trigger_file_import();
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+R") || ctx.input(|i| i.key_pressed(Key::F5) && i.modifiers.is_none())
+        {
+            self.reload_board(ctx.clone());
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+W") && self.board.is_some() {
+            self.close_board();
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+Q") {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+Shift+C") && self.board.is_some() {
+            self.copy_cursor_coords(ctx);
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+C") && self.overlap_stack.get(self.overlap_index).is_some() {
+            self.copy_selected_feature(ctx);
+            return;
+        }
+        if ctx.input(|i| i.modifiers.command && !i.modifiers.shift && !i.modifiers.alt && i.key_pressed(Key::Comma)) {
+            self.open_config_file();
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+B") {
+            self.left_drawer_open = !self.left_drawer_open;
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+J") {
+            self.diagnostics_open = !self.diagnostics_open;
+            return;
+        }
+        if ctx.input(|i| i.key_pressed(Key::F1) && i.modifiers.is_none()) {
+            self.shortcuts_modal_open = !self.shortcuts_modal_open;
+            return;
+        }
+        if ctx.input(|i| {
+            !i.modifiers.command
+                && !i.modifiers.alt
+                && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals))
+        }) {
+            self.zoom_viewport(1.25);
+        }
+        if ctx.input(|i| !i.modifiers.command && !i.modifiers.alt && i.key_pressed(Key::Minus)) {
+            self.zoom_viewport(1.0 / 1.25);
+        }
+
         if shortcut_pressed(ctx, &kb.command_palette) || ctx.input(|i| i.key_pressed(Key::Slash)) {
             self.palette_open = true;
             return;
@@ -457,7 +712,11 @@ impl GerberToolkitApp {
             return;
         }
         if shortcut_pressed(ctx, &kb.cancel) {
-            if self.palette_open {
+            if self.shortcuts_modal_open {
+                self.shortcuts_modal_open = false;
+            } else if self.about_modal_open {
+                self.about_modal_open = false;
+            } else if self.palette_open {
                 self.palette_open = false;
             } else if self.overlap_popup_pos.is_some() {
                 self.overlap_popup_pos = None;
@@ -475,27 +734,25 @@ impl GerberToolkitApp {
         if shortcut_pressed(ctx, &kb.toggle_grid) {
             self.config.viewport.show_grid = !self.config.viewport.show_grid;
         }
+        if ctx.input(|i| i.key_pressed(Key::R) && i.modifiers.is_none()) {
+            self.render_mode = match self.render_mode {
+                RenderMode::CamXRay => RenderMode::Realistic2D,
+                RenderMode::Realistic2D => RenderMode::CamXRay,
+            };
+        }
         if shortcut_pressed(ctx, &kb.ruler_cycle_mode) {
-            self.ruler_mode = match self.ruler_mode {
+            let next = match self.ruler_mode {
                 RulerMode::Off | RulerMode::MinEdgeGap => RulerMode::PointToPoint,
                 RulerMode::PointToPoint => RulerMode::MinEdgeGap,
             };
-            self.p2p_start = None;
-            self.p2p_end = None;
-            self.gap_feature_a = None;
-            self.gap_feature_b = None;
-            self.gap_result = None;
+            self.set_ruler_mode(next);
         } else if shortcut_pressed(ctx, &kb.ruler_toggle) {
-            self.ruler_mode = if self.ruler_mode == RulerMode::Off {
+            let next = if self.ruler_mode == RulerMode::Off {
                 RulerMode::PointToPoint
             } else {
                 RulerMode::Off
             };
-            self.p2p_start = None;
-            self.p2p_end = None;
-            self.gap_feature_a = None;
-            self.gap_feature_b = None;
-            self.gap_result = None;
+            self.set_ruler_mode(next);
         }
         if !self.overlap_stack.is_empty() {
             if shortcut_pressed(ctx, &kb.cycle_overlap_prev) {
@@ -618,6 +875,568 @@ impl GerberToolkitApp {
             }
         }
     }
+
+    fn show_menu_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let has_board = self.board.is_some();
+        let can_reload = !self.last_import_paths.is_empty() && self.pending_import.is_none();
+        let has_selection = self.overlap_stack.get(self.overlap_index).is_some();
+        let kb = self.config.keybindings.clone();
+
+        egui::MenuBar::new().ui(ui, |ui| {
+            // ── File ──────────────────────────────────────────────────────────────
+            ui.menu_button("File", |ui| {
+                if ui
+                    .add(egui::Button::new("Import Files / Archive...").shortcut_text("Ctrl+O"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.trigger_file_import();
+                }
+                if ui
+                    .add(egui::Button::new("Import Folder...").shortcut_text("Ctrl+Shift+O"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.trigger_folder_import();
+                }
+
+                let recent = self.config.recent_imports.clone();
+                ui.menu_button("Open Recent", |ui| {
+                    if recent.is_empty() {
+                        ui.weak("No recent imports");
+                    } else {
+                        for entry in &recent {
+                            let hover = entry
+                                .paths
+                                .first()
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_default();
+                            if ui
+                                .button(&entry.label)
+                                .on_hover_text(hover)
+                                .clicked()
+                            {
+                                ui.close();
+                                self.stage_import_paths(&entry.paths);
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Clear Recent").clicked() {
+                            ui.close();
+                            self.config.clear_recent();
+                        }
+                    }
+                });
+
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        can_reload,
+                        egui::Button::new("Reload Board").shortcut_text("Ctrl+R"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.reload_board(ctx.clone());
+                }
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Close Board").shortcut_text("Ctrl+W"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.close_board();
+                }
+
+                ui.separator();
+                if ui
+                    .add(egui::Button::new("Exit").shortcut_text("Ctrl+Q"))
+                    .clicked()
+                {
+                    ui.close();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+
+            // ── Edit ──────────────────────────────────────────────────────────────
+            ui.menu_button("Edit", |ui| {
+                if ui
+                    .add(egui::Button::new("Find / Jump to...").shortcut_text(&kb.search))
+                    .clicked()
+                {
+                    ui.close();
+                    self.palette_open = true;
+                }
+                if ui
+                    .add(
+                        egui::Button::new("Command Palette...")
+                            .shortcut_text(&kb.command_palette),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.palette_open = true;
+                }
+
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Copy Cursor Coordinates").shortcut_text("Ctrl+Shift+C"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.copy_cursor_coords(ctx);
+                }
+                if ui
+                    .add_enabled(
+                        has_selection,
+                        egui::Button::new("Copy Selected Feature Info").shortcut_text("Ctrl+C"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.copy_selected_feature(ctx);
+                }
+
+                ui.separator();
+                if ui
+                    .add(egui::Button::new("Clear Selection & Tools").shortcut_text(&kb.cancel))
+                    .clicked()
+                {
+                    ui.close();
+                    self.clear_selection_and_tools();
+                }
+
+                ui.separator();
+                if ui
+                    .add(egui::Button::new("Open config.toml...").shortcut_text("Ctrl+,"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_config_file();
+                }
+            });
+
+            // ── View ──────────────────────────────────────────────────────────────
+            ui.menu_button("View", |ui| {
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Fit Board to View").shortcut_text(&kb.fit_view),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.fit_board_to_view();
+                }
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Zoom In").shortcut_text("+"))
+                    .clicked()
+                {
+                    self.zoom_viewport(1.25);
+                }
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Zoom Out").shortcut_text("-"))
+                    .clicked()
+                {
+                    self.zoom_viewport(1.0 / 1.25);
+                }
+                if ui
+                    .checkbox(
+                        &mut self.camera.flipped_x,
+                        format!("Flip View (Top / Bottom)  [{}]", kb.flip_view),
+                    )
+                    .changed()
+                {
+                    ui.close();
+                }
+
+                ui.separator();
+                if ui
+                    .checkbox(
+                        &mut self.config.viewport.show_grid,
+                        format!("Show Grid  [{}]", kb.toggle_grid),
+                    )
+                    .changed()
+                {
+                    let _ = self.config.save();
+                }
+
+                ui.menu_button("Units", |ui| {
+                    if ui
+                        .radio_value(
+                            &mut self.config.units.primary,
+                            DisplayUnit::Mm,
+                            "Millimeters (mm)",
+                        )
+                        .clicked()
+                    {
+                        let _ = self.config.save();
+                        ui.close();
+                    }
+                    if ui
+                        .radio_value(
+                            &mut self.config.units.primary,
+                            DisplayUnit::Mil,
+                            "Mils (mil)",
+                        )
+                        .clicked()
+                    {
+                        let _ = self.config.save();
+                        ui.close();
+                    }
+                });
+
+                ui.menu_button("Theme", |ui| {
+                    for (mode, label) in [
+                        (ThemeMode::Dark, "Dark"),
+                        (ThemeMode::Light, "Light"),
+                        (ThemeMode::System, "System"),
+                    ] {
+                        if ui
+                            .radio(self.config.appearance.theme == mode, label)
+                            .clicked()
+                        {
+                            self.apply_theme(ctx, mode);
+                            ui.close();
+                        }
+                    }
+                });
+
+                ui.menu_button("Render Mode", |ui| {
+                    if ui
+                        .radio(self.render_mode == RenderMode::CamXRay, "CAM X-Ray")
+                        .clicked()
+                    {
+                        self.render_mode = RenderMode::CamXRay;
+                        ui.close();
+                    }
+                    if ui
+                        .radio(
+                            self.render_mode == RenderMode::Realistic2D,
+                            "Realistic 2D PCB  [R]",
+                        )
+                        .clicked()
+                    {
+                        self.render_mode = RenderMode::Realistic2D;
+                        ui.close();
+                    }
+                });
+
+                ui.menu_button("Board Appearance", |ui| {
+                    ui.menu_button("Solder Mask", |ui| {
+                        if ui
+                            .radio(self.realistic_style.mask_color.is_none(), "Auto (.gbrjob)")
+                            .clicked()
+                        {
+                            self.realistic_style.mask_color = None;
+                            ui.close();
+                        }
+                        ui.separator();
+                        for &color in SolderMaskColor::ALL {
+                            if ui
+                                .radio(self.realistic_style.mask_color == Some(color), color.label())
+                                .clicked()
+                            {
+                                self.realistic_style.mask_color = Some(color);
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.menu_button("Surface Finish", |ui| {
+                        if ui
+                            .radio(
+                                self.realistic_style.surface_finish.is_none(),
+                                "Auto (.gbrjob)",
+                            )
+                            .clicked()
+                        {
+                            self.realistic_style.surface_finish = None;
+                            ui.close();
+                        }
+                        ui.separator();
+                        for &finish in SurfaceFinish::ALL {
+                            if ui
+                                .radio(
+                                    self.realistic_style.surface_finish == Some(finish),
+                                    finish.label(),
+                                )
+                                .clicked()
+                            {
+                                self.realistic_style.surface_finish = Some(finish);
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.menu_button("Silkscreen Ink", |ui| {
+                        for &silk in SilkscreenColor::ALL {
+                            if ui
+                                .radio(self.realistic_style.silkscreen_color == silk, silk.label())
+                                .clicked()
+                            {
+                                self.realistic_style.silkscreen_color = silk;
+                                ui.close();
+                            }
+                        }
+                    });
+                });
+
+                ui.separator();
+                ui.checkbox(&mut self.show_toolbar, "Toolbar");
+                ui.checkbox(&mut self.left_drawer_open, "Left Drawer  [Ctrl+B]");
+                ui.checkbox(&mut self.inspector_open, "Inspector Panel");
+                ui.checkbox(&mut self.diagnostics_open, "Diagnostics Drawer  [Ctrl+J]");
+            });
+
+            // ── Layers ────────────────────────────────────────────────────────────
+            ui.menu_button("Layers", |ui| {
+                for (label, preset) in [
+                    ("Top Side", LayerPreset::Top),
+                    ("Bottom Side", LayerPreset::Bottom),
+                    ("Copper Only", LayerPreset::Copper),
+                    ("Drills Only", LayerPreset::Drills),
+                ] {
+                    if ui
+                        .add_enabled(has_board, egui::Button::new(label))
+                        .clicked()
+                    {
+                        ui.close();
+                        self.apply_layer_actions(vec![LayerPanelAction::Preset(preset)]);
+                    }
+                }
+
+                ui.separator();
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Show All Layers"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::All)]);
+                }
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Hide All Layers"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::Off)]);
+                }
+                if ui
+                    .add_enabled(
+                        self.solo_layer.is_some(),
+                        egui::Button::new("Exit Solo Mode"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.exit_solo_mode();
+                }
+
+                ui.separator();
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Expand All Details"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.set_all_layers_expanded(true);
+                }
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Collapse All Details"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.set_all_layers_expanded(false);
+                }
+            });
+
+            // ── Tools ─────────────────────────────────────────────────────────────
+            ui.menu_button("Tools", |ui| {
+                if ui
+                    .radio(
+                        self.ruler_mode == RulerMode::Off,
+                        format!("Select / Inspect  [{}]", kb.cancel),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.set_ruler_mode(RulerMode::Off);
+                }
+                if ui
+                    .radio(
+                        self.ruler_mode == RulerMode::PointToPoint,
+                        format!("Measure: Point-to-Point  [{}]", kb.ruler_toggle),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.set_ruler_mode(RulerMode::PointToPoint);
+                }
+                if ui
+                    .radio(
+                        self.ruler_mode == RulerMode::MinEdgeGap,
+                        format!("Measure: Min Edge Gap  [{}]", kb.ruler_cycle_mode),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.set_ruler_mode(RulerMode::MinEdgeGap);
+                }
+
+                ui.separator();
+                if ui.button("Drills & Apertures").clicked() {
+                    ui.close();
+                    self.left_tab = LeftTab::DrillsAndApertures;
+                    self.left_drawer_open = true;
+                }
+            });
+
+            // ── Help ──────────────────────────────────────────────────────────────
+            ui.menu_button("Help", |ui| {
+                if ui
+                    .add(egui::Button::new("Keyboard Shortcuts...").shortcut_text("F1"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.shortcuts_modal_open = true;
+                }
+                if ui
+                    .add(
+                        egui::Button::new(format!(
+                            "Parse Warnings & Diagnostics ({})",
+                            self.warning_count()
+                        ))
+                        .shortcut_text("Ctrl+J"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.diagnostics_open = true;
+                }
+                if ui.button("Open Config Folder").clicked() {
+                    ui.close();
+                    self.open_config_folder();
+                }
+
+                ui.separator();
+                if ui.button("About Gerber Toolkit").clicked() {
+                    ui.close();
+                    self.about_modal_open = true;
+                }
+            });
+        });
+    }
+
+    fn show_shortcuts_modal(&mut self, ctx: &egui::Context) {
+        if !self.shortcuts_modal_open {
+            return;
+        }
+        let kb = self.config.keybindings.clone();
+        let mut open = self.shortcuts_modal_open;
+        egui::Window::new("Keyboard Shortcuts")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                egui::Grid::new("shortcuts_grid")
+                    .num_columns(2)
+                    .spacing([24.0, 6.0])
+                    .striped(true)
+                    .show(ui, |ui| {
+                        let rows: &[(&str, &str)] = &[
+                            ("Import Files / Archive", "Ctrl+O"),
+                            ("Import Folder", "Ctrl+Shift+O"),
+                            ("Reload Board", "Ctrl+R / F5"),
+                            ("Close Board", "Ctrl+W"),
+                            ("Find / Jump to...", &kb.search),
+                            ("Command Palette", &kb.command_palette),
+                            ("Copy Cursor Coordinates", "Ctrl+Shift+C"),
+                            ("Copy Selected Feature", "Ctrl+C"),
+                            ("Open config.toml", "Ctrl+,"),
+                            ("Fit Board to View", &kb.fit_view),
+                            ("Zoom In / Out", "+ / -"),
+                            ("Flip View (Top / Bottom)", &kb.flip_view),
+                            ("Toggle Realistic 2D / X-Ray", "R"),
+                            ("Toggle Grid", &kb.toggle_grid),
+                            ("Toggle Ruler (P2P)", &kb.ruler_toggle),
+                            ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
+                            ("Cycle Overlapping Hits", &format!("{} / {}", kb.cycle_overlap_next, kb.cycle_overlap_prev)),
+                            ("Toggle Layer 1–9", "1 – 9"),
+                            ("Toggle Left Drawer", "Ctrl+B"),
+                            ("Toggle Diagnostics", "Ctrl+J"),
+                            ("Clear Selection / Close Popup", &kb.cancel),
+                            ("Pan Canvas", "Middle / Right Drag or Space+Drag"),
+                        ];
+                        for &(action, keys) in rows {
+                            ui.label(action);
+                            ui.monospace(keys);
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.weak("Customizable bindings live in config.toml.");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Open config.toml").clicked() {
+                            self.open_config_file();
+                        }
+                    });
+                });
+            });
+        self.shortcuts_modal_open = open;
+    }
+
+    fn show_about_modal(&mut self, ctx: &egui::Context) {
+        if !self.about_modal_open {
+            return;
+        }
+        let mut open = self.about_modal_open;
+        egui::Window::new("About Gerber Toolkit")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.heading("Gerber Toolkit");
+                ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
+                ui.add_space(6.0);
+                ui.label("Native Rust + wgpu PCB CAM viewer, inspector, and verification workbench.");
+                ui.separator();
+                egui::Grid::new("about_gpu_grid")
+                    .num_columns(2)
+                    .spacing([16.0, 4.0])
+                    .show(ui, |ui| {
+                        if let Some(info) = &self.gpu_info {
+                            ui.weak("GPU Adapter:");
+                            ui.monospace(&info.name);
+                            ui.end_row();
+
+                            ui.weak("Backend:");
+                            ui.monospace(format!("{:?} ({:?})", info.backend, info.device_type));
+                            ui.end_row();
+
+                            if !info.driver.is_empty() {
+                                ui.weak("Driver:");
+                                ui.monospace(format!("{} {}", info.driver, info.driver_info));
+                                ui.end_row();
+                            }
+                        } else {
+                            ui.weak("GPU Adapter:");
+                            ui.monospace("Unavailable");
+                            ui.end_row();
+                        }
+                        if let Some(cfg_path) = UserConfig::config_path() {
+                            ui.weak("Config:");
+                            ui.monospace(cfg_path.display().to_string());
+                            ui.end_row();
+                        }
+                    });
+            });
+        self.about_modal_open = open;
+    }
 }
 
 impl eframe::App for GerberToolkitApp {
@@ -648,76 +1467,142 @@ impl eframe::App for GerberToolkitApp {
         // Global keyboard shortcuts
         self.handle_shortcuts(&ctx);
 
-        // Top toolbar
-        egui::Panel::top("top_toolbar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.menu_button("File", |ui| {
-                    if ui.button("Import Files / Zip...").clicked() {
-                        ui.close();
-                        self.trigger_file_import();
+        // Classic top menu bar
+        egui::Panel::top("menu_bar").show(ui, |ui| {
+            self.show_menu_bar(ui, &ctx);
+        });
+
+        // Compact action toolbar (toggleable via View -> Toolbar)
+        if self.show_toolbar {
+            egui::Panel::top("top_toolbar").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let title = self
+                        .board
+                        .as_ref()
+                        .map_or("No board loaded", |b| b.name.as_str());
+                    ui.strong(title);
+                    if let Some(board) = &self.board {
+                        ui.weak(format!("({} layers)", board.layers.len()));
                     }
-                    if ui.button("Import Folder...").clicked() {
-                        ui.close();
-                        self.trigger_folder_import();
+                    if let Some(loading_name) = &self.pending_import_name {
+                        ui.separator();
+                        ui.spinner();
+                        ui.label(format!("Importing {loading_name}..."));
                     }
-                });
-                ui.separator();
-                let title = self
-                    .board
-                    .as_ref()
-                    .map_or("No board loaded", |b| b.name.as_str());
-                ui.strong(title);
-                if let Some(board) = &self.board {
-                    ui.weak(format!("({} layers)", board.layers.len()));
-                }
-                if let Some(loading_name) = &self.pending_import_name {
                     ui.separator();
-                    ui.spinner();
-                    ui.label(format!("Importing {loading_name}..."));
-                }
-                ui.separator();
-                if ui.button("Fit (F)").clicked() {
-                    self.fit_board_to_view();
-                }
-                let ruler_label = match self.ruler_mode {
-                    RulerMode::Off => "Ruler (M)",
-                    RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
-                    RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
-                };
-                if ui
-                    .selectable_label(self.ruler_mode != RulerMode::Off, ruler_label)
-                    .clicked()
-                {
-                    self.ruler_mode = match self.ruler_mode {
-                        RulerMode::Off => RulerMode::PointToPoint,
-                        RulerMode::PointToPoint => RulerMode::MinEdgeGap,
-                        RulerMode::MinEdgeGap => RulerMode::Off,
-                    };
-                    self.p2p_start = None;
-                    self.p2p_end = None;
-                    self.gap_feature_a = None;
-                    self.gap_feature_b = None;
-                    self.gap_result = None;
-                }
-                if ui
-                    .selectable_label(self.camera.flipped_x, "Flip (V)")
-                    .clicked()
-                {
-                    self.camera.flipped_x = !self.camera.flipped_x;
-                }
-                if ui
-                    .selectable_label(self.config.viewport.show_grid, "Grid (G)")
-                    .clicked()
-                {
-                    self.config.viewport.show_grid = !self.config.viewport.show_grid;
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Jump / Search (Ctrl+K)").clicked() {
-                        self.palette_open = true;
+                    if ui.button("Fit (F)").clicked() {
+                        self.fit_board_to_view();
                     }
+                    let ruler_label = match self.ruler_mode {
+                        RulerMode::Off => "Ruler (M)",
+                        RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
+                        RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
+                    };
+                    if ui
+                        .selectable_label(self.ruler_mode != RulerMode::Off, ruler_label)
+                        .clicked()
+                    {
+                        let next = match self.ruler_mode {
+                            RulerMode::Off => RulerMode::PointToPoint,
+                            RulerMode::PointToPoint => RulerMode::MinEdgeGap,
+                            RulerMode::MinEdgeGap => RulerMode::Off,
+                        };
+                        self.set_ruler_mode(next);
+                    }
+                    if ui
+                        .selectable_label(self.camera.flipped_x, "Flip (V)")
+                        .clicked()
+                    {
+                        self.camera.flipped_x = !self.camera.flipped_x;
+                    }
+                    if ui
+                        .selectable_label(self.config.viewport.show_grid, "Grid (G)")
+                        .clicked()
+                    {
+                        self.config.viewport.show_grid = !self.config.viewport.show_grid;
+                    }
+                    ui.separator();
+                    let is_realistic = self.render_mode == RenderMode::Realistic2D;
+                    if ui
+                        .selectable_label(is_realistic, "Realistic (R)")
+                        .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
+                        .clicked()
+                    {
+                        self.render_mode = if is_realistic {
+                            RenderMode::CamXRay
+                        } else {
+                            RenderMode::Realistic2D
+                        };
+                    }
+                    if is_realistic {
+                        let (eff_mask, eff_finish) = self.realistic_style.resolve_materials(
+                            self.board.as_deref().and_then(|b| b.specs.as_ref()),
+                        );
+                        let badge = format!("{} · {}", eff_mask.label(), eff_finish.label());
+                        ui.menu_button(badge, |ui| {
+                            ui.strong("Solder Mask");
+                            if ui
+                                .radio(self.realistic_style.mask_color.is_none(), "Auto (.gbrjob)")
+                                .clicked()
+                            {
+                                self.realistic_style.mask_color = None;
+                            }
+                            for &color in SolderMaskColor::ALL {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.mask_color == Some(color),
+                                        color.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.mask_color = Some(color);
+                                }
+                            }
+                            ui.separator();
+                            ui.strong("Surface Finish");
+                            if ui
+                                .radio(
+                                    self.realistic_style.surface_finish.is_none(),
+                                    "Auto (.gbrjob)",
+                                )
+                                .clicked()
+                            {
+                                self.realistic_style.surface_finish = None;
+                            }
+                            for &finish in SurfaceFinish::ALL {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.surface_finish == Some(finish),
+                                        finish.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.surface_finish = Some(finish);
+                                }
+                            }
+                            ui.separator();
+                            ui.strong("Silkscreen");
+                            for &silk in SilkscreenColor::ALL {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.silkscreen_color == silk,
+                                        silk.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.silkscreen_color = silk;
+                                }
+                            }
+                        });
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button("Jump / Search (Ctrl+K)").clicked() {
+                            self.palette_open = true;
+                        }
+                    });
                 });
             });
-        });
+        }
 
         // Bottom status bar
         egui::Panel::bottom("status_bar").show(ui, |ui| {
@@ -743,16 +1628,25 @@ impl eframe::App for GerberToolkitApp {
                     };
                 }
                 ui.separator();
-                ui.label(if self.camera.flipped_x {
-                    "BOTTOM FLIPPED"
-                } else {
-                    "TOP VIEW"
+                ui.label(match (self.render_mode, self.camera.flipped_x) {
+                    (RenderMode::CamXRay, false) => "TOP VIEW",
+                    (RenderMode::CamXRay, true) => "BOTTOM FLIPPED",
+                    (RenderMode::Realistic2D, false) => "TOP REALISTIC",
+                    (RenderMode::Realistic2D, true) => "BOTTOM REALISTIC",
                 });
                 ui.separator();
                 ui.monospace(format!(
                     "{:.2} µm/px",
                     self.camera.nm_per_pixel / 1000.0
                 ));
+                if let Some((msg, at)) = &self.status_toast {
+                    if at.elapsed() < Duration::from_secs(3) {
+                        ui.separator();
+                        ui.colored_label(Color32::from_rgb(120, 210, 255), msg);
+                    } else {
+                        self.status_toast = None;
+                    }
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let count = self.warning_count();
                     if ui
@@ -942,25 +1836,27 @@ impl eframe::App for GerberToolkitApp {
             }
         }
 
-        // Permanent right Inspector dock
-        let mut inspector_cycle: Option<isize> = None;
-        egui::Panel::right("right_inspector")
-            .resizable(true)
-            .default_size(280.0)
-            .show(ui, |ui| {
-                inspector_cycle = show_inspector_panel(
-                    ui,
-                    self.board.as_deref(),
-                    &self.layer_displays,
-                    &self.overlap_stack,
-                    self.overlap_index,
-                );
-            });
-        if let Some(delta) = inspector_cycle
-            && !self.overlap_stack.is_empty()
-        {
-            let n = self.overlap_stack.len() as isize;
-            self.overlap_index = (self.overlap_index as isize + delta).rem_euclid(n) as usize;
+        // Collapsible right Inspector dock
+        if self.inspector_open {
+            let mut inspector_cycle: Option<isize> = None;
+            egui::Panel::right("right_inspector")
+                .resizable(true)
+                .default_size(280.0)
+                .show(ui, |ui| {
+                    inspector_cycle = show_inspector_panel(
+                        ui,
+                        self.board.as_deref(),
+                        &self.layer_displays,
+                        &self.overlap_stack,
+                        self.overlap_index,
+                    );
+                });
+            if let Some(delta) = inspector_cycle
+                && !self.overlap_stack.is_empty()
+            {
+                let n = self.overlap_stack.len() as isize;
+                self.overlap_index = (self.overlap_index as isize + delta).rem_euclid(n) as usize;
+            }
         }
 
         // Center GPU viewport canvas
@@ -1132,6 +2028,8 @@ impl eframe::App for GerberToolkitApp {
                             camera: self.camera,
                             viewport_px,
                             use_msaa,
+                            render_mode: self.render_mode,
+                            realistic_style: self.realistic_style,
                         },
                     );
                     ui.painter().add(cb);
@@ -1304,8 +2202,13 @@ impl eframe::App for GerberToolkitApp {
 
         // Import Review modal dialog -> launches parallel background import thread
         if let Some((plan, mode)) = self.import_dialog.show(&ctx, self.board.is_some()) {
-            self.start_background_import(plan, mode, ctx);
+            let source_paths = std::mem::take(&mut self.staged_import_paths);
+            self.start_background_import(plan, mode, source_paths, ctx.clone());
         }
+
+        // Help modals
+        self.show_shortcuts_modal(&ctx);
+        self.show_about_modal(&ctx);
 
         let active_now = self.camera != camera_before || self.pending_import.is_some();
         if self.last_frame_was_active && active_now && dt_ms > 0.1 && dt_ms < 500.0 {
@@ -1343,4 +2246,30 @@ fn shortcut_pressed(ctx: &egui::Context, binding: &str) -> bool {
             && i.modifiers.shift == want_shift
             && i.modifiers.alt == want_alt
     })
+}
+
+/// Open a file or directory using the OS default handler (Explorer / Finder / xdg-open).
+fn open_path_in_os(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        if path.is_dir() {
+            std::process::Command::new("explorer").arg(path).spawn()?;
+        } else {
+            std::process::Command::new("cmd")
+                .args(["/C", "start", ""])
+                .arg(path)
+                .spawn()?;
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(path).spawn()?;
+        Ok(())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(path).spawn()?;
+        Ok(())
+    }
 }

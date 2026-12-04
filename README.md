@@ -5,6 +5,7 @@ A fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verification
 ## Documentation
 - **[Overall Technical Specification](docs/SPEC.md)** — Vision, architecture pillars, crate layout, and full roadmap (Milestones 1–4).
 - **[Milestone 1 Specification (v0.1)](docs/MILESTONE_1.md)** — Detailed specification for the importer, shared geometry engine, single-pass reverse-order `Stencil8` `wgpu` renderer, and desktop UI.
+- **[CAM Intake Pre-Flight Audit Specification (Milestone 1.5)](docs/PREFLIGHT_SPEC.md)** — Load-time structural, registration, stackup, and CAM hygiene audit (`pcb-drc::preflight`, rules `PF001`–`PF014`).
 - **[GUI Design Mockups](docs/mockups/README.md)** — Exploratory HTML layout reference (Concept D · Hybrid Workbench).
 
 ## Workspace Crates
@@ -14,8 +15,8 @@ A fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verification
 | `crates/pcb-ir` | Unified Board IR (`i64` nm coordinates, interned symbols, deduplicated X2/X3 metadata, lossless contours, stackup, transforms, blocks) |
 | `crates/pcb-geom` | Shared 2D geometry & spatial engine (`i128` predicates, `i_overlay` `i64 ↔ i32` rebasing & two-step `G36/G37` normalization, `rstar` R-trees, polarity-aware hit-testing, magnetic snapping, pairwise edge-to-edge gap) |
 | `crates/pcb-import` | Byte-oriented parsers for Gerber RS-274X/X2/X3, Cadence Allegro `.art`/sidecars, `.gbrjob`, and Excellon/XNC/`.rou` + `.zip`/folder loader |
-| `crates/pcb-render` | `wgpu` 2D hybrid renderer (single-pass reverse-order `Stencil8` `1×` interactive / `4×` MSAA settled SDF + instanced macro/region pass, Morton spatial chunking, cached blit, headless snapshot harness) |
-| `crates/pcb-ui` | Native `eframe`/`egui` desktop app (`gerber-toolkit`) with Hybrid Workbench layout, Import Review Dialog, and `config.toml` |
+| `crates/pcb-render` | `wgpu` 2D hybrid renderer (single-pass reverse-order `Stencil8` `1×` interactive / `4×` MSAA settled SDF + instanced macro/region pass, Realistic 2D PCB Preview channel-packed shader, Morton spatial chunking, cached blit, headless snapshot harness) |
+| `crates/pcb-ui` | Native `eframe`/`egui` desktop app (`gerber-toolkit`) with classic menu bar, Hybrid Workbench layout, Realistic 2D PCB Preview controls, Import Review Dialog, and `config.toml` |
 
 ## Building & Running
 

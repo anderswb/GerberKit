@@ -6,6 +6,7 @@ use thiserror::Error;
 
 use crate::camera::Camera2D;
 use crate::pipeline::BoardRenderer;
+use crate::realistic::{RealisticStyle, RenderMode};
 
 #[derive(Debug, Error)]
 pub enum HeadlessRenderError {
@@ -88,6 +89,29 @@ impl HeadlessRenderer {
         height: u32,
         clear_color: wgpu::Color,
     ) -> Result<RgbaImage, HeadlessRenderError> {
+        self.render_board_to_rgba_with_mode(
+            board,
+            camera,
+            width,
+            height,
+            clear_color,
+            RenderMode::CamXRay,
+            RealisticStyle::default(),
+        )
+    }
+
+    /// Render a [`Board`] offscreen in a specific [`RenderMode`] (`CamXRay` or `Realistic2D`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_board_to_rgba_with_mode(
+        &mut self,
+        board: &Board,
+        camera: &Camera2D,
+        width: u32,
+        height: u32,
+        clear_color: wgpu::Color,
+        render_mode: RenderMode,
+        realistic_style: RealisticStyle,
+    ) -> Result<RgbaImage, HeadlessRenderError> {
         let width = width.max(1);
         let height = height.max(1);
 
@@ -128,7 +152,7 @@ impl HeadlessRenderer {
                 label: Some("pcb_headless_encoder"),
             });
 
-        self.renderer.render_to_view(
+        self.renderer.render_to_view_with_mode(
             &self.device,
             &self.queue,
             &mut encoder,
@@ -136,6 +160,8 @@ impl HeadlessRenderer {
             clear_color,
             camera,
             board,
+            render_mode,
+            realistic_style,
         );
 
         encoder.copy_texture_to_buffer(
