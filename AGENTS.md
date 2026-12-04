@@ -10,12 +10,15 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
 - **Preserve CAM fixture bytes:** `.gitattributes` marks `.gbr`, `.art`, `.drl`, `.rou`, `.xnc`, `.ipc`, `.gbrjob`, `.zip`, `.pdf`, `.png` as binary/`-text`.
 
 ## 2. Build, Toolchain & Crate Stack
-- **Toolchain (Windows):** Rust `1.100.1` (`edition = "2024"`, `rust-version = "1.95"`), MSVC Visual Studio Build Tools 2022. If `cargo` is not on the shell `PATH`, invoke `C:\Users\abr\.cargo\bin\cargo.exe`.
+- **Toolchain (Windows):** Rust `1.100.1` (`edition = "2024"`, `rust-version = "1.95"` — note `gen` is a reserved keyword), MSVC Visual Studio Build Tools 2022. If `cargo` is not on the shell `PATH`, invoke `C:\Users\abr\.cargo\bin\cargo.exe`.
 - **Offline Builds/Tests:** Run `cargo test --workspace --offline` once dependencies are cached. Only run `cargo fetch` outside the sandbox when adding or updating crates.
 - **Pinned Compatible Versions (`Cargo.toml`):**
   - `eframe` / `egui` / `egui-wgpu` `0.37` (tracks `wgpu` `30`)
   - `i_overlay` `9`, `rstar` `0.12`, `lyon_tessellation` `1`
   - `zip` `7`, `rfd` `0.17`, `image` `0.25`, `toml` `1`, `directories` `6`, `pollster` `1`
+- **`i_overlay 9` API & Range Notes:**
+  - Integer inputs must stay within `[-2^(N-2), 2^(N-2)-1]` — for `Overlay<i32>`, validate rebased coordinates against `±(2^30 - 1)` (`±1.07 m`), not `i32::MAX`.
+  - Use `ring.simplify(FillRule::NonZero, IntOverlayOptions::<u64>::default())` and `Overlay::<i32>::from_subj_and_clip(&a, &b).overlay(OverlayRule::..., FillRule::NonZero)`.
 - **`egui 0.37` API notes:**
   - Use `egui::Panel::top/bottom/left/right(...).show(ui, ...)` and `egui::CentralPanel::default().show(ui, ...)` (not deprecated `show_inside`).
   - `egui::DroppedFile::path()` is a method returning `&Path` (not a field).
@@ -24,6 +27,7 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
 - **Strict Layering:** `pcb-import` parsers never touch `wgpu`; everything normalizes into `pcb-ir`. Shared 2D geometry (`i128` predicates, `i_overlay` normalization, `rstar` R-trees, polarity-aware hit-testing, magnetic snapping, pairwise minimum edge-to-edge gap) lives in `pcb-geom` so `pcb-ui`, `pcb-render`, `pcb-drc`, and `pcb-cli` share one source of truth.
 - **`i64` nm + `i_overlay` `i32` Rebasing:** `pcb-ir` stores coordinates in `i64` nanometers (`1 nm` resolution). Always rebase contours relative to their local `i64` bbox center before casting to `i_overlay`'s `i32` coordinates and restore the `i64` offset afterward (prevents overflow on `+1000 mm` far-origin boards).
 - **Lossless `Region` + Two-Step `G36/G37` Union:** Store lossless exact line+arc `Contour`s in `pcb-ir::Region`. Normalize per consumer tolerance (`0.5–1 µm` GPU, `≤ 50–100 nm` DRC) by simplifying **each `D02`-separated contour individually** via `FillRule::NonZero` first (preserving cut-ins), then unioning across contours (required for Ucamco §4.10.4.3 opposite-wound overlapping contours).
+  - When linearizing `ContourSegment::Arc`, always short-circuit `!full_circle && start == end` (valid `G74` 0° arc) before sweep-angle wrapping so it never expands into a spurious 360° circle.
 - **Exact Gerber Semantics:**
   - Parse Gerber & Excellon from raw `&[u8]` with lossy UTF-8/Windows-1252 comment decoding (Ucamco `Example_1`/`Example_2` contain raw `0x96` bytes in `G04`).
   - Keep legacy `image_polarity` (`%IPPOS*%`/`%IPNEG*%`) separate from semantic `file_polarity` (`%TF.FilePolarity` / `.gbrjob` / Allegro `Mode: Negative`).

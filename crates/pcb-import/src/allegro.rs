@@ -1,0 +1,480 @@
+//! Cadence Allegro companion parameter files (`art_param.txt`, `nc_param.txt`,
+//! `nc_tools_auto.txt`, `ncroutebits_auto.txt`), Allegro `G04 FILE IDENTIFICATION RECORD`
+//! headers, and IPC-D-356A stackup hint reader.
+
+use std::collections::HashMap;
+
+use pcb_ir::coords::{inch_to_nm, mm_to_nm};
+use pcb_ir::{
+    CopperSide, DrawingKind, FilePolarity, LayerRole, Side,
+};
+
+use crate::{ExcellonFormat, Units, ZeroSuppression};
+
+/// Parsed `art_param.txt` settings.
+#[derive(Debug, Clone, Default)]
+pub struct AllegroArtParam {
+    pub units: Option<Units>,
+    pub integer_digits: Option<u8>,
+    pub decimal_digits: Option<u8>,
+    pub zero_suppression: Option<ZeroSuppression>,
+}
+
+/// Parsed `nc_param.txt` settings.
+#[derive(Debug, Clone, Default)]
+pub struct AllegroNcParam {
+    pub units: Option<Units>,
+    pub integer_digits: Option<u8>,
+    pub decimal_digits: Option<u8>,
+    pub zero_suppression: Option<ZeroSuppression>,
+    pub x_offset_nm: i64,
+    pub y_offset_nm: i64,
+    pub incremental: bool,
+}
+
+impl AllegroNcParam {
+    /// Convert into an [`ExcellonFormat`] when units and digit counts are present.
+    pub fn to_excellon_format(&self) -> Option<ExcellonFormat> {
+        Some(ExcellonFormat {
+            units: self.units?,
+            integer_digits: self.integer_digits?,
+            decimal_digits: self.decimal_digits?,
+            zero_suppression: self.zero_suppression.unwrap_or(ZeroSuppression::None),
+        })
+    }
+}
+
+/// Supplemental tool record from `nc_tools_auto.txt` or `ncroutebits_auto.txt`.
+#[derive(Debug, Clone, Copy)]
+pub struct AllegroToolRecord {
+    pub tool_number: u32,
+    pub diameter_nm: i64,
+    pub plated: Option<bool>,
+    pub tol_plus_nm: Option<i64>,
+    pub tol_minus_nm: Option<i64>,
+}
+
+/// Aggregated Allegro companion metadata discovered in a package/folder.
+#[derive(Debug, Clone, Default)]
+pub struct AllegroCompanionData {
+    pub art_param: Option<AllegroArtParam>,
+    pub nc_param: Option<AllegroNcParam>,
+    pub drill_tools: HashMap<u32, AllegroToolRecord>,
+    pub rout_tools: HashMap<u32, AllegroToolRecord>,
+}
+
+/// Parsed Cadence Allegro `G04 FILE IDENTIFICATION RECORD` from a `.art` Gerber file.
+#[derive(Debug, Clone, Default)]
+pub struct AllegroG04Header {
+    pub layout_name: Option<String>,
+    pub film_name: Option<String>,
+    pub file_origin: Option<String>,
+    pub mode: Option<FilePolarity>,
+    pub layers: Vec<String>,
+}
+
+/// Parse Allegro `art_param.txt`.
+pub fn parse_art_param(bytes: &[u8]) -> AllegroArtParam {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = AllegroArtParam::default();
+    let mut lead = false;
+    let mut trail = false;
+
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else { continue };
+        let Some(val) = parts.next() else { continue };
+        match key.to_ascii_uppercase().as_str() {
+            "OUTPUT-UNITS" => {
+                out.units = match val.to_ascii_uppercase().as_str() {
+                    "MM" | "METRIC" => Some(Units::Millimeters),
+                    "INCHES" | "INCH" | "ENGLISH" => Some(Units::Inches),
+                    _ => out.units,
+                };
+            }
+            "FORMAT" => {
+                if let Some((i, d)) = val.split_once('.')
+                    && let (Ok(iv), Ok(dv)) = (i.parse::<u8>(), d.parse::<u8>())
+                {
+                    out.integer_digits = Some(iv);
+                    out.decimal_digits = Some(dv);
+                }
+            }
+            "SUPPRESS-LEAD-ZEROES" => lead = val.eq_ignore_ascii_case("YES"),
+            "SUPPRESS-TRAIL-ZEROES" => trail = val.eq_ignore_ascii_case("YES"),
+            _ => {}
+        }
+    }
+
+    out.zero_suppression = Some(if lead {
+        ZeroSuppression::Leading
+    } else if trail {
+        ZeroSuppression::Trailing
+    } else {
+        ZeroSuppression::None
+    });
+    out
+}
+
+/// Parse Allegro `nc_param.txt`.
+pub fn parse_nc_param(bytes: &[u8]) -> AllegroNcParam {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = AllegroNcParam::default();
+    let mut lead = false;
+    let mut trail = false;
+    let mut x_off_raw: f64 = 0.0;
+    let mut y_off_raw: f64 = 0.0;
+
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else { continue };
+        let Some(val) = parts.next() else { continue };
+        match key.to_ascii_uppercase().as_str() {
+            "INTEGER-PLACES" => {
+                out.integer_digits = val.parse::<u8>().ok();
+            }
+            "DECIMAL-PLACES" => {
+                out.decimal_digits = val.parse::<u8>().ok();
+            }
+            "OUTPUT-UNITS" => {
+                out.units = match val.to_ascii_uppercase().as_str() {
+                    "METRIC" | "MM" => Some(Units::Millimeters),
+                    "ENGLISH" | "INCH" | "INCHES" => Some(Units::Inches),
+                    _ => out.units,
+                };
+            }
+            "COORDINATES" => {
+                out.incremental = val.eq_ignore_ascii_case("INCREMENTAL");
+            }
+            "SUPPRESS-LEAD-ZEROES" => lead = val.eq_ignore_ascii_case("YES"),
+            "SUPPRESS-TRAIL-ZEROES" => trail = val.eq_ignore_ascii_case("YES"),
+            "X-OFFSET" => {
+                if let Ok(v) = val.parse::<f64>() {
+                    x_off_raw = v;
+                }
+            }
+            "Y-OFFSET" => {
+                if let Ok(v) = val.parse::<f64>() {
+                    y_off_raw = v;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    out.zero_suppression = Some(if lead {
+        ZeroSuppression::Leading
+    } else if trail {
+        ZeroSuppression::Trailing
+    } else {
+        ZeroSuppression::None
+    });
+
+    let units = out.units.unwrap_or(Units::Millimeters);
+    out.x_offset_nm = to_nm(x_off_raw, units);
+    out.y_offset_nm = to_nm(y_off_raw, units);
+    out
+}
+
+/// Parse Allegro `nc_tools_auto.txt` (`<dia> <P|N> <Tnn> <+tol> <-tol>`).
+pub fn parse_nc_tools_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroToolRecord> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut map = HashMap::new();
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 3 {
+            continue;
+        }
+        let Ok(dia) = cols[0].parse::<f64>() else {
+            continue;
+        };
+        let plated = match cols[1].to_ascii_uppercase().as_str() {
+            "P" => Some(true),
+            "N" => Some(false),
+            _ => None,
+        };
+        let Some(tool_num) = cols[2]
+            .strip_prefix(['T', 't'])
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let tol_plus_nm = cols.get(3).and_then(|s| s.parse::<f64>().ok()).map(|v| to_nm(v, units));
+        let tol_minus_nm = cols.get(4).and_then(|s| s.parse::<f64>().ok()).map(|v| to_nm(v, units));
+        map.insert(
+            tool_num,
+            AllegroToolRecord {
+                tool_number: tool_num,
+                diameter_nm: to_nm(dia, units),
+                plated,
+                tol_plus_nm,
+                tol_minus_nm,
+            },
+        );
+    }
+    map
+}
+
+/// Parse Allegro `ncroutebits_auto.txt` (`<dia> <Tnn>`).
+pub fn parse_ncroutebits_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroToolRecord> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut map = HashMap::new();
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 2 {
+            continue;
+        }
+        let Ok(dia) = cols[0].parse::<f64>() else {
+            continue;
+        };
+        let Some(tool_num) = cols[1]
+            .strip_prefix(['T', 't'])
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        map.insert(
+            tool_num,
+            AllegroToolRecord {
+                tool_number: tool_num,
+                diameter_nm: to_nm(dia, units),
+                plated: None,
+                tol_plus_nm: None,
+                tol_minus_nm: None,
+            },
+        );
+    }
+    map
+}
+
+/// Scan the leading comments of a Gerber file for Cadence Allegro's
+/// `G04 ================== begin FILE IDENTIFICATION RECORD` block.
+pub fn parse_allegro_g04_header(bytes: &[u8]) -> Option<AllegroG04Header> {
+    // Only scan the first 16 KiB of header comments
+    let head = &bytes[..bytes.len().min(16_384)];
+    let text = String::from_utf8_lossy(head);
+    let mut in_record = false;
+    let mut hdr = AllegroG04Header::default();
+    let mut found = false;
+
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        let Some(rest) = line.strip_prefix("G04").or_else(|| line.strip_prefix("g04")) else {
+            if in_record {
+                break;
+            }
+            continue;
+        };
+        let comment = rest.trim_end_matches('*').trim();
+        if comment.contains("begin FILE IDENTIFICATION RECORD") {
+            in_record = true;
+            found = true;
+            continue;
+        }
+        if comment.contains("end FILE IDENTIFICATION RECORD") {
+            break;
+        }
+        if !in_record {
+            continue;
+        }
+        if let Some((k, v)) = comment.split_once(':') {
+            let key = k.trim();
+            let val = v.trim();
+            match key {
+                "Layout Name" => hdr.layout_name = Some(val.to_owned()),
+                "Film Name" => hdr.film_name = Some(val.to_owned()),
+                "File Origin" => hdr.file_origin = Some(val.to_owned()),
+                "Mode" => {
+                    hdr.mode = if val.eq_ignore_ascii_case("Negative") {
+                        Some(FilePolarity::Negative)
+                    } else if val.eq_ignore_ascii_case("Positive") {
+                        Some(FilePolarity::Positive)
+                    } else {
+                        hdr.mode
+                    };
+                }
+                "Layer" if !val.is_empty() => {
+                    hdr.layers.push(val.to_owned());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    found.then_some(hdr)
+}
+
+/// Classify an Allegro `G04 FILE IDENTIFICATION RECORD` by highest-specificity primary class:
+/// `ETCH/*` > `SOLDERMASK`/`PASTEMASK`/`SILKSCREEN` > `ASSEMBLY`/`FAB`/`DRILL` drawings >
+/// `BOARD GEOMETRY/DESIGN_OUTLINE` alone.
+pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePolarity)> {
+    let mut best_rank: u8 = u8::MAX;
+    let mut best_role: Option<LayerRole> = None;
+
+    for entry in &hdr.layers {
+        let upper = entry.to_ascii_uppercase();
+        let (rank, role) = if let Some(sub) = upper.strip_prefix("ETCH/") {
+            let role = if sub == "TOP" {
+                LayerRole::Copper {
+                    index: 1,
+                    side: CopperSide::Top,
+                    kind: None,
+                }
+            } else if sub == "BOTTOM" || sub == "BOT" {
+                LayerRole::Copper {
+                    index: 99, // Normalized later when total copper count is known
+                    side: CopperSide::Bottom,
+                    kind: None,
+                }
+            } else {
+                let idx = extract_trailing_number(sub).unwrap_or(2);
+                LayerRole::Copper {
+                    index: idx,
+                    side: CopperSide::Inner,
+                    kind: None,
+                }
+            };
+            (1, role)
+        } else if upper.contains("SOLDERMASK_TOP") {
+            (
+                2,
+                LayerRole::SolderMask {
+                    side: Side::Top,
+                    index: 1,
+                },
+            )
+        } else if upper.contains("SOLDERMASK_BOTTOM") {
+            (
+                2,
+                LayerRole::SolderMask {
+                    side: Side::Bottom,
+                    index: 1,
+                },
+            )
+        } else if upper.contains("PASTEMASK_TOP") {
+            (2, LayerRole::Paste { side: Side::Top })
+        } else if upper.contains("PASTEMASK_BOTTOM") {
+            (2, LayerRole::Paste { side: Side::Bottom })
+        } else if upper.contains("SILKSCREEN_TOP") {
+            (
+                2,
+                LayerRole::Silkscreen {
+                    side: Side::Top,
+                    index: 1,
+                },
+            )
+        } else if upper.contains("SILKSCREEN_BOTTOM") {
+            (
+                2,
+                LayerRole::Silkscreen {
+                    side: Side::Bottom,
+                    index: 1,
+                },
+            )
+        } else if upper.contains("ASSEMBLY_TOP") || upper.contains("ASSEMBLY_BOTTOM") {
+            (3, LayerRole::Drawing(DrawingKind::Assembly))
+        } else if upper.contains("NCLEGEND") || upper.contains("DRILL") {
+            (3, LayerRole::Drawing(DrawingKind::DrillMap))
+        } else if upper.contains("FABRICATION") || upper.contains("FAB") {
+            (3, LayerRole::Drawing(DrawingKind::Fabrication))
+        } else if upper.contains("DESIGN_OUTLINE")
+            || upper.contains("BOARD GEOMETRY/OUTLINE")
+            || upper.contains("BOARD GEOMETRY/CUTOUT")
+        {
+            (4, LayerRole::Outline { edge_plated: false })
+        } else {
+            continue;
+        };
+
+        if rank < best_rank {
+            best_rank = rank;
+            best_role = Some(role);
+        }
+    }
+
+    let role = best_role?;
+    let default_pol = if matches!(role, LayerRole::SolderMask { .. }) {
+        FilePolarity::Negative
+    } else {
+        FilePolarity::Positive
+    };
+    let pol = hdr.mode.unwrap_or(default_pol);
+    Some((role, pol))
+}
+
+/// Optional IPC-D-356A header hint (e.g., total copper layer count from `BOARD LAYER INFORMATION`).
+pub fn parse_ipc356_copper_count(bytes: &[u8]) -> Option<u16> {
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(32_768)]);
+    let mut max_layer: u16 = 0;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("C  ") {
+            // Common Allegro IPC-D-356A comment: "C  LAYER 1 = TOP" or "C  1  TOP"
+            let upper = rest.to_ascii_uppercase();
+            if upper.contains("ETCH") || upper.contains("LAYER") {
+                for tok in upper.split_whitespace() {
+                    if let Ok(n) = tok.parse::<u16>()
+                        && (1..=64).contains(&n)
+                    {
+                        max_layer = max_layer.max(n);
+                    }
+                }
+            }
+        }
+    }
+    (max_layer > 0).then_some(max_layer)
+}
+
+fn extract_trailing_number(s: &str) -> Option<u16> {
+    let digits: String = s
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
+    if digits.is_empty() {
+        None
+    } else {
+        digits.parse::<u16>().ok()
+    }
+}
+
+fn to_nm(val: f64, units: Units) -> i64 {
+    match units {
+        Units::Millimeters => mm_to_nm(val),
+        Units::Inches => inch_to_nm(val),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allegro_assembly_ranks_above_design_outline() {
+        let hdr = AllegroG04Header {
+            layers: vec![
+                "PACKAGE GEOMETRY/ASSEMBLY_BOTTOM".into(),
+                "BOARD GEOMETRY/DESIGN_OUTLINE".into(),
+            ],
+            mode: Some(FilePolarity::Positive),
+            ..Default::default()
+        };
+        let (role, pol) = classify_allegro_g04(&hdr).unwrap();
+        assert_eq!(role, LayerRole::Drawing(DrawingKind::Assembly));
+        assert_eq!(pol, FilePolarity::Positive);
+    }
+
+    #[test]
+    fn parses_nc_param_3_5_metric_no_suppression() {
+        let sample = b"INTEGER-PLACES 3\nDECIMAL-PLACES 5\nOUTPUT-UNITS METRIC\nSUPPRESS-LEAD-ZEROES NO\nSUPPRESS-TRAIL-ZEROES NO\n";
+        let p = parse_nc_param(sample);
+        let fmt = p.to_excellon_format().unwrap();
+        assert_eq!(fmt.units, Units::Millimeters);
+        assert_eq!(fmt.integer_digits, 3);
+        assert_eq!(fmt.decimal_digits, 5);
+        assert_eq!(fmt.zero_suppression, ZeroSuppression::None);
+    }
+}

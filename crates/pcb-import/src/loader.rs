@@ -1,13 +1,20 @@
-//! `.zip`, recursive directory, and multi-file source discovery.
+//! `.zip`, recursive directory, and multi-file source discovery + companion metadata staging.
 
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use pcb_ir::{FilePolarity, LayerRole};
+use pcb_ir::{BoardSpecs, FilePolarity, LayerRole, ParseWarning, WarningCategory, WarningSeverity};
 
+use crate::allegro::{
+    AllegroCompanionData, parse_art_param, parse_ipc356_copper_count, parse_nc_param,
+    parse_nc_tools_auto, parse_ncroutebits_auto,
+};
+use crate::excellon::detect_excellon_format;
+use crate::gbrjob::{GbrJobData, parse_gbrjob_full};
 use crate::{
-    classify, DetectedFileKind, DetectionSource, ImportError, ImportPlan, RawSourceFile, StagedFile,
+    DetectedFileKind, DetectionSource, ImportError, ImportPlan, RawSourceFile, StagedFile, Units,
+    classify,
 };
 
 pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
@@ -45,43 +52,157 @@ pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
         return Err(ImportError::EmptyInput);
     }
 
-    let files = raw_files
+    stage_raw_files(board_name, raw_files)
+}
+
+/// Stage already-loaded raw files (used by `stage_paths` and in-memory unit/integration tests).
+pub fn stage_raw_files(
+    mut board_name: String,
+    raw_files: Vec<RawSourceFile>,
+) -> Result<ImportPlan, ImportError> {
+    if raw_files.is_empty() {
+        return Err(ImportError::EmptyInput);
+    }
+
+    let mut warnings: Vec<ParseWarning> = Vec::new();
+
+    // Pass 1: Detect file kinds and parse companion metadata (.gbrjob, Allegro sidecars, IPC-D-356A hints)
+    let tagged: Vec<(RawSourceFile, DetectedFileKind)> = raw_files
         .into_iter()
         .map(|rf| {
             let kind = classify::detect_file_kind(&rf.relative_path, &rf.bytes);
-            let include = matches!(
-                kind,
-                DetectedFileKind::Gerber | DetectedFileKind::NcDrill | DetectedFileKind::NcRout
-            );
-            let (role, polarity, detection_source) = match kind {
-                DetectedFileKind::Gerber
-                | DetectedFileKind::NcDrill
-                | DetectedFileKind::NcRout => {
-                    classify::classify_filename(&rf.relative_path, kind)
-                }
-                _ => (
-                    LayerRole::Unknown,
-                    FilePolarity::Positive,
-                    DetectionSource::Filename,
-                ),
-            };
-            StagedFile {
-                include,
-                relative_path: rf.relative_path,
-                kind,
-                role,
-                polarity,
-                format: None,
-                detection_source,
-                bytes: rf.bytes,
-            }
+            (rf, kind)
         })
         .collect();
 
+    let mut gbrjob: Option<GbrJobData> = None;
+    let mut companion = AllegroCompanionData::default();
+    let mut ipc_copper_count: Option<u16> = None;
+
+    // Parse art_param.txt / nc_param.txt first so tool tables know their units
+    for (rf, kind) in &tagged {
+        let lower = rf.relative_path.to_ascii_lowercase();
+        let basename = lower.rsplit('/').next().unwrap_or(&lower);
+        match kind {
+            DetectedFileKind::GerberJob if gbrjob.is_none() => match parse_gbrjob_full(&rf.bytes) {
+                Ok(data) => {
+                    if let Some(pid) = &data.specs.project_id
+                        && !pid.is_empty()
+                    {
+                        board_name = pid.clone();
+                    }
+                    gbrjob = Some(data);
+                }
+                Err(err) => {
+                    warnings.push(ParseWarning {
+                        file: rf.relative_path.clone(),
+                        line: None,
+                        severity: WarningSeverity::Warning,
+                        category: WarningCategory::Syntax,
+                        message: format!("Failed to parse .gbrjob: {err}"),
+                        location_nm: None,
+                    });
+                }
+            },
+            DetectedFileKind::CompanionParam => match basename {
+                "art_param.txt" => {
+                    companion.art_param = Some(parse_art_param(&rf.bytes));
+                }
+                "nc_param.txt" => {
+                    companion.nc_param = Some(parse_nc_param(&rf.bytes));
+                }
+                _ => {}
+            },
+            DetectedFileKind::NetlistIpc356 if ipc_copper_count.is_none() => {
+                ipc_copper_count = parse_ipc356_copper_count(&rf.bytes);
+            }
+            _ => {}
+        }
+    }
+
+    let nc_units = companion
+        .nc_param
+        .as_ref()
+        .and_then(|p| p.units)
+        .unwrap_or(Units::Millimeters);
+    for (rf, kind) in &tagged {
+        if *kind != DetectedFileKind::CompanionParam {
+            continue;
+        }
+        let lower = rf.relative_path.to_ascii_lowercase();
+        let basename = lower.rsplit('/').next().unwrap_or(&lower);
+        match basename {
+            "nc_tools_auto.txt" => {
+                companion.drill_tools = parse_nc_tools_auto(&rf.bytes, nc_units);
+            }
+            "ncroutebits_auto.txt" => {
+                companion.rout_tools = parse_ncroutebits_auto(&rf.bytes, nc_units);
+            }
+            _ => {}
+        }
+    }
+
+    // Pass 2: Classify every file via the 5-tier classifier and populate staged rows
+    let mut files: Vec<StagedFile> = Vec::with_capacity(tagged.len());
+    for (rf, kind) in tagged {
+        let include = matches!(
+            kind,
+            DetectedFileKind::Gerber | DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+        );
+        let (role, polarity, mut detection_source) = match kind {
+            DetectedFileKind::Gerber | DetectedFileKind::NcDrill | DetectedFileKind::NcRout => {
+                classify::classify_file(&rf.relative_path, kind, &rf.bytes, gbrjob.as_ref())
+            }
+            _ => (
+                LayerRole::Unknown,
+                FilePolarity::Positive,
+                DetectionSource::Filename,
+            ),
+        };
+
+        let format = if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
+            let (fmt, fmt_src) = detect_excellon_format(&rf.bytes, Some(&companion), None);
+            if fmt_src == DetectionSource::AllegroNcParam
+                && detection_source == DetectionSource::Filename
+            {
+                detection_source = DetectionSource::AllegroNcParam;
+            }
+            Some(fmt)
+        } else {
+            None
+        };
+
+        files.push(StagedFile {
+            include,
+            relative_path: rf.relative_path,
+            kind,
+            role,
+            polarity,
+            format,
+            detection_source,
+            bytes: rf.bytes,
+        });
+    }
+
+    let specs: Option<BoardSpecs> = match gbrjob {
+        Some(mut data) => {
+            if data.specs.copper_layer_count.is_none() {
+                data.specs.copper_layer_count = ipc_copper_count;
+            }
+            Some(data.specs)
+        }
+        None => ipc_copper_count.map(|c| BoardSpecs {
+            copper_layer_count: Some(c),
+            ..BoardSpecs::default()
+        }),
+    };
+
     Ok(ImportPlan {
         board_name,
+        specs,
+        companion,
         files,
-        warnings: Vec::new(),
+        warnings,
     })
 }
 
@@ -140,13 +261,18 @@ fn collect_zip(path: &Path, out: &mut Vec<RawSourceFile>) -> Result<(), ImportEr
         if entry.is_dir() {
             continue;
         }
+        // Skip macOS AppleDouble resource forks inside zip archives
+        let name = entry.name().replace('\\', "/");
+        if name.starts_with("__MACOSX/") || name.rsplit('/').next().is_some_and(|b| b.starts_with("._")) {
+            continue;
+        }
         let mut bytes = Vec::with_capacity(entry.size() as usize);
         entry.read_to_end(&mut bytes).map_err(|source| ImportError::Io {
             path: path.to_path_buf(),
             source,
         })?;
         out.push(RawSourceFile {
-            relative_path: entry.name().replace('\\', "/"),
+            relative_path: name,
             bytes,
         });
     }

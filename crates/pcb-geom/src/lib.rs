@@ -11,8 +11,18 @@ pub mod spatial;
 
 pub use distance::{EdgeGapResult, min_edge_gap};
 pub use normalize::{
-    linearize_contour, normalize_region_contours, DRC_ARC_TOL_NM, RENDER_ARC_TOL_NM,
+    DRC_ARC_TOL_NM, NormalizeError, RENDER_ARC_TOL_NM, boolean_diff_polygons,
+    boolean_union_polygons, linearize_contour, normalize_region_contours, polygon_bbox,
+    simplify_ring,
 };
-pub use predicates::{cross_i128, point_in_ring, point_to_segment_dist_sq};
-pub use snap::{SnapKind, SnapTarget};
-pub use spatial::{HitFeature, LayerSpatialIndex};
+pub use predicates::{
+    angle_on_arc, arc_centerline_bbox, closest_point_on_segment, cross_i128, point_in_polygon,
+    point_in_ring, point_to_arc_closest, point_to_segment_dist_sq, ring_signed_area2_i128,
+    segment_to_segment_closest, segments_intersect,
+};
+pub use snap::{SnapKind, SnapTarget, find_nearest_snap};
+pub use spatial::{
+    HitFeature, IndexedPrimitive, LayerSpatialIndex, compute_aperture_bbox, compute_layer_bbox,
+    compute_primitive_bbox, compute_primitives_bbox, inverse_transform_point,
+    point_in_aperture_local, point_in_primitive, regular_polygon_ring, transform_bbox,
+};

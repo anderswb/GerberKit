@@ -5,18 +5,29 @@
 //! - Gerber Job (`.gbrjob`)
 //! - Excellon / XNC / `.rou` drill & rout files + Allegro companion parameter files
 
+pub mod allegro;
 pub mod classify;
 pub mod excellon;
 pub mod gbrjob;
 pub mod gerber;
+pub mod gerber_macro;
 pub mod loader;
 pub mod profile;
 
 use std::path::PathBuf;
 
-use pcb_ir::{Board, FilePolarity, LayerRole, ParseWarning};
+use pcb_ir::{
+    AperFunction, ApertureShape, BBoxNm, Board, BoardSpecs, ComponentMeta, CopperSide,
+    FeatureMeta, FilePolarity, Layer, LayerId, LayerRole, MetaId, MetaTable, NetRef, ParseWarning,
+    PinRef, SymbolId, SymbolInterner,
+};
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
 use thiserror::Error;
+use tracing::debug;
+
+use crate::allegro::AllegroCompanionData;
 
 #[derive(Debug, Error)]
 pub enum ImportError {
@@ -105,6 +116,8 @@ pub struct StagedFile {
 #[derive(Debug, Clone, Default)]
 pub struct ImportPlan {
     pub board_name: String,
+    pub specs: Option<BoardSpecs>,
+    pub companion: AllegroCompanionData,
     pub files: Vec<StagedFile>,
     pub warnings: Vec<ParseWarning>,
 }
@@ -114,10 +127,296 @@ pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
     loader::stage_paths(paths)
 }
 
-/// Execute an approved [`ImportPlan`] in parallel into a unified [`Board`].
+struct ParsedLayerBatch {
+    layer: Layer,
+    interner: SymbolInterner,
+    meta: MetaTable,
+    warnings: Vec<ParseWarning>,
+}
+
+/// Execute an approved [`ImportPlan`] in parallel via `rayon` into a unified [`Board`].
 pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
+    let included: Vec<&StagedFile> = plan.files.iter().filter(|f| f.include).collect();
+
+    // Stage 1: Parse Gerber files in parallel so we have authoritative copper/outline bboxes
+    // before auto-scoring any ambiguous Excellon files.
+    let gerber_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| f.kind == DetectedFileKind::Gerber)
+        .collect();
+    let drill_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout))
+        .collect();
+
+    debug!(
+        board = %plan.board_name,
+        gerbers = gerber_files.len(),
+        drills = drill_files.len(),
+        "Importing staged board plan in parallel"
+    );
+
+    let mut parsed_batches: Vec<ParsedLayerBatch> = gerber_files
+        .par_iter()
+        .map(|sf| {
+            let mut interner = SymbolInterner::new();
+            let mut meta = MetaTable::new();
+            let mut warnings = Vec::new();
+            let display_name = layer_display_name(&sf.relative_path);
+            let mut layer = gerber::parse_gerber_with_art_param(
+                &sf.bytes,
+                LayerId(0),
+                display_name,
+                sf.relative_path.clone(),
+                sf.role,
+                plan.companion.art_param.as_ref(),
+                &mut interner,
+                &mut meta,
+                &mut warnings,
+            );
+            // Respect staged polarity when not explicitly overridden by %TF.FilePolarity
+            if layer.file_polarity == FilePolarity::Positive && sf.polarity == FilePolarity::Negative
+            {
+                layer.file_polarity = sf.polarity;
+            }
+            ParsedLayerBatch {
+                layer,
+                interner,
+                meta,
+                warnings,
+            }
+        })
+        .collect();
+
+    // Compute reference bbox from parsed Gerber layers for Excellon AutoBBox fallback
+    let mut ref_bbox: Option<BBoxNm> = None;
+    for batch in &parsed_batches {
+        if let Some(bb) = batch.layer.bbox {
+            ref_bbox = Some(match ref_bbox {
+                Some(acc) => acc.union(bb),
+                None => bb,
+            });
+        }
+    }
+
+    // Stage 2: Parse Excellon/XNC/`.rou` files in parallel
+    let parsed_drills: Vec<ParsedLayerBatch> = drill_files
+        .par_iter()
+        .map(|sf| {
+            let mut interner = SymbolInterner::new();
+            let mut meta = MetaTable::new();
+            let mut warnings = Vec::new();
+            let display_name = layer_display_name(&sf.relative_path);
+
+            let fmt = match sf.detection_source {
+                DetectionSource::UserOverride
+                | DetectionSource::AllegroNcParam
+                | DetectionSource::XncAttribute => sf.format,
+                _ => Some(
+                    excellon::detect_excellon_format(&sf.bytes, Some(&plan.companion), ref_bbox).0,
+                ),
+            };
+
+            let layer = excellon::parse_excellon_with_companion(
+                &sf.bytes,
+                LayerId(0),
+                display_name,
+                sf.relative_path.clone(),
+                sf.role,
+                fmt,
+                Some(&plan.companion),
+                &mut interner,
+                &mut meta,
+                &mut warnings,
+            );
+            ParsedLayerBatch {
+                layer,
+                interner,
+                meta,
+                warnings,
+            }
+        })
+        .collect();
+
+    parsed_batches.extend(parsed_drills);
+
+    // Stage 3: Merge per-layer interner & meta tables into the unified Board, sort stackup,
+    // assign sequential LayerIds + default colors, and reconstruct BoardProfile.
     let mut board = Board::new(plan.board_name.clone());
+    board.specs = plan.specs.clone();
     board.warnings.extend(plan.warnings.iter().cloned());
+
+    for mut batch in parsed_batches {
+        remap_layer_tables(
+            &mut batch.layer,
+            &batch.interner,
+            &batch.meta,
+            &mut board.interner,
+            &mut board.meta,
+        );
+        batch.layer.display = classify::default_display_for_role(batch.layer.role);
+        board.warnings.extend(batch.warnings);
+        board.layers.push(batch.layer);
+    }
+
+    // Normalize bottom copper index if placeholder `99` was used
+    let max_copper = board
+        .specs
+        .as_ref()
+        .and_then(|s| s.copper_layer_count)
+        .unwrap_or_else(|| {
+            board
+                .layers
+                .iter()
+                .filter(|l| matches!(l.role, LayerRole::Copper { .. }))
+                .count() as u16
+        })
+        .max(2);
+    for layer in &mut board.layers {
+        if let LayerRole::Copper {
+            index,
+            side: CopperSide::Bottom,
+            ..
+        } = &mut layer.role
+            && *index == 99
+        {
+            *index = max_copper;
+        }
+    }
+
+    // Sort stackup canonically and assign sequential LayerIds
+    board.layers.sort_by(|a, b| {
+        classify::stackup_sort_key(a.role)
+            .cmp(&classify::stackup_sort_key(b.role))
+            .then_with(|| a.source_filename.cmp(&b.source_filename))
+    });
+    for (idx, layer) in board.layers.iter_mut().enumerate() {
+        layer.id = LayerId(idx as u32);
+    }
+
+    // Reconstruct BoardProfile from the first Outline layer
+    if let Some(outline_layer) = board
+        .layers
+        .iter()
+        .find(|l| matches!(l.role, LayerRole::Outline { .. }))
+    {
+        let mut prof_warnings = Vec::new();
+        board.profile = profile::reconstruct_board_profile(outline_layer, &mut prof_warnings);
+        board.warnings.extend(prof_warnings);
+    }
+
     board.recompute_bounds();
     Ok(board)
+}
+
+fn layer_display_name(relative_path: &str) -> String {
+    let basename = relative_path.rsplit('/').next().unwrap_or(relative_path);
+    basename
+        .rsplit_once('.')
+        .map_or(basename, |(stem, _)| stem)
+        .to_owned()
+}
+
+/// Remap all [`SymbolId`]s and [`MetaId`]s inside `layer` from its local parallel parse tables
+/// into the unified [`Board`] tables.
+fn remap_layer_tables(
+    layer: &mut Layer,
+    src_interner: &SymbolInterner,
+    src_meta: &MetaTable,
+    dst_interner: &mut SymbolInterner,
+    dst_meta: &mut MetaTable,
+) {
+    let mut sym_map: Vec<Option<SymbolId>> = vec![None; src_interner.len() + 1];
+    let mut remap_sym = |id: SymbolId| -> SymbolId {
+        let idx = id.get() as usize;
+        if let Some(mapped) = sym_map.get(idx).copied().flatten() {
+            return mapped;
+        }
+        let s = src_interner.resolve(id).unwrap_or("");
+        let new_id = dst_interner.intern(s);
+        if idx < sym_map.len() {
+            sym_map[idx] = Some(new_id);
+        }
+        new_id
+    };
+
+    if let Some(sc) = layer.same_coordinates_id {
+        layer.same_coordinates_id = Some(remap_sym(sc));
+    }
+    for ap in &mut layer.apertures {
+        if let ApertureShape::Macro(ref mut m) = ap.shape {
+            m.template_name = remap_sym(m.template_name);
+        }
+    }
+
+    let mut meta_map: Vec<Option<MetaId>> = vec![None; src_meta.len()];
+    if !meta_map.is_empty() {
+        meta_map[0] = Some(MetaId::NONE);
+    }
+    let mut remap_meta = |id: MetaId| -> MetaId {
+        if id.is_none() {
+            return MetaId::NONE;
+        }
+        let idx = id.0 as usize;
+        if let Some(mapped) = meta_map.get(idx).copied().flatten() {
+            return mapped;
+        }
+        let old = src_meta.get(id);
+        let new_fm = FeatureMeta {
+            kind: old.kind,
+            aper_function: old.aper_function.map(|af| match af {
+                AperFunction::Other(s) => AperFunction::Other(remap_sym(s)),
+                other => other,
+            }),
+            drill_tolerance: old.drill_tolerance,
+            flash_text: old.flash_text.map(&mut remap_sym),
+            nets: match &old.nets {
+                NetRef::Unassigned => NetRef::Unassigned,
+                NetRef::Unconnected => NetRef::Unconnected,
+                NetRef::NoConnect => NetRef::NoConnect,
+                NetRef::Nets(list) => {
+                    let mut nv: SmallVec<[SymbolId; 1]> = SmallVec::with_capacity(list.len());
+                    for &s in list {
+                        nv.push(remap_sym(s));
+                    }
+                    NetRef::Nets(nv)
+                }
+            },
+            component_ref: old.component_ref.map(&mut remap_sym),
+            pin_ref: old.pin_ref.map(|p| PinRef {
+                component: remap_sym(p.component),
+                pin: p.pin.map(&mut remap_sym),
+                function: p.function.map(&mut remap_sym),
+            }),
+            component_meta: old.component_meta.as_ref().map(|cm| {
+                Box::new(ComponentMeta {
+                    rotation_udeg: cm.rotation_udeg,
+                    mount: cm.mount,
+                    mpn: cm.mpn.map(&mut remap_sym),
+                    value: cm.value.map(&mut remap_sym),
+                    footprint: cm.footprint.map(&mut remap_sym),
+                    height_nm: cm.height_nm,
+                })
+            }),
+        };
+        let new_id = dst_meta.insert(new_fm);
+        if idx < meta_map.len() {
+            meta_map[idx] = Some(new_id);
+        }
+        new_id
+    };
+
+    for ap in &mut layer.apertures {
+        ap.meta_id = remap_meta(ap.meta_id);
+    }
+    for prim in &mut layer.primitives {
+        prim.meta_id = remap_meta(prim.meta_id);
+    }
+    for block in &mut layer.blocks {
+        for prim in &mut block.primitives {
+            prim.meta_id = remap_meta(prim.meta_id);
+        }
+    }
 }
