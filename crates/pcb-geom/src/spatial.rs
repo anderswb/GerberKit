@@ -72,6 +72,17 @@ impl LayerSpatialIndex {
         self.tree.size() == 0
     }
 
+    /// Visit all indexed primitives whose bounding box intersects `bbox` without allocating or sorting.
+    pub fn visit_in_bbox(&self, bbox: BBoxNm, mut cb: impl FnMut(&IndexedPrimitive)) {
+        let aabb = AABB::from_corners(
+            [bbox.min.x as f64, bbox.min.y as f64],
+            [bbox.max.x as f64, bbox.max.y as f64],
+        );
+        for entry in self.tree.locate_in_envelope_intersecting(&aabb) {
+            cb(entry);
+        }
+    }
+
     /// Return candidate primitive indices whose bounding box intersects `point ± tolerance_nm`,
     /// sorted in reverse draw order (topmost first).
     pub fn query_point_candidates(&self, point: PointNm, tolerance_nm: i64) -> Vec<IndexedPrimitive> {

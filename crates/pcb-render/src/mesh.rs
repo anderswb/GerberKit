@@ -236,7 +236,11 @@ pub struct LayerGpuData {
 pub struct ProfileGpuData {
     pub vertices: Vec<MeshVertex>,
     pub indices: Vec<u32>,
+    pub bounds: ([f32; 2], [f32; 2]),
 }
+
+const MORTON_CHUNK_SIZE: usize = 256;
+const MAX_DIRECT_MESH_RUN_INDICES: u32 = 3072;
 
 #[derive(Debug, Clone, Copy)]
 struct MacroMeshSlice {
@@ -331,6 +335,22 @@ pub fn build_layer_gpu_data(layer: &Layer, board_origin_nm: PointNm) -> LayerGpu
         &mut data.mesh_instances,
     );
 
+    // Fold top-level `%AB%`/`%SR%` BlockCall bounds into `top_level.bounds` so scissor rects cover them.
+    for item in &data.top_level.items {
+        if let DrawItem::BlockCall {
+            block_id,
+            offset_nm,
+            transform,
+            ..
+        } = *item
+            && let Some((bmin, bmax)) = data.blocks.get(block_id.0 as usize).and_then(|b| b.bounds)
+        {
+            let affine = Affine2D::from_aperture_transform(transform, offset_nm);
+            let (wmin, wmax) = affine.transform_bounds_rebased(bmin, bmax, board_origin_nm);
+            expand_opt_bounds(&mut data.top_level.bounds, wmin, wmax);
+        }
+    }
+
     data
 }
 
@@ -373,11 +393,15 @@ pub fn build_profile_gpu_data(
     let mut tess = FillTessellator::new();
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    tessellate_polygons(&mut tess, &polys, board_origin_nm, &mut vertices, &mut indices)?;
+    let bounds = tessellate_polygons(&mut tess, &polys, board_origin_nm, &mut vertices, &mut indices)?;
     if indices.is_empty() {
         return None;
     }
-    Some(ProfileGpuData { vertices, indices })
+    Some(ProfileGpuData {
+        vertices,
+        indices,
+        bounds,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -590,6 +614,8 @@ fn build_stream(
             }
         }
     }
+
+    let items = chunk_items_spatially(items, macro_slices, sdf_instances, mesh_instances);
 
     BlockGpuData {
         items,
@@ -876,7 +902,6 @@ fn build_trace_arc_sdf(
 
     let (sin_mid, cos_mid) = mid_ang.sin_cos();
     let (sin_hs, cos_hs) = half_sweep.sin_cos();
-    let ext = r + hw;
     let inst = SdfInstance {
         kind: SDF_ARC,
         flags,
@@ -884,7 +909,8 @@ fn build_trace_arc_sdf(
         p1: [r, hw],
         params: [cos_mid as f32, sin_mid as f32, cos_hs as f32, sin_hs as f32],
     };
-    Some((inst, [c[0] - ext, c[1] - ext], [c[0] + ext, c[1] + ext]))
+    let (bmin, bmax) = sdf_instance_bounds(&inst);
+    Some((inst, bmin, bmax))
 }
 
 fn tessellate_polygons(
@@ -1016,6 +1042,11 @@ fn push_sdf_run(
     }));
 }
 
+#[inline]
+fn aabb_area(min: [f32; 2], max: [f32; 2]) -> f64 {
+    ((max[0] - min[0]).max(0.0) as f64) * ((max[1] - min[1]).max(0.0) as f64)
+}
+
 fn push_direct_mesh_run(
     items: &mut Vec<DrawItem>,
     polarity: Polarity,
@@ -1037,13 +1068,18 @@ fn push_direct_mesh_run(
         && *instance_start == 0
         && *instance_count == 1
         && *istart + *icount == index_start
+        && *icount + index_count <= MAX_DIRECT_MESH_RUN_INDICES
     {
-        *icount += index_count;
-        bounds_min[0] = bounds_min[0].min(bmin[0]);
-        bounds_min[1] = bounds_min[1].min(bmin[1]);
-        bounds_max[0] = bounds_max[0].max(bmax[0]);
-        bounds_max[1] = bounds_max[1].max(bmax[1]);
-        return;
+        let merged_min = [bounds_min[0].min(bmin[0]), bounds_min[1].min(bmin[1])];
+        let merged_max = [bounds_max[0].max(bmax[0]), bounds_max[1].max(bmax[1])];
+        let sum_area = aabb_area(*bounds_min, *bounds_max) + aabb_area(bmin, bmax);
+        let merged_area = aabb_area(merged_min, merged_max);
+        if merged_area <= 2.0 * sum_area + 1.0 {
+            *icount += index_count;
+            *bounds_min = merged_min;
+            *bounds_max = merged_max;
+            return;
+        }
     }
     items.push(DrawItem::MeshRun {
         polarity,
@@ -1095,4 +1131,232 @@ fn push_macro_mesh_run(
         bounds_min: bmin,
         bounds_max: bmax,
     });
+}
+
+#[inline]
+fn part1by1(mut n: u32) -> u32 {
+    n &= 0x0000_FFFF;
+    n = (n | (n << 8)) & 0x00FF_00FF;
+    n = (n | (n << 4)) & 0x0F0F_0F0F;
+    n = (n | (n << 2)) & 0x3333_3333;
+    n = (n | (n << 1)) & 0x5555_5555;
+    n
+}
+
+#[inline]
+fn morton_2d(x: u32, y: u32) -> u32 {
+    part1by1(x) | (part1by1(y) << 1)
+}
+
+#[inline]
+fn morton_key_in_bounds(cx: f32, cy: f32, bmin: [f32; 2], inv_span: [f32; 2]) -> u32 {
+    let nx = (((cx - bmin[0]) * inv_span[0]).clamp(0.0, 1.0) * 65535.0) as u32;
+    let ny = (((cy - bmin[1]) * inv_span[1]).clamp(0.0, 1.0) * 65535.0) as u32;
+    morton_2d(nx, ny)
+}
+
+fn sdf_instance_bounds(inst: &SdfInstance) -> ([f32; 2], [f32; 2]) {
+    let p0 = inst.p0;
+    match inst.kind {
+        SDF_CIRCLE | SDF_POLYGON => {
+            let r = inst.params[0];
+            ([p0[0] - r, p0[1] - r], [p0[0] + r, p0[1] + r])
+        }
+        SDF_RECT | SDF_OBROUND => {
+            let hw = inst.params[0];
+            let hh = inst.params[1];
+            let (s, c) = inst.params[3].sin_cos();
+            let ex = hw * c.abs() + hh * s.abs();
+            let ey = hw * s.abs() + hh * c.abs();
+            ([p0[0] - ex, p0[1] - ey], [p0[0] + ex, p0[1] + ey])
+        }
+        SDF_CAPSULE => {
+            let p1 = inst.p1;
+            let hw = inst.params[0];
+            (
+                [p0[0].min(p1[0]) - hw, p0[1].min(p1[1]) - hw],
+                [p0[0].max(p1[0]) + hw, p0[1].max(p1[1]) + hw],
+            )
+        }
+        SDF_ARC => {
+            let r = inst.p1[0];
+            let hw = inst.p1[1];
+            let cos_mid = inst.params[0];
+            let sin_mid = inst.params[1];
+            let cos_hs = inst.params[2];
+            let sin_hs = inst.params[3];
+            let x_min = r * cos_hs - hw;
+            let x_max = r + hw;
+            let y_ext = if cos_hs < 0.0 { r } else { r * sin_hs } + hw;
+            let corners = [
+                [x_min, -y_ext],
+                [x_max, -y_ext],
+                [x_max, y_ext],
+                [x_min, y_ext],
+            ];
+            let mut bmin = [f32::INFINITY; 2];
+            let mut bmax = [f32::NEG_INFINITY; 2];
+            for [lx, ly] in corners {
+                let x = p0[0] + lx * cos_mid - ly * sin_mid;
+                let y = p0[1] + lx * sin_mid + ly * cos_mid;
+                bmin[0] = bmin[0].min(x);
+                bmin[1] = bmin[1].min(y);
+                bmax[0] = bmax[0].max(x);
+                bmax[1] = bmax[1].max(y);
+            }
+            (bmin, bmax)
+        }
+        _ => (p0, p0),
+    }
+}
+
+fn transform_mesh_instance_bounds(
+    inst: &MeshInstance,
+    local_min: [f32; 2],
+    local_max: [f32; 2],
+) -> ([f32; 2], [f32; 2]) {
+    let corners = [
+        [local_min[0], local_min[1]],
+        [local_max[0], local_min[1]],
+        [local_max[0], local_max[1]],
+        [local_min[0], local_max[1]],
+    ];
+    let mut bmin = [f32::INFINITY; 2];
+    let mut bmax = [f32::NEG_INFINITY; 2];
+    for [cx, cy] in corners {
+        let x = inst.m0[0] * cx + inst.m1[0] * cy + inst.translate[0];
+        let y = inst.m0[1] * cx + inst.m1[1] * cy + inst.translate[1];
+        bmin[0] = bmin[0].min(x);
+        bmin[1] = bmin[1].min(y);
+        bmax[0] = bmax[0].max(x);
+        bmax[1] = bmax[1].max(y);
+    }
+    (bmin, bmax)
+}
+
+/// Spatially sort large same-polarity SDF and macro-instance runs by 2D Morton code
+/// and split them into `MORTON_CHUNK_SIZE`-item chunks with tight bounds for frustum culling.
+fn chunk_items_spatially(
+    items: Vec<DrawItem>,
+    macro_slices: &[Option<MacroMeshSlice>],
+    sdf_instances: &mut [SdfInstance],
+    mesh_instances: &mut [MeshInstance],
+) -> Vec<DrawItem> {
+    let mut out = Vec::with_capacity(items.len());
+
+    for item in items {
+        match item {
+            DrawItem::SdfRun(run) if (run.count as usize) > MORTON_CHUNK_SIZE => {
+                let start = run.start as usize;
+                let count = run.count as usize;
+                let slice = &mut sdf_instances[start..start + count];
+                let inv_span = [
+                    1.0 / (run.bounds_max[0] - run.bounds_min[0]).max(1e-6),
+                    1.0 / (run.bounds_max[1] - run.bounds_min[1]).max(1e-6),
+                ];
+
+                let mut keyed: Vec<(u32, [f32; 2], [f32; 2], SdfInstance)> = slice
+                    .iter()
+                    .map(|&inst| {
+                        let (bmin, bmax) = sdf_instance_bounds(&inst);
+                        let cx = 0.5 * (bmin[0] + bmax[0]);
+                        let cy = 0.5 * (bmin[1] + bmax[1]);
+                        let key = morton_key_in_bounds(cx, cy, run.bounds_min, inv_span);
+                        (key, bmin, bmax, inst)
+                    })
+                    .collect();
+                keyed.sort_unstable_by_key(|entry| entry.0);
+
+                for (dst, entry) in slice.iter_mut().zip(keyed.iter()) {
+                    *dst = entry.3;
+                }
+
+                for (chunk_idx, chunk) in keyed.chunks(MORTON_CHUNK_SIZE).enumerate() {
+                    let mut cmin = [f32::INFINITY; 2];
+                    let mut cmax = [f32::NEG_INFINITY; 2];
+                    for &(_, bmin, bmax, _) in chunk {
+                        cmin[0] = cmin[0].min(bmin[0]);
+                        cmin[1] = cmin[1].min(bmin[1]);
+                        cmax[0] = cmax[0].max(bmax[0]);
+                        cmax[1] = cmax[1].max(bmax[1]);
+                    }
+                    out.push(DrawItem::SdfRun(DrawRun {
+                        kind: run.kind,
+                        polarity: run.polarity,
+                        start: run.start + (chunk_idx * MORTON_CHUNK_SIZE) as u32,
+                        count: chunk.len() as u32,
+                        bounds_min: cmin,
+                        bounds_max: cmax,
+                    }));
+                }
+            }
+            DrawItem::MeshRun {
+                polarity,
+                index_start,
+                index_count,
+                instance_start,
+                instance_count,
+                bounds_min,
+                bounds_max,
+            } if instance_start > 0 && (instance_count as usize) > MORTON_CHUNK_SIZE => {
+                let start = instance_start as usize;
+                let count = instance_count as usize;
+                let slice = &mut mesh_instances[start..start + count];
+                let inv_span = [
+                    1.0 / (bounds_max[0] - bounds_min[0]).max(1e-6),
+                    1.0 / (bounds_max[1] - bounds_min[1]).max(1e-6),
+                ];
+                let local_bounds = macro_slices
+                    .iter()
+                    .flatten()
+                    .find(|s| s.index_start == index_start && s.index_count == index_count)
+                    .map(|s| s.local_bounds);
+
+                let mut keyed: Vec<(u32, [f32; 2], [f32; 2], MeshInstance)> = slice
+                    .iter()
+                    .map(|&inst| {
+                        let (bmin, bmax) = match local_bounds {
+                            Some((lmin, lmax)) => transform_mesh_instance_bounds(&inst, lmin, lmax),
+                            None => (inst.translate, inst.translate),
+                        };
+                        let key = morton_key_in_bounds(
+                            inst.translate[0],
+                            inst.translate[1],
+                            bounds_min,
+                            inv_span,
+                        );
+                        (key, bmin, bmax, inst)
+                    })
+                    .collect();
+                keyed.sort_unstable_by_key(|entry| entry.0);
+
+                for (dst, entry) in slice.iter_mut().zip(keyed.iter()) {
+                    *dst = entry.3;
+                }
+
+                for (chunk_idx, chunk) in keyed.chunks(MORTON_CHUNK_SIZE).enumerate() {
+                    let mut cmin = [f32::INFINITY; 2];
+                    let mut cmax = [f32::NEG_INFINITY; 2];
+                    for &(_, bmin, bmax, _) in chunk {
+                        cmin[0] = cmin[0].min(bmin[0]);
+                        cmin[1] = cmin[1].min(bmin[1]);
+                        cmax[0] = cmax[0].max(bmax[0]);
+                        cmax[1] = cmax[1].max(bmax[1]);
+                    }
+                    out.push(DrawItem::MeshRun {
+                        polarity,
+                        index_start,
+                        index_count,
+                        instance_start: instance_start + (chunk_idx * MORTON_CHUNK_SIZE) as u32,
+                        instance_count: chunk.len() as u32,
+                        bounds_min: cmin,
+                        bounds_max: cmax,
+                    });
+                }
+            }
+            other => out.push(other),
+        }
+    }
+
+    out
 }

@@ -20,7 +20,7 @@ pub use predicates::{
     point_in_ring, point_to_arc_closest, point_to_segment_dist_sq, ring_signed_area2_i128,
     segment_to_segment_closest, segments_intersect,
 };
-pub use snap::{SnapKind, SnapTarget, find_nearest_snap};
+pub use snap::{SnapKind, SnapTarget, find_nearest_snap, find_nearest_snap_indexed};
 pub use spatial::{
     HitFeature, IndexedPrimitive, LayerSpatialIndex, compute_aperture_bbox, compute_layer_bbox,
     compute_primitive_bbox, compute_primitives_bbox, inverse_transform_point,

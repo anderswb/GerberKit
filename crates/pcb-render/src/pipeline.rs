@@ -1,5 +1,4 @@
-//! Unified single-pass `4x` MSAA / interactive `1x` `R8Unorm` layer renderer
-//! and single-pass `Texture2DArray` fullscreen compositor.
+//! Single-pass reverse-order `Stencil8` renderer (`1x` interactive / `4x` MSAA settled) and cached `Rgba8Unorm` blitter.
 
 use std::mem::size_of;
 
@@ -15,6 +14,9 @@ use crate::mesh::{
 
 const MSAA_SAMPLE_COUNT: u32 = 4;
 const MAX_BLOCK_RECURSION_DEPTH: usize = 32;
+const STENCIL_PROFILE_BIT: u32 = 0x80;
+const STENCIL_LAYER_MASK: u32 = 0x7F;
+const MAX_LAYER_SLOT: u32 = 127;
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -27,24 +29,35 @@ struct CameraUniform {
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct BlockTransformUniform {
+struct DrawTransformUniform {
     m0: [f32; 2],
     m1: [f32; 2],
     translate: [f32; 2],
     inv_scale: f32,
     _pad: f32,
+    color_premul: [f32; 4],
 }
 
-impl BlockTransformUniform {
+impl DrawTransformUniform {
     const IDENTITY: Self = Self {
         m0: [1.0, 0.0],
         m1: [0.0, 1.0],
         translate: [0.0, 0.0],
         inv_scale: 1.0,
         _pad: 0.0,
+        color_premul: [0.0, 0.0, 0.0, 0.0],
     };
 
-    fn from_affine_rebased(affine: Affine2D, origin_nm: PointNm) -> Self {
+    #[inline]
+    fn identity_with_color(color_premul: [f32; 4]) -> Self {
+        Self {
+            color_premul,
+            ..Self::IDENTITY
+        }
+    }
+
+    #[inline]
+    fn from_affine_rebased(affine: Affine2D, origin_nm: PointNm, color_premul: [f32; 4]) -> Self {
         Self {
             m0: [affine.m0[0] as f32, affine.m0[1] as f32],
             m1: [affine.m1[0] as f32, affine.m1[1] as f32],
@@ -54,32 +67,53 @@ impl BlockTransformUniform {
             ],
             inv_scale: (1.0 / affine.scale.max(1e-9)) as f32,
             _pad: 0.0,
+            color_premul,
         }
     }
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct CompositeHeader {
-    layer_count: u32,
-    _pad: [u32; 3],
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct VisibleLayerKey {
+    layer_idx: usize,
+    color_rgb: [u8; 3],
+    opacity_bits: u32,
+    render_mask_film: bool,
+    image_polarity: Polarity,
+    file_polarity: FilePolarity,
 }
 
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Pod, Zeroable)]
-struct CompositeLayerEntry {
-    color_rgba: [f32; 4],
-    slice_index: u32,
-    flags: u32,
-    _pad: [u32; 2],
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct RenderKey {
     camera: Camera2D,
     viewport_size: (u32, u32),
     board_origin_nm: PointNm,
+    has_profile: bool,
     msaa: bool,
+    visible_layers: Vec<VisibleLayerKey>,
+}
+
+struct FrameTargets {
+    _msaa_color: wgpu::Texture,
+    msaa_color_view: wgpu::TextureView,
+    _msaa_stencil: wgpu::Texture,
+    msaa_stencil_view: wgpu::TextureView,
+    _stencil_1x: wgpu::Texture,
+    stencil_1x_view: wgpu::TextureView,
+    _resolved_color: wgpu::Texture,
+    resolved_color_view: wgpu::TextureView,
+    blit_bind_group: wgpu::BindGroup,
+    size: (u32, u32),
+}
+
+struct StencilPipelines {
+    profile_stamp: wgpu::RenderPipeline,
+    outside_profile_lock: wgpu::RenderPipeline,
+    fullscreen_paint: wgpu::RenderPipeline,
+    stencil_reset: wgpu::RenderPipeline,
+    sdf_paint: wgpu::RenderPipeline,
+    sdf_mask: wgpu::RenderPipeline,
+    mesh_paint: wgpu::RenderPipeline,
+    mesh_mask: wgpu::RenderPipeline,
 }
 
 struct LayerGpuResources {
@@ -88,33 +122,16 @@ struct LayerGpuResources {
     mesh_vertex_buffer: Option<wgpu::Buffer>,
     mesh_index_buffer: Option<wgpu::Buffer>,
     mesh_instance_buffer: Option<wgpu::Buffer>,
-    /// Assigned slice inside `layer_array` (lazily allocated when visible).
-    slice_index: Option<u32>,
-    rendered_key: Option<RenderKey>,
-}
-
-struct LayerArrayAtlas {
-    _texture: wgpu::Texture,
-    array_view: wgpu::TextureView,
-    slice_views: Vec<wgpu::TextureView>,
-    size: (u32, u32),
-    capacity: u32,
 }
 
 struct ProfileGpuResources {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     index_count: u32,
+    bounds: ([f32; 2], [f32; 2]),
 }
 
-struct ProfileTarget {
-    _texture: wgpu::Texture,
-    view: wgpu::TextureView,
-    size: (u32, u32),
-    rendered_key: Option<RenderKey>,
-}
-
-/// Recorded draw op for a single dirty layer during `prepare_frame`.
+/// Recorded draw op emitted in reverse painter's order for a single visible layer.
 enum RecordedOp {
     Sdf {
         polarity: Polarity,
@@ -132,86 +149,76 @@ enum RecordedOp {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ActivePipeline {
-    SdfDark,
-    SdfClear,
-    MeshDark,
-    MeshClear,
+struct PreparedLayerPlan {
+    layer_idx: usize,
+    layer_tf_offset: u32,
+    clip_to_profile: bool,
+    effective_invert: bool,
+    scissor: (u32, u32, u32, u32),
+    ops: Vec<RecordedOp>,
 }
 
-/// Persistent `wgpu` renderer state managing shared transient `4x` MSAA memory,
-/// a `1x R8Unorm` `Texture2DArray` layer atlas, and a single-pass fullscreen compositor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActivePipeline {
+    ProfileStamp,
+    OutsideProfileLock,
+    FullscreenPaint,
+    StencilReset,
+    SdfPaint,
+    SdfMask,
+    MeshPaint,
+    MeshMask,
+}
+
+/// Persistent `wgpu` renderer state implementing Single-Pass Reverse-Order Stencil `4x` MSAA.
 pub struct BoardRenderer {
     pub viewport_size: (u32, u32),
     target_format: wgpu::TextureFormat,
     uniform_align: u32,
 
-    // 4x MSAA pipelines (settled crisp quality & headless golden renders)
-    sdf_dark_4x: wgpu::RenderPipeline,
-    sdf_clear_4x: wgpu::RenderPipeline,
-    mesh_dark_4x: wgpu::RenderPipeline,
-    mesh_clear_4x: wgpu::RenderPipeline,
+    // Single-pass Stencil8 pipelines (4x MSAA settled/golden + 1x interactive pan/zoom)
+    pipelines_4x: StencilPipelines,
+    pipelines_1x: StencilPipelines,
 
-    // 1x non-MSAA pipelines (blazing-fast interactive pan/zoom)
-    sdf_dark_1x: wgpu::RenderPipeline,
-    sdf_clear_1x: wgpu::RenderPipeline,
-    mesh_dark_1x: wgpu::RenderPipeline,
-    mesh_clear_1x: wgpu::RenderPipeline,
-
-    // Single-pass multi-layer compositor
-    composite_pipeline: wgpu::RenderPipeline,
+    // Final 1x fullscreen blit into swapchain/headless target_format
+    blit_pipeline: wgpu::RenderPipeline,
 
     // Shared bind group layouts
     block_tf_bgl: wgpu::BindGroupLayout,
-    composite_bgl: wgpu::BindGroupLayout,
+    blit_bgl: wgpu::BindGroupLayout,
 
     // Camera uniform
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
 
-    // Dynamic uniform buffer for BlockTransformUniform
+    // Dynamic uniform buffer for DrawTransformUniform
     block_tf_buffer: wgpu::Buffer,
     block_tf_capacity: u64,
     block_tf_bind_group: wgpu::BindGroup,
 
-    // Single-pass composite buffers & bind group
-    composite_header_buffer: wgpu::Buffer,
-    composite_layers_buffer: wgpu::Buffer,
-    composite_layers_capacity: u64,
-    composite_sampler: wgpu::Sampler,
-    composite_bind_group: Option<wgpu::BindGroup>,
-    composite_layer_count: u32,
-
-    // 1x1 white fallback texture when BoardProfile is absent
-    _fallback_white_tex: wgpu::Texture,
-    fallback_white_view: wgpu::TextureView,
-
-    // Shared transient 4x MSAA R8Unorm texture
-    msaa_texture: Option<wgpu::Texture>,
-    msaa_view: Option<wgpu::TextureView>,
-    msaa_size: (u32, u32),
-
-    // Per-layer 1x R8Unorm Texture2DArray atlas
-    layer_atlas: Option<LayerArrayAtlas>,
-    next_free_slice: u32,
+    // 3 viewport-sized textures (msaa_color, msaa_depth_stencil, resolved_color)
+    targets: Option<FrameTargets>,
+    rendered_key: Option<RenderKey>,
+    has_rendered_content: bool,
 
     // Board-specific resources
     board_origin_nm: PointNm,
     layers: Vec<LayerGpuResources>,
     profile_gpu: Option<ProfileGpuResources>,
-    profile_target: Option<ProfileTarget>,
     identity_mesh_instance_buffer: wgpu::Buffer,
 }
 
 impl BoardRenderer {
-    /// Create a new `BoardRenderer` targeting `target_format` (e.g. `Rgba8UnormSrgb` or `Rgba8Unorm`).
+    /// Create a new `BoardRenderer` targeting `target_format` (e.g. `Bgra8UnormSrgb` or `Rgba8Unorm`).
     pub fn new(
         device: &wgpu::Device,
-        queue: &wgpu::Queue,
+        _queue: &wgpu::Queue,
         target_format: wgpu::TextureFormat,
     ) -> Self {
-        let uniform_align = device.limits().min_uniform_buffer_offset_alignment.max(32);
+        let uniform_align = device
+            .limits()
+            .min_uniform_buffer_offset_alignment
+            .max(size_of::<DrawTransformUniform>() as u32);
 
         let camera_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("pcb_camera_bgl"),
@@ -231,70 +238,30 @@ impl BoardRenderer {
             label: Some("pcb_block_tf_bgl"),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
                     min_binding_size: wgpu::BufferSize::new(
-                        size_of::<BlockTransformUniform>() as u64,
+                        size_of::<DrawTransformUniform>() as u64,
                     ),
                 },
                 count: None,
             }],
         });
 
-        let composite_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("pcb_composite_bgl"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(size_of::<CompositeHeader>() as u64),
-                    },
-                    count: None,
+        let blit_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("pcb_blit_bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage { read_only: true },
-                        has_dynamic_offset: false,
-                        min_binding_size: wgpu::BufferSize::new(
-                            size_of::<CompositeLayerEntry>() as u64,
-                        ),
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 3,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 4,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
+                count: None,
+            }],
         });
 
         let sdf_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -305,7 +272,7 @@ impl BoardRenderer {
             label: Some("pcb_mesh_wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/mesh.wgsl").into()),
         });
-        let composite_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("pcb_composite_wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("shaders/composite.wgsl").into()),
         });
@@ -315,6 +282,50 @@ impl BoardRenderer {
             bind_group_layouts: &[Some(&camera_bgl), Some(&block_tf_bgl)],
             immediate_size: 0,
         });
+
+        let make_depth_stencil = |compare: wgpu::CompareFunction,
+                                  pass_op: wgpu::StencilOperation,
+                                  read_mask: u32,
+                                  write_mask: u32| {
+            let face = wgpu::StencilFaceState {
+                compare,
+                fail_op: wgpu::StencilOperation::Keep,
+                depth_fail_op: wgpu::StencilOperation::Keep,
+                pass_op,
+            };
+            wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Stencil8,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: wgpu::StencilState {
+                    front: face,
+                    back: face,
+                    read_mask,
+                    write_mask,
+                },
+                bias: wgpu::DepthBiasState::default(),
+            }
+        };
+
+        let layer_stencil = || {
+            make_depth_stencil(
+                wgpu::CompareFunction::NotEqual,
+                wgpu::StencilOperation::Replace,
+                STENCIL_LAYER_MASK,
+                STENCIL_LAYER_MASK,
+            )
+        };
+
+        let paint_color_target = wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        };
+        let mask_color_target = wgpu::ColorTargetState {
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            blend: None,
+            write_mask: wgpu::ColorWrites::empty(),
+        };
 
         let sdf_instance_layout = wgpu::VertexBufferLayout {
             array_stride: size_of::<SdfInstance>() as wgpu::BufferAddress,
@@ -348,47 +359,6 @@ impl BoardRenderer {
             ],
         };
 
-        let make_sdf_pipeline = |label: &str, fs_entry: &str, sample_count: u32| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&geom_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &sdf_shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Some(sdf_instance_layout.clone())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &sdf_shader,
-                    entry_point: Some(fs_entry),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::R8Unorm,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::RED,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-
-        let sdf_dark_4x = make_sdf_pipeline("pcb_sdf_dark_4x", "fs_dark", MSAA_SAMPLE_COUNT);
-        let sdf_clear_4x = make_sdf_pipeline("pcb_sdf_clear_4x", "fs_clear", MSAA_SAMPLE_COUNT);
-        let sdf_dark_1x = make_sdf_pipeline("pcb_sdf_dark_1x", "fs_dark", 1);
-        let sdf_clear_1x = make_sdf_pipeline("pcb_sdf_clear_1x", "fs_clear", 1);
-
         let mesh_vertex_layout = wgpu::VertexBufferLayout {
             array_stride: size_of::<MeshVertex>() as wgpu::BufferAddress,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -421,68 +391,182 @@ impl BoardRenderer {
             ],
         };
 
-        let make_mesh_pipeline = |label: &str, fs_entry: &str, sample_count: u32| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&geom_pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &mesh_shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[
-                        Some(mesh_vertex_layout.clone()),
-                        Some(mesh_instance_layout.clone()),
-                    ],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &mesh_shader,
-                    entry_point: Some(fs_entry),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::R8Unorm,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::RED,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState {
-                    count: sample_count,
-                    mask: !0,
-                    alpha_to_coverage_enabled: false,
-                },
-                multiview_mask: None,
-                cache: None,
-            })
+        let build_stencil_pipelines = |sample_count: u32| {
+            let msaa_state = wgpu::MultisampleState {
+                count: sample_count,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            };
+
+            let make_sdf = |label: &str, fs_entry: &str, target: wgpu::ColorTargetState| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&geom_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &sdf_shader,
+                        entry_point: Some("vs_main"),
+                        buffers: &[Some(sdf_instance_layout.clone())],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &sdf_shader,
+                        entry_point: Some(fs_entry),
+                        targets: &[Some(target)],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(layer_stencil()),
+                    multisample: msaa_state,
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+
+            let make_mesh = |label: &str,
+                             fs_entry: &str,
+                             target: wgpu::ColorTargetState,
+                             depth_stencil: wgpu::DepthStencilState| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&geom_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &mesh_shader,
+                        entry_point: Some("vs_main"),
+                        buffers: &[
+                            Some(mesh_vertex_layout.clone()),
+                            Some(mesh_instance_layout.clone()),
+                        ],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &mesh_shader,
+                        entry_point: Some(fs_entry),
+                        targets: &[Some(target)],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(depth_stencil),
+                    multisample: msaa_state,
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+
+            let make_fs = |label: &str,
+                           fs_entry: &str,
+                           target: wgpu::ColorTargetState,
+                           depth_stencil: wgpu::DepthStencilState| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&geom_pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &mesh_shader,
+                        entry_point: Some("vs_fullscreen"),
+                        buffers: &[],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &mesh_shader,
+                        entry_point: Some(fs_entry),
+                        targets: &[Some(target)],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(depth_stencil),
+                    multisample: msaa_state,
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+
+            StencilPipelines {
+                profile_stamp: make_mesh(
+                    "pcb_profile_stamp",
+                    "fs_mask",
+                    mask_color_target.clone(),
+                    make_depth_stencil(
+                        wgpu::CompareFunction::Always,
+                        wgpu::StencilOperation::Replace,
+                        0x00,
+                        STENCIL_PROFILE_BIT,
+                    ),
+                ),
+                outside_profile_lock: make_fs(
+                    "pcb_outside_profile_lock",
+                    "fs_mask",
+                    mask_color_target.clone(),
+                    make_depth_stencil(
+                        wgpu::CompareFunction::Equal,
+                        wgpu::StencilOperation::Replace,
+                        STENCIL_PROFILE_BIT,
+                        STENCIL_LAYER_MASK,
+                    ),
+                ),
+                fullscreen_paint: make_fs(
+                    "pcb_fullscreen_paint",
+                    "fs_paint",
+                    paint_color_target.clone(),
+                    layer_stencil(),
+                ),
+                stencil_reset: make_fs(
+                    "pcb_stencil_reset",
+                    "fs_mask",
+                    mask_color_target.clone(),
+                    make_depth_stencil(
+                        wgpu::CompareFunction::Always,
+                        wgpu::StencilOperation::Zero,
+                        0x00,
+                        STENCIL_LAYER_MASK,
+                    ),
+                ),
+                sdf_paint: make_sdf("pcb_sdf_paint", "fs_paint", paint_color_target.clone()),
+                sdf_mask: make_sdf("pcb_sdf_mask", "fs_mask", mask_color_target.clone()),
+                mesh_paint: make_mesh(
+                    "pcb_mesh_paint",
+                    "fs_paint",
+                    paint_color_target.clone(),
+                    layer_stencil(),
+                ),
+                mesh_mask: make_mesh(
+                    "pcb_mesh_mask",
+                    "fs_mask",
+                    mask_color_target.clone(),
+                    layer_stencil(),
+                ),
+            }
         };
 
-        let mesh_dark_4x = make_mesh_pipeline("pcb_mesh_dark_4x", "fs_dark", MSAA_SAMPLE_COUNT);
-        let mesh_clear_4x = make_mesh_pipeline("pcb_mesh_clear_4x", "fs_clear", MSAA_SAMPLE_COUNT);
-        let mesh_dark_1x = make_mesh_pipeline("pcb_mesh_dark_1x", "fs_dark", 1);
-        let mesh_clear_1x = make_mesh_pipeline("pcb_mesh_clear_1x", "fs_clear", 1);
+        let pipelines_4x = build_stencil_pipelines(MSAA_SAMPLE_COUNT);
+        let pipelines_1x = build_stencil_pipelines(1);
 
-        let composite_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("pcb_composite_pipeline_layout"),
-                bind_group_layouts: &[Some(&composite_bgl)],
-                immediate_size: 0,
-            });
-
-        let composite_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("pcb_composite_pipeline"),
-            layout: Some(&composite_pipeline_layout),
+        let blit_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("pcb_blit_pipeline_layout"),
+            bind_group_layouts: &[Some(&blit_bgl)],
+            immediate_size: 0,
+        });
+        let blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("pcb_blit_pipeline"),
+            layout: Some(&blit_pipeline_layout),
             vertex: wgpu::VertexState {
-                module: &composite_shader,
+                module: &blit_shader,
                 entry_point: Some("vs_main"),
                 buffers: &[],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
-                module: &composite_shader,
+                module: &blit_shader,
                 entry_point: Some("fs_main"),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: target_format,
@@ -525,63 +609,6 @@ impl BoardRenderer {
         });
         let block_tf_bind_group = create_block_tf_bg(device, &block_tf_bgl, &block_tf_buffer);
 
-        let composite_header_buffer =
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("pcb_composite_header"),
-                contents: bytemuck::bytes_of(&CompositeHeader::zeroed()),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
-        let composite_layers_capacity = (size_of::<CompositeLayerEntry>() as u64) * 64;
-        let composite_layers_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("pcb_composite_layers"),
-            size: composite_layers_capacity,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
-        let composite_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("pcb_composite_sampler"),
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-
-        let fallback_white_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("pcb_fallback_white_r8"),
-            size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &fallback_white_tex,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &[255u8],
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(1),
-                rows_per_image: Some(1),
-            },
-            wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-        );
-        let fallback_white_view =
-            fallback_white_tex.create_view(&wgpu::TextureViewDescriptor::default());
-
         let identity_mesh_instance_buffer =
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("pcb_identity_mesh_instance"),
@@ -593,39 +620,22 @@ impl BoardRenderer {
             viewport_size: (1, 1),
             target_format,
             uniform_align,
-            sdf_dark_4x,
-            sdf_clear_4x,
-            mesh_dark_4x,
-            mesh_clear_4x,
-            sdf_dark_1x,
-            sdf_clear_1x,
-            mesh_dark_1x,
-            mesh_clear_1x,
-            composite_pipeline,
+            pipelines_4x,
+            pipelines_1x,
+            blit_pipeline,
             block_tf_bgl,
-            composite_bgl,
+            blit_bgl,
             camera_buffer,
             camera_bind_group,
             block_tf_buffer,
             block_tf_capacity,
             block_tf_bind_group,
-            composite_header_buffer,
-            composite_layers_buffer,
-            composite_layers_capacity,
-            composite_sampler,
-            composite_bind_group: None,
-            composite_layer_count: 0,
-            _fallback_white_tex: fallback_white_tex,
-            fallback_white_view,
-            msaa_texture: None,
-            msaa_view: None,
-            msaa_size: (0, 0),
-            layer_atlas: None,
-            next_free_slice: 0,
+            targets: None,
+            rendered_key: None,
+            has_rendered_content: false,
             board_origin_nm: PointNm::ZERO,
             layers: Vec::new(),
             profile_gpu: None,
-            profile_target: None,
             identity_mesh_instance_buffer,
         }
     }
@@ -642,15 +652,13 @@ impl BoardRenderer {
             .into_iter()
             .map(|data| upload_layer_gpu(device, data))
             .collect();
-        self.next_free_slice = 0;
-        self.composite_bind_group = None;
 
         self.profile_gpu = board
             .profile
             .as_ref()
             .and_then(|p| build_profile_gpu_data(p, board.board_origin_nm))
             .map(|pg| upload_profile_gpu(device, &pg));
-        self.profile_target = None;
+        self.rendered_key = None;
     }
 
     /// Re-upload a single layer (e.g. after live Excellon format override) without rebuilding others.
@@ -658,24 +666,24 @@ impl BoardRenderer {
         let Some(layer) = board.layers.get(layer_index) else {
             return;
         };
-        let prev_slice = self.layers.get(layer_index).and_then(|l| l.slice_index);
         let data = build_layer_gpu_data(layer, self.board_origin_nm);
-        let mut res = upload_layer_gpu(device, data);
-        res.slice_index = prev_slice;
+        let res = upload_layer_gpu(device, data);
         if layer_index < self.layers.len() {
             self.layers[layer_index] = res;
         }
+        self.rendered_key = None;
     }
 
-    /// Update viewport dimensions; lazily invalidates per-layer `1x R8Unorm` atlas on resize.
+    /// Update viewport dimensions; lazily reallocates the 3 frame targets on the next render.
     pub fn resize(&mut self, width: u32, height: u32) {
         let new_size = (width.max(1), height.max(1));
         if self.viewport_size != new_size {
             self.viewport_size = new_size;
+            self.rendered_key = None;
         }
     }
 
-    /// Render any visible dirty layers at `4x` MSAA and prepare the single-pass compositor.
+    /// Render all visible layers into the cached `4x` MSAA resolved `Rgba8Unorm` target.
     pub fn prepare_frame(
         &mut self,
         device: &wgpu::Device,
@@ -702,7 +710,7 @@ impl BoardRenderer {
     ) {
         let (w, h) = self.viewport_size;
         if w == 0 || h == 0 || self.layers.len() != board.layers.len() {
-            self.composite_layer_count = 0;
+            self.has_rendered_content = false;
             return;
         }
 
@@ -711,6 +719,47 @@ impl BoardRenderer {
                 .and_then(|s| s.get(idx).copied())
                 .unwrap_or(layer.display)
         };
+
+        // Build RenderKey over visible layers in back-to-front order so static frames do 0 GPU work.
+        let mut visible_keys = Vec::with_capacity(board.layers.len());
+        for (idx, layer) in board.layers.iter().enumerate().rev() {
+            let disp = display_for(idx, layer);
+            let opacity = disp.opacity.clamp(0.0, 1.0);
+            if !disp.visible || opacity <= 0.0 {
+                continue;
+            }
+            visible_keys.push(VisibleLayerKey {
+                layer_idx: idx,
+                color_rgb: disp.color_rgb,
+                opacity_bits: opacity.to_bits(),
+                render_mask_film: disp.render_mask_film,
+                image_polarity: layer.image_polarity,
+                file_polarity: layer.file_polarity,
+            });
+        }
+
+        let render_key = RenderKey {
+            camera: *camera,
+            viewport_size: (w, h),
+            board_origin_nm: self.board_origin_nm,
+            has_profile: self.profile_gpu.is_some(),
+            msaa: use_msaa,
+            visible_layers: visible_keys,
+        };
+
+        if self.targets.as_ref().is_some_and(|t| t.size == (w, h))
+            && self.rendered_key.as_ref() == Some(&render_key)
+        {
+            return;
+        }
+
+        if render_key.visible_layers.is_empty() {
+            self.has_rendered_content = false;
+            self.rendered_key = Some(render_key);
+            return;
+        }
+
+        self.ensure_targets(device, w, h);
 
         // Update camera uniform
         let center_f32 = camera.rebased_center_f32(self.board_origin_nm);
@@ -728,436 +777,346 @@ impl BoardRenderer {
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&cam_uniform));
 
-        let render_key = RenderKey {
-            camera: *camera,
-            viewport_size: (w, h),
-            board_origin_nm: self.board_origin_nm,
-            msaa: use_msaa,
-        };
+        let margin = (4.0 * camera.nm_per_pixel) as f32;
+        let view_min = [
+            center_f32[0] - (half_w_nm as f32) - margin,
+            center_f32[1] - (half_h_nm as f32) - margin,
+        ];
+        let view_max = [
+            center_f32[0] + (half_w_nm as f32) + margin,
+            center_f32[1] + (half_h_nm as f32) + margin,
+        ];
 
-        // Assign lazy atlas slices to any newly visible layers
-        for (idx, layer) in board.layers.iter().enumerate() {
-            if display_for(idx, layer).visible && self.layers[idx].slice_index.is_none() {
-                self.layers[idx].slice_index = Some(self.next_free_slice);
-                self.next_free_slice += 1;
-            }
-        }
+        // Pack all dynamic DrawTransformUniform entries in one contiguous upload buffer.
+        let align = self.uniform_align as usize;
+        let mut tf_bytes: Vec<u8> =
+            Vec::with_capacity(align * (render_key.visible_layers.len() + 4));
+        let neutral_tf_offset =
+            push_aligned_uniform(&mut tf_bytes, align, &DrawTransformUniform::IDENTITY);
 
-        let needed_slices = self.next_free_slice.max(1);
-        let mut atlas_recreated = false;
-        if self
-            .layer_atlas
-            .as_ref()
-            .is_none_or(|a| a.size != (w, h) || a.capacity < needed_slices)
-        {
-            let cap = needed_slices.next_power_of_two().max(4);
-            self.layer_atlas = Some(create_layer_atlas(device, w, h, cap));
-            for l in &mut self.layers {
-                l.rendered_key = None;
-            }
-            atlas_recreated = true;
-        }
+        let mut any_needs_profile = false;
+        let mut layer_plans: Vec<PreparedLayerPlan> =
+            Vec::with_capacity(render_key.visible_layers.len());
 
-        // Determine if any visible layer needs the BoardProfile mask
-        let any_needs_profile = self.profile_gpu.is_some()
-            && board.layers.iter().enumerate().any(|(idx, l)| {
-                let d = display_for(idx, l);
-                d.visible && layer_needs_semantic_invert(l, d.render_mask_film)
-            });
+        for vk in &render_key.visible_layers {
+            let idx = vk.layer_idx;
+            let layer = &board.layers[idx];
+            let raw_invert = layer.image_polarity == Polarity::Clear;
+            let semantic_invert = layer_needs_semantic_invert(layer, vk.render_mask_film);
+            let clip_to_profile = semantic_invert && self.profile_gpu.is_some();
+            let effective_invert = raw_invert ^ semantic_invert;
 
-        let profile_dirty = any_needs_profile
-            && self
-                .profile_target
-                .as_ref()
-                .is_none_or(|pt| pt.size != (w, h) || pt.rendered_key != Some(render_key));
-
-        let dirty_layers: Vec<usize> = board
-            .layers
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, layer)| {
-                if !display_for(idx, layer).visible {
-                    return None;
+            let scissor = if clip_to_profile {
+                let pg = self.profile_gpu.as_ref().expect("profile checked");
+                match scissor_from_rebased_bounds(pg.bounds.0, pg.bounds.1, center_f32, camera, w, h)
+                {
+                    Some(sc) => sc,
+                    None => continue,
                 }
-                let dirty = self.layers[idx].rendered_key != Some(render_key);
-                dirty.then_some(idx)
-            })
-            .collect();
+            } else if effective_invert {
+                (0, 0, w, h)
+            } else {
+                match self.layers[idx].data.top_level.bounds {
+                    Some((bmin, bmax)) => {
+                        match scissor_from_rebased_bounds(bmin, bmax, center_f32, camera, w, h) {
+                            Some(sc) => sc,
+                            None => continue,
+                        }
+                    }
+                    None => continue,
+                }
+            };
 
-        let mut profile_recreated = false;
-        if profile_dirty || !dirty_layers.is_empty() {
-            if use_msaa {
-                self.ensure_msaa_target(device, w, h);
-            }
+            let [r, g, b] = vk.color_rgb;
+            let a = f32::from_bits(vk.opacity_bits);
+            let color_premul = [
+                (r as f32 / 255.0) * a,
+                (g as f32 / 255.0) * a,
+                (b as f32 / 255.0) * a,
+                a,
+            ];
 
-            let align = self.uniform_align as usize;
-            let mut tf_bytes: Vec<u8> = Vec::with_capacity(align * 8);
-            let identity_tf_offset = push_aligned_uniform(
+            let layer_tf_offset = push_aligned_uniform(
                 &mut tf_bytes,
                 align,
-                &BlockTransformUniform::IDENTITY,
+                &DrawTransformUniform::identity_with_color(color_premul),
             );
 
-            let margin = (4.0 * camera.nm_per_pixel) as f32;
-            let view_min = [
-                center_f32[0] - (half_w_nm as f32) - margin,
-                center_f32[1] - (half_h_nm as f32) - margin,
-            ];
-            let view_max = [
-                center_f32[0] + (half_w_nm as f32) + margin,
-                center_f32[1] + (half_h_nm as f32) + margin,
-            ];
+            let mut ops = Vec::new();
+            collect_block_ops(
+                &self.layers[idx].data,
+                None,
+                Affine2D::IDENTITY,
+                false,
+                layer_tf_offset,
+                color_premul,
+                self.board_origin_nm,
+                view_min,
+                view_max,
+                align,
+                &mut tf_bytes,
+                &mut ops,
+                0,
+            );
 
-            let mut recorded_layers: Vec<(usize, Vec<RecordedOp>)> =
-                Vec::with_capacity(dirty_layers.len());
-            for &idx in &dirty_layers {
-                let mut ops = Vec::new();
-                collect_block_ops(
-                    &self.layers[idx].data,
-                    None,
-                    Affine2D::IDENTITY,
-                    false,
-                    identity_tf_offset,
-                    self.board_origin_nm,
-                    view_min,
-                    view_max,
-                    align,
-                    &mut tf_bytes,
-                    &mut ops,
-                    0,
-                );
-                recorded_layers.push((idx, ops));
-            }
-
-            if (tf_bytes.len() as u64) > self.block_tf_capacity {
-                let new_cap = (tf_bytes.len() as u64).next_power_of_two();
-                self.block_tf_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("pcb_block_tf_uniform"),
-                    size: new_cap,
-                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                self.block_tf_capacity = new_cap;
-                self.block_tf_bind_group =
-                    create_block_tf_bg(device, &self.block_tf_bgl, &self.block_tf_buffer);
-            }
-            queue.write_buffer(&self.block_tf_buffer, 0, &tf_bytes);
-
-            let (sdf_dark, sdf_clear, mesh_dark, mesh_clear) = if use_msaa {
-                (
-                    &self.sdf_dark_4x,
-                    &self.sdf_clear_4x,
-                    &self.mesh_dark_4x,
-                    &self.mesh_clear_4x,
-                )
-            } else {
-                (
-                    &self.sdf_dark_1x,
-                    &self.sdf_clear_1x,
-                    &self.mesh_dark_1x,
-                    &self.mesh_clear_1x,
-                )
-            };
-
-            // 1. Render BoardProfile mask if dirty
-            if profile_dirty {
-                if self.profile_target.as_ref().is_none_or(|pt| pt.size != (w, h)) {
-                    let tex = create_r8_target_texture(device, "pcb_profile_mask_1x", w, h);
-                    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-                    self.profile_target = Some(ProfileTarget {
-                        _texture: tex,
-                        view,
-                        size: (w, h),
-                        rendered_key: None,
-                    });
-                    profile_recreated = true;
-                }
-
-                if let (Some(pg), Some(pt)) =
-                    (self.profile_gpu.as_ref(), self.profile_target.as_mut())
-                {
-                    let attachment = if use_msaa {
-                        wgpu::RenderPassColorAttachment {
-                            view: self.msaa_view.as_ref().expect("msaa allocated"),
-                            depth_slice: None,
-                            resolve_target: Some(&pt.view),
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                                store: wgpu::StoreOp::Discard,
-                            },
-                        }
-                    } else {
-                        wgpu::RenderPassColorAttachment {
-                            view: &pt.view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: wgpu::Operations {
-                                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                                store: wgpu::StoreOp::Store,
-                            },
-                        }
-                    };
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("pcb_profile_mask_pass"),
-                        color_attachments: &[Some(attachment)],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                    pass.set_pipeline(mesh_dark);
-                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
-                    pass.set_bind_group(1, &self.block_tf_bind_group, &[identity_tf_offset]);
-                    pass.set_vertex_buffer(0, pg.vertex_buffer.slice(..));
-                    pass.set_vertex_buffer(1, self.identity_mesh_instance_buffer.slice(..));
-                    pass.set_index_buffer(pg.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..pg.index_count, 0, 0..1);
-                    pt.rendered_key = Some(render_key);
-                }
-            }
-
-            // 2. Render each visible dirty layer into its atlas slice
-            let atlas = self.layer_atlas.as_ref().expect("layer atlas allocated");
-            for (idx, ops) in recorded_layers {
-                let layer_res = &mut self.layers[idx];
-                let Some(slice_idx) = layer_res.slice_index else {
-                    continue;
-                };
-                let slice_view = &atlas.slice_views[slice_idx as usize];
-
-                let attachment = if use_msaa {
-                    wgpu::RenderPassColorAttachment {
-                        view: self.msaa_view.as_ref().expect("msaa allocated"),
-                        depth_slice: None,
-                        resolve_target: Some(slice_view),
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Discard,
-                        },
-                    }
-                } else {
-                    wgpu::RenderPassColorAttachment {
-                        view: slice_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    }
-                };
-
-                {
-                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                        label: Some("pcb_layer_pass"),
-                        color_attachments: &[Some(attachment)],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-
-                    let mut active_pipeline: Option<ActivePipeline> = None;
-                    let mut active_tf_offset: Option<u32> = None;
-                    let mut bound_camera = false;
-
-                    for op in ops {
-                        match op {
-                            RecordedOp::Sdf {
-                                polarity,
-                                tf_offset,
-                                start,
-                                count,
-                            } => {
-                                let Some(sdf_buf) = layer_res.sdf_buffer.as_ref() else {
-                                    continue;
-                                };
-                                let want = match polarity {
-                                    Polarity::Dark => ActivePipeline::SdfDark,
-                                    Polarity::Clear => ActivePipeline::SdfClear,
-                                };
-                                if active_pipeline != Some(want) {
-                                    pass.set_pipeline(match want {
-                                        ActivePipeline::SdfDark => sdf_dark,
-                                        ActivePipeline::SdfClear => sdf_clear,
-                                        _ => unreachable!(),
-                                    });
-                                    active_pipeline = Some(want);
-                                    if !bound_camera {
-                                        pass.set_bind_group(0, &self.camera_bind_group, &[]);
-                                        bound_camera = true;
-                                    }
-                                    pass.set_vertex_buffer(0, sdf_buf.slice(..));
-                                }
-                                if active_tf_offset != Some(tf_offset) {
-                                    pass.set_bind_group(1, &self.block_tf_bind_group, &[tf_offset]);
-                                    active_tf_offset = Some(tf_offset);
-                                }
-                                pass.draw(0..6, start..(start + count));
-                            }
-                            RecordedOp::Mesh {
-                                polarity,
-                                tf_offset,
-                                index_start,
-                                index_count,
-                                instance_start,
-                                instance_count,
-                            } => {
-                                let (Some(vb), Some(ib), Some(inst_b)) = (
-                                    layer_res.mesh_vertex_buffer.as_ref(),
-                                    layer_res.mesh_index_buffer.as_ref(),
-                                    layer_res.mesh_instance_buffer.as_ref(),
-                                ) else {
-                                    continue;
-                                };
-                                let want = match polarity {
-                                    Polarity::Dark => ActivePipeline::MeshDark,
-                                    Polarity::Clear => ActivePipeline::MeshClear,
-                                };
-                                if active_pipeline != Some(want) {
-                                    pass.set_pipeline(match want {
-                                        ActivePipeline::MeshDark => mesh_dark,
-                                        ActivePipeline::MeshClear => mesh_clear,
-                                        _ => unreachable!(),
-                                    });
-                                    active_pipeline = Some(want);
-                                    if !bound_camera {
-                                        pass.set_bind_group(0, &self.camera_bind_group, &[]);
-                                        bound_camera = true;
-                                    }
-                                    pass.set_vertex_buffer(0, vb.slice(..));
-                                    pass.set_vertex_buffer(1, inst_b.slice(..));
-                                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                                }
-                                if active_tf_offset != Some(tf_offset) {
-                                    pass.set_bind_group(1, &self.block_tf_bind_group, &[tf_offset]);
-                                    active_tf_offset = Some(tf_offset);
-                                }
-                                pass.draw_indexed(
-                                    index_start..(index_start + index_count),
-                                    0,
-                                    instance_start..(instance_start + instance_count),
-                                );
-                            }
-                        }
-                    }
-                }
-                layer_res.rendered_key = Some(render_key);
-            }
-        }
-
-        // 3. Upload single-pass composite layer table (back-to-front)
-        let has_profile = self.profile_target.is_some();
-        let mut entries: Vec<CompositeLayerEntry> = Vec::with_capacity(board.layers.len());
-        for (idx, layer) in board.layers.iter().enumerate().rev() {
-            let disp = display_for(idx, layer);
-            let Some(slice_index) = self.layers[idx].slice_index else {
-                continue;
-            };
-            if !disp.visible {
+            if !effective_invert && ops.is_empty() {
                 continue;
             }
-            let mut flags = 0u32;
-            if layer.image_polarity == Polarity::Clear {
-                flags |= 1;
+            if clip_to_profile {
+                any_needs_profile = true;
             }
-            if layer_needs_semantic_invert(layer, disp.render_mask_film) {
-                flags |= 2;
-                if has_profile {
-                    flags |= 4;
-                }
-            }
-            let [r, g, b] = disp.color_rgb;
-            entries.push(CompositeLayerEntry {
-                color_rgba: [
-                    (r as f32) / 255.0,
-                    (g as f32) / 255.0,
-                    (b as f32) / 255.0,
-                    disp.opacity.clamp(0.0, 1.0),
-                ],
-                slice_index,
-                flags,
-                _pad: [0; 2],
+
+            layer_plans.push(PreparedLayerPlan {
+                layer_idx: idx,
+                layer_tf_offset,
+                clip_to_profile,
+                effective_invert,
+                scissor,
+                ops,
             });
         }
 
-        self.composite_layer_count = entries.len() as u32;
-        let header = CompositeHeader {
-            layer_count: self.composite_layer_count,
-            _pad: [0; 3],
+        if (tf_bytes.len() as u64) > self.block_tf_capacity {
+            let new_cap = (tf_bytes.len() as u64).next_power_of_two();
+            self.block_tf_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("pcb_block_tf_uniform"),
+                size: new_cap,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.block_tf_capacity = new_cap;
+            self.block_tf_bind_group =
+                create_block_tf_bg(device, &self.block_tf_bgl, &self.block_tf_buffer);
+        }
+        queue.write_buffer(&self.block_tf_buffer, 0, &tf_bytes);
+
+        let targets = self.targets.as_ref().expect("frame targets allocated");
+        let pipes = if use_msaa {
+            &self.pipelines_4x
+        } else {
+            &self.pipelines_1x
         };
-        queue.write_buffer(&self.composite_header_buffer, 0, bytemuck::bytes_of(&header));
-
-        let mut layers_buf_recreated = false;
-        if !entries.is_empty() {
-            let bytes: &[u8] = bytemuck::cast_slice(&entries);
-            if (bytes.len() as u64) > self.composite_layers_capacity {
-                let new_cap = (bytes.len() as u64).next_power_of_two();
-                self.composite_layers_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("pcb_composite_layers"),
-                    size: new_cap,
-                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                    mapped_at_creation: false,
-                });
-                self.composite_layers_capacity = new_cap;
-                layers_buf_recreated = true;
+        let color_attachment = if use_msaa {
+            wgpu::RenderPassColorAttachment {
+                view: &targets.msaa_color_view,
+                depth_slice: None,
+                resolve_target: Some(&targets.resolved_color_view),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Discard,
+                },
             }
-            queue.write_buffer(&self.composite_layers_buffer, 0, bytes);
+        } else {
+            wgpu::RenderPassColorAttachment {
+                view: &targets.resolved_color_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            }
+        };
+        let stencil_view = if use_msaa {
+            &targets.msaa_stencil_view
+        } else {
+            &targets.stencil_1x_view
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("pcb_single_pass_stencil"),
+                color_attachments: &[Some(color_attachment)],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: stencil_view,
+                    depth_ops: None,
+                    stencil_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0),
+                        store: wgpu::StoreOp::Discard,
+                    }),
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+
+            pass.set_bind_group(0, &self.camera_bind_group, &[]);
+
+            let mut active_pipeline: Option<ActivePipeline> = None;
+            let mut active_tf_offset: Option<u32> = None;
+            let mut bound_sdf_layer: Option<usize> = None;
+            let mut bound_mesh_layer: Option<usize> = None;
+
+            // 1. Stamp BoardProfile into stencil bit 7 (0x80) once if any visible layer needs it.
+            if any_needs_profile && let Some(pg) = self.profile_gpu.as_ref() {
+                pass.set_scissor_rect(0, 0, w, h);
+                pass.set_stencil_reference(STENCIL_PROFILE_BIT);
+                pass.set_pipeline(&pipes.profile_stamp);
+                active_pipeline = Some(ActivePipeline::ProfileStamp);
+                pass.set_bind_group(1, &self.block_tf_bind_group, &[neutral_tf_offset]);
+                active_tf_offset = Some(neutral_tf_offset);
+                pass.set_vertex_buffer(0, pg.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, self.identity_mesh_instance_buffer.slice(..));
+                pass.set_index_buffer(pg.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..pg.index_count, 0, 0..1);
+                bound_sdf_layer = None;
+                bound_mesh_layer = None;
+            }
+
+            // 2. Render all visible layers back-to-front in reverse draw order inside this single pass.
+            let mut layer_slot: u32 = 0;
+            for plan in layer_plans {
+                layer_slot += 1;
+                if layer_slot > MAX_LAYER_SLOT {
+                    // Reset bits 0..6 across the full viewport while preserving bit 7 (BoardProfile).
+                    pass.set_scissor_rect(0, 0, w, h);
+                    pass.set_pipeline(&pipes.stencil_reset);
+                    active_pipeline = Some(ActivePipeline::StencilReset);
+                    if active_tf_offset != Some(neutral_tf_offset) {
+                        pass.set_bind_group(1, &self.block_tf_bind_group, &[neutral_tf_offset]);
+                        active_tf_offset = Some(neutral_tf_offset);
+                    }
+                    pass.draw(0..3, 0..1);
+                    layer_slot = 1;
+                }
+
+                let (sx, sy, sw, sh) = plan.scissor;
+                pass.set_scissor_rect(sx, sy, sw, sh);
+                pass.set_stencil_reference(layer_slot);
+
+                if plan.clip_to_profile {
+                    if active_pipeline != Some(ActivePipeline::OutsideProfileLock) {
+                        pass.set_pipeline(&pipes.outside_profile_lock);
+                        active_pipeline = Some(ActivePipeline::OutsideProfileLock);
+                    }
+                    if active_tf_offset != Some(neutral_tf_offset) {
+                        pass.set_bind_group(1, &self.block_tf_bind_group, &[neutral_tf_offset]);
+                        active_tf_offset = Some(neutral_tf_offset);
+                    }
+                    pass.draw(0..3, 0..1);
+                }
+
+                let layer_res = &self.layers[plan.layer_idx];
+                for op in plan.ops {
+                    match op {
+                        RecordedOp::Sdf {
+                            polarity,
+                            tf_offset,
+                            start,
+                            count,
+                        } => {
+                            let Some(sdf_buf) = layer_res.sdf_buffer.as_ref() else {
+                                continue;
+                            };
+                            let is_paint = (polarity == Polarity::Dark) ^ plan.effective_invert;
+                            let want = if is_paint {
+                                ActivePipeline::SdfPaint
+                            } else {
+                                ActivePipeline::SdfMask
+                            };
+                            if active_pipeline != Some(want) {
+                                pass.set_pipeline(match want {
+                                    ActivePipeline::SdfPaint => &pipes.sdf_paint,
+                                    ActivePipeline::SdfMask => &pipes.sdf_mask,
+                                    _ => unreachable!(),
+                                });
+                                active_pipeline = Some(want);
+                            }
+                            if bound_sdf_layer != Some(plan.layer_idx) {
+                                pass.set_vertex_buffer(0, sdf_buf.slice(..));
+                                bound_sdf_layer = Some(plan.layer_idx);
+                                bound_mesh_layer = None;
+                            }
+                            if active_tf_offset != Some(tf_offset) {
+                                pass.set_bind_group(1, &self.block_tf_bind_group, &[tf_offset]);
+                                active_tf_offset = Some(tf_offset);
+                            }
+                            pass.draw(0..6, start..(start + count));
+                        }
+                        RecordedOp::Mesh {
+                            polarity,
+                            tf_offset,
+                            index_start,
+                            index_count,
+                            instance_start,
+                            instance_count,
+                        } => {
+                            let (Some(vb), Some(ib), Some(inst_b)) = (
+                                layer_res.mesh_vertex_buffer.as_ref(),
+                                layer_res.mesh_index_buffer.as_ref(),
+                                layer_res.mesh_instance_buffer.as_ref(),
+                            ) else {
+                                continue;
+                            };
+                            let is_paint = (polarity == Polarity::Dark) ^ plan.effective_invert;
+                            let want = if is_paint {
+                                ActivePipeline::MeshPaint
+                            } else {
+                                ActivePipeline::MeshMask
+                            };
+                            if active_pipeline != Some(want) {
+                                pass.set_pipeline(match want {
+                                    ActivePipeline::MeshPaint => &pipes.mesh_paint,
+                                    ActivePipeline::MeshMask => &pipes.mesh_mask,
+                                    _ => unreachable!(),
+                                });
+                                active_pipeline = Some(want);
+                            }
+                            if bound_mesh_layer != Some(plan.layer_idx) {
+                                pass.set_vertex_buffer(0, vb.slice(..));
+                                pass.set_vertex_buffer(1, inst_b.slice(..));
+                                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                                bound_mesh_layer = Some(plan.layer_idx);
+                                bound_sdf_layer = None;
+                            }
+                            if active_tf_offset != Some(tf_offset) {
+                                pass.set_bind_group(1, &self.block_tf_bind_group, &[tf_offset]);
+                                active_tf_offset = Some(tf_offset);
+                            }
+                            pass.draw_indexed(
+                                index_start..(index_start + index_count),
+                                0,
+                                instance_start..(instance_start + instance_count),
+                            );
+                        }
+                    }
+                }
+
+                if plan.effective_invert {
+                    if active_pipeline != Some(ActivePipeline::FullscreenPaint) {
+                        pass.set_pipeline(&pipes.fullscreen_paint);
+                        active_pipeline = Some(ActivePipeline::FullscreenPaint);
+                    }
+                    if active_tf_offset != Some(plan.layer_tf_offset) {
+                        pass.set_bind_group(
+                            1,
+                            &self.block_tf_bind_group,
+                            &[plan.layer_tf_offset],
+                        );
+                        active_tf_offset = Some(plan.layer_tf_offset);
+                    }
+                    pass.draw(0..3, 0..1);
+                }
+            }
         }
 
-        if (self.composite_bind_group.is_none()
-            || atlas_recreated
-            || profile_recreated
-            || layers_buf_recreated)
-            && let Some(atlas) = self.layer_atlas.as_ref()
-        {
-            let profile_view = self
-                .profile_target
-                .as_ref()
-                .map_or(&self.fallback_white_view, |pt| &pt.view);
-            self.composite_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("pcb_composite_bg"),
-                layout: &self.composite_bgl,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.composite_header_buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: self.composite_layers_buffer.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(&atlas.array_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(profile_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: wgpu::BindingResource::Sampler(&self.composite_sampler),
-                    },
-                ],
-            }));
-        }
+        self.has_rendered_content = true;
+        self.rendered_key = Some(render_key);
     }
 
-    /// Composite all prepared visible layers into an active `wgpu::RenderPass` in ONE draw call.
+    /// Blit the cached resolved `4x` MSAA RGBA texture into an active `wgpu::RenderPass`.
     pub fn composite_into_pass(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.composite_layer_count == 0 {
+        if !self.has_rendered_content {
             return;
         }
-        let Some(bg) = self.composite_bind_group.as_ref() else {
+        let Some(targets) = self.targets.as_ref() else {
             return;
         };
-        pass.set_pipeline(&self.composite_pipeline);
-        pass.set_bind_group(0, bg, &[]);
+        pass.set_pipeline(&self.blit_pipeline);
+        pass.set_bind_group(0, &targets.blit_bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
 
-    /// Convenience method: prepare dirty layers and composite into `target_view` in one call.
+    /// Convenience method: prepare the frame and blit into `target_view` in one call.
     #[allow(clippy::too_many_arguments)]
     pub fn render_to_view(
         &mut self,
@@ -1171,7 +1130,7 @@ impl BoardRenderer {
     ) {
         self.prepare_frame(device, queue, encoder, camera, board);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("pcb_composite_pass"),
+            label: Some("pcb_blit_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target_view,
                 depth_slice: None,
@@ -1189,28 +1148,86 @@ impl BoardRenderer {
         self.composite_into_pass(&mut pass);
     }
 
-    fn ensure_msaa_target(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        if self.msaa_size == (width, height) && self.msaa_view.is_some() {
+    fn ensure_targets(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+        if self.targets.as_ref().is_some_and(|t| t.size == (width, height)) {
             return;
         }
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("pcb_shared_msaa_4x_r8"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let msaa_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pcb_msaa_4x_rgba8"),
+            size,
             mip_level_count: 1,
             sample_count: MSAA_SAMPLE_COUNT,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
-        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-        self.msaa_texture = Some(tex);
-        self.msaa_view = Some(view);
-        self.msaa_size = (width, height);
+        let msaa_color_view = msaa_color.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let msaa_stencil = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pcb_msaa_4x_stencil8"),
+            size,
+            mip_level_count: 1,
+            sample_count: MSAA_SAMPLE_COUNT,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Stencil8,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let msaa_stencil_view = msaa_stencil.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let stencil_1x = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pcb_1x_stencil8"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Stencil8,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let stencil_1x_view = stencil_1x.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let resolved_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pcb_resolved_1x_rgba8"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let resolved_color_view =
+            resolved_color.create_view(&wgpu::TextureViewDescriptor::default());
+
+        let blit_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pcb_blit_bg"),
+            layout: &self.blit_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&resolved_color_view),
+            }],
+        });
+
+        self.targets = Some(FrameTargets {
+            _msaa_color: msaa_color,
+            msaa_color_view,
+            _msaa_stencil: msaa_stencil,
+            msaa_stencil_view,
+            _stencil_1x: stencil_1x,
+            stencil_1x_view,
+            _resolved_color: resolved_color,
+            resolved_color_view,
+            blit_bind_group,
+            size: (width, height),
+        });
+        self.rendered_key = None;
     }
 }
 
@@ -1221,6 +1238,7 @@ fn collect_block_ops(
     parent_affine: Affine2D,
     invert_polarity: bool,
     current_tf_offset: u32,
+    color_premul: [f32; 4],
     board_origin_nm: PointNm,
     view_min: [f32; 2],
     view_max: [f32; 2],
@@ -1241,12 +1259,19 @@ fn collect_block_ops(
         None => &data.top_level,
     };
 
-    for item in &block.items {
+    // Emit in REVERSE painter's order so the topmost primitive claims stencil first.
+    for item in block.items.iter().rev() {
         match *item {
             DrawItem::SdfRun(run) => {
-                if block_idx.is_none()
-                    && !aabb_intersects(run.bounds_min, run.bounds_max, view_min, view_max)
-                {
+                if !run_visible_in_view(
+                    block_idx.is_some(),
+                    parent_affine,
+                    run.bounds_min,
+                    run.bounds_max,
+                    board_origin_nm,
+                    view_min,
+                    view_max,
+                ) {
                     continue;
                 }
                 let polarity = if invert_polarity {
@@ -1254,12 +1279,7 @@ fn collect_block_ops(
                 } else {
                     run.polarity
                 };
-                ops.push(RecordedOp::Sdf {
-                    polarity,
-                    tf_offset: current_tf_offset,
-                    start: run.start,
-                    count: run.count,
-                });
+                push_coalesced_sdf_op(ops, polarity, current_tf_offset, run.start, run.count);
             }
             DrawItem::MeshRun {
                 polarity,
@@ -1270,9 +1290,15 @@ fn collect_block_ops(
                 bounds_min,
                 bounds_max,
             } => {
-                if block_idx.is_none()
-                    && !aabb_intersects(bounds_min, bounds_max, view_min, view_max)
-                {
+                if !run_visible_in_view(
+                    block_idx.is_some(),
+                    parent_affine,
+                    bounds_min,
+                    bounds_max,
+                    board_origin_nm,
+                    view_min,
+                    view_max,
+                ) {
                     continue;
                 }
                 let eff_pol = if invert_polarity {
@@ -1280,14 +1306,15 @@ fn collect_block_ops(
                 } else {
                     polarity
                 };
-                ops.push(RecordedOp::Mesh {
-                    polarity: eff_pol,
-                    tf_offset: current_tf_offset,
+                push_coalesced_mesh_op(
+                    ops,
+                    eff_pol,
+                    current_tf_offset,
                     index_start,
                     index_count,
                     instance_start,
                     instance_count,
-                });
+                );
             }
             DrawItem::BlockCall {
                 block_id,
@@ -1313,7 +1340,11 @@ fn collect_block_ops(
                     }
                 }
 
-                let tf_u = BlockTransformUniform::from_affine_rebased(child_world, board_origin_nm);
+                let tf_u = DrawTransformUniform::from_affine_rebased(
+                    child_world,
+                    board_origin_nm,
+                    color_premul,
+                );
                 let child_tf_offset = push_aligned_uniform(tf_bytes, align, &tf_u);
                 collect_block_ops(
                     data,
@@ -1321,6 +1352,7 @@ fn collect_block_ops(
                     child_world,
                     invert_polarity ^ call_invert,
                     child_tf_offset,
+                    color_premul,
                     board_origin_nm,
                     view_min,
                     view_max,
@@ -1332,6 +1364,151 @@ fn collect_block_ops(
             }
         }
     }
+}
+
+#[inline]
+fn run_visible_in_view(
+    in_block: bool,
+    parent_affine: Affine2D,
+    bounds_min: [f32; 2],
+    bounds_max: [f32; 2],
+    board_origin_nm: PointNm,
+    view_min: [f32; 2],
+    view_max: [f32; 2],
+) -> bool {
+    if in_block {
+        let (wmin, wmax) =
+            parent_affine.transform_bounds_rebased(bounds_min, bounds_max, board_origin_nm);
+        aabb_intersects(wmin, wmax, view_min, view_max)
+    } else {
+        aabb_intersects(bounds_min, bounds_max, view_min, view_max)
+    }
+}
+
+#[inline]
+fn push_coalesced_sdf_op(
+    ops: &mut Vec<RecordedOp>,
+    polarity: Polarity,
+    tf_offset: u32,
+    start: u32,
+    count: u32,
+) {
+    if let Some(RecordedOp::Sdf {
+        polarity: p,
+        tf_offset: t,
+        start: s,
+        count: c,
+    }) = ops.last_mut()
+        && *p == polarity
+        && *t == tf_offset
+    {
+        if start + count == *s {
+            *s = start;
+            *c += count;
+            return;
+        }
+        if *s + *c == start {
+            *c += count;
+            return;
+        }
+    }
+    ops.push(RecordedOp::Sdf {
+        polarity,
+        tf_offset,
+        start,
+        count,
+    });
+}
+
+#[inline]
+fn push_coalesced_mesh_op(
+    ops: &mut Vec<RecordedOp>,
+    polarity: Polarity,
+    tf_offset: u32,
+    index_start: u32,
+    index_count: u32,
+    instance_start: u32,
+    instance_count: u32,
+) {
+    if let Some(RecordedOp::Mesh {
+        polarity: p,
+        tf_offset: t,
+        index_start: is,
+        index_count: ic,
+        instance_start: ins,
+        instance_count: inc,
+    }) = ops.last_mut()
+        && *p == polarity
+        && *t == tf_offset
+    {
+        // Coalesce contiguous direct-region mesh runs (identity instance 0, count 1).
+        if *ins == 0 && *inc == 1 && instance_start == 0 && instance_count == 1 {
+            if index_start + index_count == *is {
+                *is = index_start;
+                *ic += index_count;
+                return;
+            }
+            if *is + *ic == index_start {
+                *ic += index_count;
+                return;
+            }
+        }
+        // Coalesce contiguous instanced macro chunks sharing the same index slice.
+        if *is == index_start && *ic == index_count {
+            if instance_start + instance_count == *ins {
+                *ins = instance_start;
+                *inc += instance_count;
+                return;
+            }
+            if *ins + *inc == instance_start {
+                *inc += instance_count;
+                return;
+            }
+        }
+    }
+    ops.push(RecordedOp::Mesh {
+        polarity,
+        tf_offset,
+        index_start,
+        index_count,
+        instance_start,
+        instance_count,
+    });
+}
+
+fn scissor_from_rebased_bounds(
+    bmin: [f32; 2],
+    bmax: [f32; 2],
+    center_f32: [f32; 2],
+    camera: &Camera2D,
+    viewport_w: u32,
+    viewport_h: u32,
+) -> Option<(u32, u32, u32, u32)> {
+    let inv_nm_per_px = 1.0 / camera.nm_per_pixel.max(1e-9);
+    let mut dx0 = (bmin[0] as f64 - center_f32[0] as f64) * inv_nm_per_px;
+    let mut dx1 = (bmax[0] as f64 - center_f32[0] as f64) * inv_nm_per_px;
+    if camera.flipped_x {
+        dx0 = -dx0;
+        dx1 = -dx1;
+    }
+    let dy0 = (bmin[1] as f64 - center_f32[1] as f64) * inv_nm_per_px;
+    let dy1 = (bmax[1] as f64 - center_f32[1] as f64) * inv_nm_per_px;
+
+    let margin = 4.0;
+    let px_min = (viewport_w as f64 * 0.5 + dx0.min(dx1)).floor() - margin;
+    let px_max = (viewport_w as f64 * 0.5 + dx0.max(dx1)).ceil() + margin;
+    let py_min = (viewport_h as f64 * 0.5 - dy1).floor() - margin;
+    let py_max = (viewport_h as f64 * 0.5 - dy0).ceil() + margin;
+
+    let x0 = px_min.clamp(0.0, viewport_w as f64) as u32;
+    let x1 = px_max.clamp(0.0, viewport_w as f64) as u32;
+    let y0 = py_min.clamp(0.0, viewport_h as f64) as u32;
+    let y1 = py_max.clamp(0.0, viewport_h as f64) as u32;
+
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    Some((x0, y0, x1 - x0, y1 - y0))
 }
 
 #[inline]
@@ -1397,8 +1574,6 @@ fn upload_layer_gpu(device: &wgpu::Device, data: LayerGpuData) -> LayerGpuResour
         mesh_vertex_buffer,
         mesh_index_buffer,
         mesh_instance_buffer,
-        slice_index: None,
-        rendered_key: None,
     }
 }
 
@@ -1417,76 +1592,8 @@ fn upload_profile_gpu(device: &wgpu::Device, pg: &ProfileGpuData) -> ProfileGpuR
         vertex_buffer,
         index_buffer,
         index_count: pg.indices.len() as u32,
+        bounds: pg.bounds,
     }
-}
-
-fn create_layer_atlas(
-    device: &wgpu::Device,
-    width: u32,
-    height: u32,
-    capacity: u32,
-) -> LayerArrayAtlas {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("pcb_layer_atlas_r8"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: capacity,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    });
-    let array_view = texture.create_view(&wgpu::TextureViewDescriptor {
-        label: Some("pcb_layer_atlas_array_view"),
-        dimension: Some(wgpu::TextureViewDimension::D2Array),
-        base_array_layer: 0,
-        array_layer_count: Some(capacity),
-        ..Default::default()
-    });
-    let slice_views = (0..capacity)
-        .map(|i| {
-            texture.create_view(&wgpu::TextureViewDescriptor {
-                label: Some("pcb_layer_atlas_slice_view"),
-                dimension: Some(wgpu::TextureViewDimension::D2),
-                base_array_layer: i,
-                array_layer_count: Some(1),
-                ..Default::default()
-            })
-        })
-        .collect();
-    LayerArrayAtlas {
-        _texture: texture,
-        array_view,
-        slice_views,
-        size: (width, height),
-        capacity,
-    }
-}
-
-fn create_r8_target_texture(
-    device: &wgpu::Device,
-    label: &str,
-    width: u32,
-    height: u32,
-) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        view_formats: &[],
-    })
 }
 
 fn create_block_tf_bg(
@@ -1502,7 +1609,7 @@ fn create_block_tf_bg(
             resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
                 buffer,
                 offset: 0,
-                size: wgpu::BufferSize::new(size_of::<BlockTransformUniform>() as u64),
+                size: wgpu::BufferSize::new(size_of::<DrawTransformUniform>() as u64),
             }),
         }],
     })

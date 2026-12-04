@@ -1,4 +1,7 @@
-// Instanced analytic SDF pipeline (4x MSAA per-sample binary coverage into R8Unorm).
+// Instanced analytic SDF pipeline (per-sample 4x MSAA into Rgba8Unorm + Stencil).
+// Note: Uses `@interpolate(perspective, sample)` instead of `@builtin(sample_mask)` because
+// Intel Windows Vulkan drivers (e.g. Iris Xe 101.7088) crash inside vkCreateGraphicsPipelines
+// when compiling Naga-emitted SPIR-V `SampleMask` outputs.
 
 struct CameraUniform {
     center_nm: vec2<f32>,
@@ -9,16 +12,17 @@ struct CameraUniform {
     _pad2: f32,
 };
 
-struct BlockTransformUniform {
+struct DrawTransformUniform {
     m0: vec2<f32>,
     m1: vec2<f32>,
     translate: vec2<f32>,
     inv_scale: f32,
     _pad: f32,
+    color_premul: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
-@group(1) @binding(0) var<uniform> block_tf: BlockTransformUniform;
+@group(1) @binding(0) var<uniform> block_tf: DrawTransformUniform;
 
 const SDF_CIRCLE: u32 = 0u;
 const SDF_RECT: u32 = 1u;
@@ -53,7 +57,7 @@ struct VertexOutput {
 @vertex
 fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput {
     let local_nm_per_px = camera.nm_per_pixel * block_tf.inv_scale;
-    // 0.75 px pad covers all 4x MSAA sample offsets (+-0.5 px) without 4x overdraw on small features.
+    // 0.75 px pad covers all 4x MSAA sample offsets (+-0.5 px) without excessive overdraw on small features.
     let pad = 0.75 * local_nm_per_px;
     let is_cosmetic = (inst.flags & FLAG_COSMETIC_HAIRLINE) != 0u;
 
@@ -114,13 +118,23 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
             }
         }
         case SDF_ARC: {
+            // Tight oriented bounding quad around the circular arc wedge.
             let r = inst.p1.x;
             var hw = inst.p1.y;
             if is_cosmetic {
                 hw = max(hw, 0.75 * local_nm_per_px);
             }
-            let ext = vec2<f32>(r + hw + pad);
-            local_pos = mix(inst.p0 - ext, inst.p0 + ext, uv);
+            let cos_mid = inst.params.x;
+            let sin_mid = inst.params.y;
+            let cos_hs = inst.params.z;
+            let sin_hs = inst.params.w;
+            let m = hw + pad;
+            let x_min = r * cos_hs - m;
+            let x_max = r + m;
+            let y_ext = select(r * sin_hs, r, cos_hs < 0.0) + m;
+            let lx = mix(x_min, x_max, uv.x);
+            let ly = mix(-y_ext, y_ext, uv.y);
+            local_pos = inst.p0 + vec2<f32>(lx * cos_mid - ly * sin_mid, lx * sin_mid + ly * cos_mid);
         }
         default: {
             local_pos = inst.p0;
@@ -142,7 +156,7 @@ fn vs_main(@builtin(vertex_index) vid: u32, inst: InstanceInput) -> VertexOutput
     return out;
 }
 
-fn eval_sdf(in: VertexOutput) -> f32 {
+fn eval_sdf_at(pos: vec2<f32>, in: VertexOutput) -> f32 {
     let is_cosmetic = (in.flags & FLAG_COSMETIC_HAIRLINE) != 0u;
     var d: f32 = 1.0;
 
@@ -152,7 +166,7 @@ fn eval_sdf(in: VertexOutput) -> f32 {
             if is_cosmetic {
                 r = max(r, 1.5 * in.local_nm_per_px);
             }
-            let dist = length(in.local_pos - in.p0);
+            let dist = length(pos - in.p0);
             d = dist - r;
             let hole_r = in.params.z;
             if hole_r > 0.0 {
@@ -160,7 +174,7 @@ fn eval_sdf(in: VertexOutput) -> f32 {
             }
         }
         case SDF_RECT: {
-            let q = in.local_pos - in.p0;
+            let q = pos - in.p0;
             let c = cos(in.params.w);
             let s = sin(in.params.w);
             let rq = vec2<f32>(q.x * c + q.y * s, -q.x * s + q.y * c);
@@ -172,7 +186,7 @@ fn eval_sdf(in: VertexOutput) -> f32 {
             }
         }
         case SDF_OBROUND: {
-            let q = in.local_pos - in.p0;
+            let q = pos - in.p0;
             let c = cos(in.params.w);
             let s = sin(in.params.w);
             let rq = vec2<f32>(q.x * c + q.y * s, -q.x * s + q.y * c);
@@ -186,7 +200,7 @@ fn eval_sdf(in: VertexOutput) -> f32 {
             }
         }
         case SDF_POLYGON: {
-            let q = in.local_pos - in.p0;
+            let q = pos - in.p0;
             let len_q = length(q);
             let outer_r = in.params.x;
             let n = max(in.p1.x, 3.0);
@@ -213,7 +227,7 @@ fn eval_sdf(in: VertexOutput) -> f32 {
             if is_cosmetic {
                 hw = max(hw, 0.75 * in.local_nm_per_px);
             }
-            let pa = in.local_pos - in.p0;
+            let pa = pos - in.p0;
             let ba = in.p1 - in.p0;
             let ba_dot = dot(ba, ba);
             let h = select(clamp(dot(pa, ba) / ba_dot, 0.0, 1.0), 0.0, ba_dot < 1e-6);
@@ -225,7 +239,7 @@ fn eval_sdf(in: VertexOutput) -> f32 {
             if is_cosmetic {
                 hw = max(hw, 0.75 * in.local_nm_per_px);
             }
-            let q = in.local_pos - in.p0;
+            let q = pos - in.p0;
             let cos_mid = in.params.x;
             let sin_mid = in.params.y;
             let sc = vec2<f32>(in.params.z, in.params.w);
@@ -247,17 +261,17 @@ fn eval_sdf(in: VertexOutput) -> f32 {
 }
 
 @fragment
-fn fs_dark(in: VertexOutput) -> @location(0) vec4<f32> {
-    if eval_sdf(in) > 0.0 {
+fn fs_paint(in: VertexOutput) -> @location(0) vec4<f32> {
+    if eval_sdf_at(in.local_pos, in) > 0.0 {
         discard;
     }
-    return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+    return block_tf.color_premul;
 }
 
 @fragment
-fn fs_clear(in: VertexOutput) -> @location(0) vec4<f32> {
-    if eval_sdf(in) > 0.0 {
+fn fs_mask(in: VertexOutput) -> @location(0) vec4<f32> {
+    if eval_sdf_at(in.local_pos, in) > 0.0 {
         discard;
     }
-    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    return vec4<f32>(0.0);
 }

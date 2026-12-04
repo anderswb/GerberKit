@@ -10,7 +10,7 @@ Load real-world Gerber (RS-274X / X2 / X3), Gerber Job (`.gbrjob`), and Excellon
 - **`pcb-ir`** canonical board representation (`i64` nm coordinates, interned symbol & metadata tables, lossless exact region contours, exact Gerber transforms, multi-span drill model, reconstructed closed `BoardProfile`).
 - **`pcb-geom`** shared 2D geometry & spatial engine (`i128` predicates, `i_overlay` `i64 ↔ i32` rebasing & two-step `G36/G37` normalization, per-layer `rstar` R-trees, polarity-aware hit-testing across `%AB%`/`%SR%` blocks, magnetic snapping, and exact pairwise Feature-to-Feature Minimum Edge-to-Edge Gap).
 - **`pcb-import`** byte-oriented parsers for Gerber RS-274X/X2/X3 (including Cadence Allegro `.art`, Gerber-format drill/rout layers, and X3 Component layers), `.gbrjob` JSON metadata, Allegro sidecars (`art_param.txt`, `nc_param.txt`, `nc_tools_auto.txt`, `ncroutebits_auto.txt`), and Excellon/XNC/`.rou` drill & rout files (including linear/arc rout paths, `None`/`LZ`/`TZ` zero suppression, and `; #@!` / Allegro comment attributes), plus `.zip` / folder / multi-file loader.
-- **`pcb-render`** `wgpu` 2D hybrid vector renderer using a unified single-pass `4×` MSAA `R8Unorm` layer architecture (analytic SDF + instanced macro/region meshes + cosmetic hairlines for `0`-width outline/component strokes), shared transient MSAA memory, semantic negative copper + solder-mask inversion, and a headless golden-image regression runner.
+- **`pcb-render`** `wgpu` 2D hybrid vector renderer using a single-pass reverse-order `Stencil8` architecture (`1×` interactive pan/zoom, `4×` MSAA settled/headless; analytic SDF + instanced macro/region meshes + Morton spatial chunking + cosmetic hairlines for `0`-width outline/component strokes), semantic negative copper + solder-mask inversion clipped via stencil bit 7 (`BoardProfile`), and a headless golden-image regression runner.
 - **`pcb-ui`** native `egui` desktop app (viewport, `File → Import…` Review Dialog, compact collapsible left rail/drawer with click-to-expand layer details, polarity-aware feature inspector with single-click/`Tab`/double-click overlap disambiguation, drill & aperture summary table with "highlight all", `Ctrl+F` / `Ctrl+K` search & jump palette, point-to-point + minimum edge-gap measurement ruler, diagnostics drawer, live Excellon format override, and `config.toml` user settings & customizable keybindings).
 
 **Deferred to Milestone 1.5+:**
@@ -175,30 +175,28 @@ Custom byte-oriented (`&[u8]`) streaming parser built on Ucamco's formal PEG gra
 - Camera center and zoom live in `f64` on the CPU.
 - Static GPU vertex and instance buffers store coordinates rebased relative to `board_origin_nm` before casting to `f32` (~60 nm precision across a 1-meter board; zero jitter at `< 0.1 mm` zoom).
 
-### 4.2 Unified Single-Pass `4×` MSAA Hybrid Pipeline
-Both geometry pipelines target `R8Unorm` at **`sample_count = 4`** so they execute seamlessly inside a **single `wgpu::RenderPass` per layer**:
+### 4.2 Single-Pass Reverse-Order `Stencil8` Hybrid Pipeline
+All visible layers execute inside **one single `wgpu::RenderPass`** targeting linear `Rgba8Unorm` + `TextureFormat::Stencil8` (`1×` direct during interactive pan/zoom for 180–360+ FPS; `4×` MSAA 100 ms after motion settles and for headless golden renders):
 - **Instanced Analytic SDF Pipeline**:
-  - Renders standard flashes (circles, rectangles, obrounds, regular polygons, center-hole rings), trace segments (capsules), circular arcs, and drill hits via GPU instancing.
-  - Evaluates exact analytic SDFs at per-sample positions using WGSL **`@interpolate(perspective, sample)` / `@interpolate(linear, sample)`** (or pixel-rate evaluation writing **`@builtin(sample_mask)`**), avoiding fractional alpha-conflation seams on abutting segments and eliminating 1px Clear-polarity ghost rings.
+  - Renders standard flashes (circles, rectangles, obrounds, regular polygons, center-hole rings), trace segments (capsules), tight oriented circular arcs, and drill hits via GPU instancing.
+  - Evaluates exact analytic SDFs at per-sample positions using WGSL **`@interpolate(perspective, sample)`**, avoiding fractional alpha-conflation seams on abutting segments and eliminating 1px Clear-polarity ghost rings across Vulkan, DX12, and Metal drivers.
   - **Cosmetic Hairlines for `0`-Width Metadata Strokes**: On `Outline`, `Component`, and `VScore` layers, intentional `C,0` draws/arcs and `ComponentPin` flashes clamp to a cosmetic 1–2 px screen-space stroke width / marker dot so profile and courtyard geometry stays visible; on physical copper/mask/silk layers, `0`-size primitives render nothing.
 - **Transformed Triangulated Mesh Pipeline (Regions, Slots & Instanced `%AM%` Macros)**:
-  - Normalizes lossless `pcb-ir::Region` contours via `pcb-geom` (`i_overlay`, `0.5–1 µm` arc chordal tolerance) and tessellates `Region`s, curved `DrillSlot`s, and each unique resolved `%AM%` macro aperture **once** in parallel via `rayon` (`lyon_tessellation` / `earcutr`) into static vertex/index buffers.
+  - Normalizes lossless `pcb-ir::Region` contours via `pcb-geom` (`i_overlay`, `0.5–1 µm` arc chordal tolerance) and tessellates `Region`s, curved `DrillSlot`s, and each unique resolved `%AM%` macro aperture **once** in parallel via `rayon` (`lyon_tessellation`) into static vertex/index buffers.
   - Draws `%AM%` macro flashes and `BlockInstance` regions with per-instance 2D similarity transforms (`LS → LM → LR + offset`), avoiding mesh duplication on boards with thousands of macro pads (e.g., Allegro rounded-rect SMD macros).
   - Uses **`cull_mode: None`** so odd-parity mirrored instances (`Mirror::X` / `Mirror::Y`) render identically without backface culling; mirrored `TraceArc` instances flip CW ↔ CCW winding in the SDF shader / instance builder.
-- **Painter's-Order Draw Runs & `BlockInstance` Rendering**:
-  - Contiguous primitives sharing `(PipelineKind, Polarity)` batch into draw runs. Dark runs write `1.0` (`BlendOperation::Max`); Clear runs erase to `0.0` (`Dst * (1 - Src)`).
-  - `BlockInstance` nodes (`%AB%` / `%SR%`, including nested `%AB%` with composed similarity transforms) replay their block's pre-built draw runs with XOR'd Dark/Clear pipeline selection when `invert_polarity` is true—requiring zero duplicate GPU geometry buffers.
-  - Per-run 2D bounding boxes enable fast CPU frustum culling when zoomed tightly into dense multi-layer boards.
+- **Reverse Painter's-Order Stencil, Morton Spatial Chunking & `BlockInstance` Rendering**:
+  - Contiguous same-polarity SDF and macro runs are 2D Morton-sorted and split into 256-item spatial chunks with tight AABBs so zooming in culls off-screen geometry, while adjacent visible chunks coalesce on the fly during reverse-order traversal to minimize draw calls when zoomed out.
+  - Within each layer (iterated back-to-front), primitives execute in **reverse painter's order** against a 7-bit stencil slot (`1..=127`, with an in-pass stencil reset preserving bit 7 when `>127` layers are visible) using `NotEqual(slot)` → `Replace(slot)`. `Paint` pipelines blend `color_premul` once (`PREMULTIPLIED_ALPHA_BLENDING`), preventing translucent self-overlap double-blending, while `Mask` pipelines stamp stencil with `ColorWrites::empty()` to enforce exact `%LPC*%` Clear cutouts per MSAA sample.
+  - `BlockInstance` nodes (`%AB%` / `%SR%`, including nested `%AB%` with composed similarity transforms) replay their block's pre-built draw runs in reverse order with XOR'd Paint/Mask selection when `invert_polarity` is true—requiring zero duplicate GPU geometry buffers.
 
-### 4.3 Shared Transient MSAA & Per-Layer `1× R8Unorm` Targets
-- **Shared Transient `4×` MSAA Buffer**: Allocate **one** viewport-sized `4×` MSAA `R8Unorm` texture (`StoreOp::Discard`) shared sequentially across all layer render passes, resolving at the end of each pass into that layer's persistent `1× R8Unorm` texture (4× lower VRAM than `Rgba8Unorm` and ~500+ MB less VRAM at 4K than per-layer MSAA buffers).
-- **Lazy Allocation & Dirty Tracking**:
-  - Hidden layers allocate zero GPU textures.
-  - Visible layers re-render their `1× R8Unorm` target only on viewport resize, camera pan/zoom, or layer geometry override.
-- **Fullscreen Composite Pass**:
-  - Composites visible `1× R8Unorm` layer textures in stackup order with per-layer RGB color and opacity.
-  - Applies raw image reversal when legacy `image_polarity` (`%IPNEG*%`) is active, and applies `1.0 - coverage` clipped to the rasterized `BoardProfile` mask automatically for **semantic negative copper planes** (`LayerRole::Copper` with `FilePolarity::Negative`) and optionally for **negative solder mask film** (`render_mask_film`).
-  - Visibility toggles, soloing, z-reordering, color/opacity tweaks, and mask-film toggles run *only* the composite pass for instant 120 FPS feedback.
+### 4.3 Transient `Stencil8` Targets, Negative/Profile Clipping & Cached Blit
+- **Compact Viewport Targets**: Allocates only transient `4×` MSAA `Rgba8Unorm` + `4×` `Stencil8` + `1×` `Stencil8` (`StoreOp::Discard`) and one persistent `1× Rgba8Unorm` resolved viewport texture—eliminating per-layer offscreen `R8Unorm` atlases and cutting VRAM and memory bandwidth dramatically on HiDPI/4K displays.
+- **`BoardProfile` Bit-7 Clipping & Semantic Inversion**:
+  - When any visible layer requires profile clipping, `BoardProfile` is stamped once into stencil bit 7 (`0x80`).
+  - Legacy `%IPNEG*%` (`image_polarity == Clear`), semantic negative copper planes (`LayerRole::Copper` with `FilePolarity::Negative`), and negative solder mask resist film (`render_mask_film`) pre-lock outside-profile samples via bit 7, flip Paint/Mask roles for primitives, and finish with a single stencil-tested fullscreen fill.
+- **Dirty Key Caching & 1:1 Blit**:
+  - Static frames (camera, viewport, MSAA state, and visible layer display properties unchanged) skip the geometry pass completely and blit the cached `1× Rgba8Unorm` texture via `textureLoad` indexed by viewport UV.
 
 ### 4.4 Headless Visual Regression Harness
 - `pcb-render` exposes a windowless offscreen entry point (`render_board_to_rgba`, supporting hardware adapters and software/WARP fallback in headless CI) used by `cargo test -p pcb-render`.

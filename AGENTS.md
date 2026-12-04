@@ -11,7 +11,7 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
 
 ## 2. Build, Toolchain & Crate Stack
 - **Toolchain (Windows):** Rust `1.100.1` (`edition = "2024"`, `rust-version = "1.95"` — note `gen` is a reserved keyword), MSVC Visual Studio Build Tools 2022. If `cargo` is not on the shell `PATH`, invoke `C:\Users\abr\.cargo\bin\cargo.exe`.
-- **Offline Builds/Tests:** Run `cargo test --workspace --offline` once dependencies are cached. Only run `cargo fetch` outside the sandbox when adding or updating crates.
+- **Offline Builds/Tests & Dev Opt-Levels:** Run `cargo test --workspace --offline` once dependencies are cached. Only run `cargo fetch` outside the sandbox when adding or updating crates. Keep heavy crates (`i_overlay`, `lyon_tessellation`, `rstar`, `image`, `wgpu`, `wgpu-core`, `wgpu-hal`, `naga`, `egui`, `egui-wgpu`, `epaint`) at `opt-level = 2` under `[profile.dev.package.*]` (unoptimized `wgpu-core` slows CPU command encoding ~12×).
 - **Pinned Compatible Versions (`Cargo.toml`):**
   - `eframe` / `egui` / `egui-wgpu` `0.37` (tracks `wgpu` `30`)
   - `i_overlay` `9`, `rstar` `0.12`, `lyon_tessellation` `1`
@@ -43,9 +43,13 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
   - Support `T0`, single-digit `T1`, `FMAT,2`, `M71`/`M72`, negative coords, trailing-dot tool diameters (`T03C1.`), and `G02`/`G03` `A` radius (`≤ 180°`).
   - `.gbrjob` `FilesAttributes` can be partial (enrich matched paths without dropping unlisted files).
   - Allegro `G04 Layer:` classification must rank primary classes (`ETCH/*`, masks, silk, `ASSEMBLY`) ahead of `BOARD GEOMETRY/DESIGN_OUTLINE`.
-- **GPU Rendering & Golden Tests (`pcb-render`):**
-  - WGSL has no `@builtin(sample_pos)` — use `@interpolate(perspective, sample)` / `@interpolate(linear, sample)` (or `@builtin(sample_mask)`) for `4×` MSAA binary SDF coverage.
+- **GPU Rendering, UI Perf & Golden Tests (`pcb-render` / `pcb-ui`):**
+  - WGSL has no `@builtin(sample_pos)` — use `@interpolate(perspective, sample)` (NOT `@builtin(sample_mask)`, which crashes Intel Windows Vulkan drivers like Iris Xe `101.7088` inside `vkCreateGraphicsPipelines` on Naga SPIR-V). Always verify shader/pipeline changes on **both** Intel iGPU (Vulkan + DX12) and discrete GPU — `HeadlessRenderer` defaults to `HighPerformance` and will miss Intel-only Vulkan crashes.
+  - `pcb-render` uses a single-pass reverse-order `TextureFormat::Stencil8` renderer (`1x` during interactive pan/zoom, `4x` MSAA when settled / headless) into linear `Rgba8Unorm` (`StoreOp::Discard` on MSAA/stencil), reserving stencil bit 7 (`0x80`) for `BoardProfile` and bits `0..6` (`1..=127`, with fullscreen stencil-reset for `>127` layers) for per-layer slots. Avoid per-layer offscreen `R8Unorm` passes (bandwidth-bound even when empty), and prefer `Stencil8` over `Depth24PlusStencil8` (cuts stencil bandwidth 4× and halves `4x` MSAA time on MX550).
+  - Keep `eframe` on default `PowerPreference::None` (do not hardcode `HighPerformance`): with single-pass `Stencil8`, Intel Iris Xe Vulkan is 2.2×–2.7× faster than 64-bit/16-ROP laptop dGPUs (MX550) and avoids Optimus copy latency.
+  - Spatial culling & shaders: Morton-sort and chunk (`256` items) large contiguous same-polarity `SdfRun` and macro `MeshRun` batches, coalescing adjacent visible chunks during reverse-order `collect_block_ops`; use tight oriented `SDF_ARC` quads; blit `resolved_color` via `textureLoad` indexed by `in.uv * textureDimensions(resolved_tex)` (not raw `@builtin(position)`, since `egui-wgpu` uses non-zero viewport offsets).
   - Use `cull_mode: None` on the transformed region/macro mesh pipeline for odd-parity mirrored instances.
   - Render `C,0` strokes/pins on `Outline`/`Component`/`VScore` layers as cosmetic 1–2 px screen-space hairlines/markers.
+  - `pcb-ui` hot paths: never average reactive `egui` idle sleeps or `100 ms` MSAA settle timer gaps into FPS telemetry; cache `DrillsAndAperturesStats` keyed by `(board_gen, layer_revs)` and use R-tree-backed `find_nearest_snap_indexed` instead of per-frame linear primitive scans.
   - Ucamco's 8 golden `.png` files are binary `(255, 92, 38)` on `(0, 0, 0)` with arbitrary margins: compare by cropping each golden PNG to its non-black content bbox, rendering the Gerber world bbox to that exact pixel span, binarizing, and checking IoU + 1-px edge tolerance.
   - Do not hardcode fixed wall-clock import-time assertions; keep import parallel (`rayon`) and off the UI thread.

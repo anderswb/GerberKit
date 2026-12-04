@@ -7,7 +7,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use egui::{Color32, Key, Pos2, Rect, Sense};
-use pcb_geom::{EdgeGapResult, LayerSpatialIndex, SnapTarget, find_nearest_snap, min_edge_gap};
+use pcb_geom::{
+    EdgeGapResult, LayerSpatialIndex, SnapTarget, find_nearest_snap_indexed, min_edge_gap,
+};
 use pcb_import::allegro::AllegroCompanionData;
 use pcb_import::excellon::parse_excellon_with_companion;
 use pcb_import::{
@@ -21,8 +23,8 @@ use rayon::prelude::*;
 use crate::config::{DisplayUnit, ThemeMode, UserConfig};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    LayerPanelAction, NcLayerSource, PaletteAction, ToolHighlight, apply_layer_preset,
-    collect_highlighted_features, primitive_kind_title, show_command_palette,
+    DrillsAndAperturesStats, LayerPanelAction, NcLayerSource, PaletteAction, ToolHighlight,
+    apply_layer_preset, collect_highlighted_features, primitive_kind_title, show_command_palette,
     show_drills_and_apertures_panel, show_inspector_panel, show_layers_panel,
 };
 use crate::viewport::{
@@ -88,10 +90,12 @@ pub struct GerberToolkitApp {
     overlap_index: usize,
     overlap_popup_pos: Option<Pos2>,
 
-    // Drills & Apertures highlight
+    // Drills & Apertures highlight and cached stats
     tool_highlight: ToolHighlight,
     highlighted_features: Vec<(usize, usize)>,
     highlight_zoom_cursor: usize,
+    cached_stats_key: Option<(u64, Vec<u64>)>,
+    cached_stats: DrillsAndAperturesStats,
 
     // Dual-mode measurement ruler
     ruler_mode: RulerMode,
@@ -109,6 +113,7 @@ pub struct GerberToolkitApp {
     // Status bar telemetry
     cursor_world_nm: PointNm,
     last_frame_instant: Instant,
+    last_frame_was_active: bool,
     smoothed_frame_ms: f32,
     startup_warnings: Vec<ParseWarning>,
     import_dialog: ImportDialogState,
@@ -161,6 +166,8 @@ impl GerberToolkitApp {
             tool_highlight: ToolHighlight::None,
             highlighted_features: Vec::new(),
             highlight_zoom_cursor: 0,
+            cached_stats_key: None,
+            cached_stats: DrillsAndAperturesStats::default(),
             ruler_mode: RulerMode::Off,
             p2p_start: None,
             p2p_end: None,
@@ -172,6 +179,7 @@ impl GerberToolkitApp {
             palette_query: String::new(),
             cursor_world_nm: PointNm::ZERO,
             last_frame_instant: Instant::now(),
+            last_frame_was_active: false,
             smoothed_frame_ms: 16.6,
             startup_warnings,
             import_dialog: ImportDialogState::default(),
@@ -616,13 +624,11 @@ impl eframe::App for GerberToolkitApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
-        // Update frame time / FPS telemetry
+        // Update frame time / FPS telemetry (only sample continuous active bursts; ignore reactive idle gaps)
         let now = Instant::now();
         let dt_ms = (now - self.last_frame_instant).as_secs_f32() * 1000.0;
         self.last_frame_instant = now;
-        if dt_ms > 0.1 && dt_ms < 500.0 {
-            self.smoothed_frame_ms = self.smoothed_frame_ms * 0.9 + dt_ms * 0.1;
-        }
+        let camera_before = self.camera;
 
         // Poll background import completion
         self.poll_background_import();
@@ -896,10 +902,19 @@ impl eframe::App for GerberToolkitApp {
                     }
                     LeftTab::DrillsAndApertures => {
                         if let Some(board) = &self.board {
+                            let stats_dirty = self.cached_stats_key.as_ref().is_none_or(
+                                |(gen_id, revs)| *gen_id != self.board_gen || *revs != self.layer_revs,
+                            );
+                            if stats_dirty {
+                                self.cached_stats = DrillsAndAperturesStats::compute(board);
+                                self.cached_stats_key =
+                                    Some((self.board_gen, self.layer_revs.clone()));
+                            }
                             let prev_hl = self.tool_highlight.clone();
                             jump_to_highlight = show_drills_and_apertures_panel(
                                 ui,
                                 board,
+                                &self.cached_stats,
                                 &mut self.tool_highlight,
                                 &self.highlighted_features,
                                 &mut self.highlight_zoom_cursor,
@@ -984,8 +999,9 @@ impl eframe::App for GerberToolkitApp {
                         && let Some(board) = &self.board
                     {
                         let snap_radius_nm = (12.0 * self.camera.nm_per_pixel).round() as i64;
-                        self.active_snap = find_nearest_snap(
+                        self.active_snap = find_nearest_snap_indexed(
                             &board.layers,
+                            &self.spatial_indices,
                             board.profile.as_ref(),
                             world_pt,
                             snap_radius_nm,
@@ -1088,17 +1104,17 @@ impl eframe::App for GerberToolkitApp {
                 }
 
                 // 1. Schedule GPU BoardRenderer wgpu paint callback
-                // Use fast 1x direct rendering while actively panning/zooming, upgrading to crisp
-                // 4x MSAA automatically 120 ms after camera motion settles.
+                // Use fast 1x single-pass Stencil8 during active pan/zoom, automatically upgrading
+                // to crisp 4x MSAA 100 ms after camera motion settles.
                 if self.camera != self.prev_camera {
                     self.prev_camera = self.camera;
                     self.last_camera_motion = Some(Instant::now());
                 }
                 let use_msaa = self
                     .last_camera_motion
-                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(120));
+                    .is_none_or(|t| t.elapsed() >= Duration::from_millis(100));
                 if !use_msaa {
-                    ui.ctx().request_repaint_after(Duration::from_millis(130));
+                    ui.ctx().request_repaint_after(Duration::from_millis(110));
                 }
 
                 if let Some(board) = &self.board {
@@ -1290,6 +1306,14 @@ impl eframe::App for GerberToolkitApp {
         if let Some((plan, mode)) = self.import_dialog.show(&ctx, self.board.is_some()) {
             self.start_background_import(plan, mode, ctx);
         }
+
+        let active_now = self.camera != camera_before || self.pending_import.is_some();
+        if self.last_frame_was_active && active_now && dt_ms > 0.1 && dt_ms < 500.0 {
+            self.smoothed_frame_ms = self.smoothed_frame_ms * 0.85 + dt_ms * 0.15;
+        } else if !active_now && dt_ms > 0.1 && dt_ms < 40.0 {
+            self.smoothed_frame_ms = self.smoothed_frame_ms * 0.90 + dt_ms * 0.10;
+        }
+        self.last_frame_was_active = active_now;
     }
 }
 

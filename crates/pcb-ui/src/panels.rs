@@ -331,11 +331,70 @@ pub fn apply_layer_preset(board: &Board, layer_displays: &mut [LayerDisplay], pr
     }
 }
 
+/// Cached Drills & Apertures summary statistics computed once per `(board_gen, layer_revs)`.
+#[derive(Debug, Default, Clone)]
+pub struct DrillsAndAperturesStats {
+    pub drill_stats: BTreeMap<(i64, bool), (usize, usize, Option<LayerSpan>)>,
+    /// Per-layer aperture flash counts indexed by `[layer_idx][aperture_idx]`.
+    pub aperture_flash_counts: Vec<Vec<usize>>,
+}
+
+impl DrillsAndAperturesStats {
+    pub fn compute(board: &Board) -> Self {
+        let mut drill_stats: BTreeMap<(i64, bool), (usize, usize, Option<LayerSpan>)> =
+            BTreeMap::new();
+        let mut aperture_flash_counts = Vec::with_capacity(board.layers.len());
+
+        for layer in &board.layers {
+            let mut counts = vec![0usize; layer.apertures.len()];
+            for prim in &layer.primitives {
+                match &prim.kind {
+                    PrimitiveKind::DrillHit {
+                        finished_diameter_nm,
+                        plated,
+                        span,
+                        ..
+                    } => {
+                        let entry = drill_stats
+                            .entry((*finished_diameter_nm, *plated))
+                            .or_insert((0, 0, Some(*span)));
+                        entry.0 += 1;
+                    }
+                    PrimitiveKind::DrillSlot {
+                        width_nm,
+                        plated,
+                        span,
+                        ..
+                    } => {
+                        let entry = drill_stats
+                            .entry((*width_nm, *plated))
+                            .or_insert((0, 0, Some(*span)));
+                        entry.1 += 1;
+                    }
+                    PrimitiveKind::Flash { aperture_id, .. } => {
+                        if let Some(c) = counts.get_mut(aperture_id.0 as usize) {
+                            *c += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            aperture_flash_counts.push(counts);
+        }
+
+        Self {
+            drill_stats,
+            aperture_flash_counts,
+        }
+    }
+}
+
 /// Draw the Drills & Apertures summary panel with "highlight all" and "Zoom to Next".
 /// Returns `Some(point_nm)` if the user clicked "Zoom to Next" on a highlighted tool/aperture.
 pub fn show_drills_and_apertures_panel(
     ui: &mut egui::Ui,
     board: &Board,
+    stats: &DrillsAndAperturesStats,
     highlight: &mut ToolHighlight,
     highlighted_features: &[(usize, usize)],
     zoom_cursor: &mut usize,
@@ -365,37 +424,7 @@ pub fn show_drills_and_apertures_panel(
     }
     ui.separator();
 
-    // Aggregate drills by (diameter_nm, plated)
-    let mut drill_stats: BTreeMap<(i64, bool), (usize, usize, Option<LayerSpan>)> = BTreeMap::new();
-    for layer in &board.layers {
-        for prim in &layer.primitives {
-            match &prim.kind {
-                PrimitiveKind::DrillHit {
-                    finished_diameter_nm,
-                    plated,
-                    span,
-                    ..
-                } => {
-                    let entry = drill_stats
-                        .entry((*finished_diameter_nm, *plated))
-                        .or_insert((0, 0, Some(*span)));
-                    entry.0 += 1;
-                }
-                PrimitiveKind::DrillSlot {
-                    width_nm,
-                    plated,
-                    span,
-                    ..
-                } => {
-                    let entry = drill_stats
-                        .entry((*width_nm, *plated))
-                        .or_insert((0, 0, Some(*span)));
-                    entry.1 += 1;
-                }
-                _ => {}
-            }
-        }
-    }
+    let drill_stats = &stats.drill_stats;
 
     egui::ScrollArea::vertical().show(ui, |ui| {
         if let Some((&(min_dia, _), _)) = drill_stats.iter().next() {
@@ -414,7 +443,7 @@ pub fn show_drills_and_apertures_panel(
             if drill_stats.is_empty() {
                 ui.weak("No drill tools found.");
             }
-            for (&(dia_nm, plated), &(hits, slots, span)) in &drill_stats {
+            for (&(dia_nm, plated), &(hits, slots, span)) in drill_stats {
                 let target = ToolHighlight::DrillDiameter {
                     diameter_nm: dia_nm,
                     plated,
@@ -445,15 +474,11 @@ pub fn show_drills_and_apertures_panel(
                 if layer.apertures.is_empty() {
                     continue;
                 }
-                // Count flashes per aperture
-                let mut counts = vec![0usize; layer.apertures.len()];
-                for prim in &layer.primitives {
-                    if let PrimitiveKind::Flash { aperture_id, .. } = prim.kind
-                        && let Some(c) = counts.get_mut(aperture_id.0 as usize)
-                    {
-                        *c += 1;
-                    }
-                }
+                let counts = stats
+                    .aperture_flash_counts
+                    .get(layer_idx)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
                 ui.collapsing(format!("{} ({})", layer.name, layer.apertures.len()), |ui| {
                     for (ap_idx, ap) in layer.apertures.iter().enumerate() {
                         let target = ToolHighlight::Aperture {
@@ -462,7 +487,7 @@ pub fn show_drills_and_apertures_panel(
                         };
                         let selected = *highlight == target;
                         let desc = aperture_summary(&ap.shape);
-                        let cnt = counts[ap_idx];
+                        let cnt = counts.get(ap_idx).copied().unwrap_or(0);
                         let label = format!("D{}  {desc}  ({cnt}×)", ap.d_code);
                         if ui.selectable_label(selected, label).clicked() {
                             *highlight = if selected { ToolHighlight::None } else { target };

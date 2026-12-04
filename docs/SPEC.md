@@ -71,7 +71,7 @@ gerber-toolkit/
     ├── pcb-ir/          # Unified Board IR (i64 nm coords, interned symbols, lossless contours, stackup, primitives)
     ├── pcb-geom/        # Shared 2D geometry & spatial engine (i128 predicates, i_overlay i64↔i32 rebasing, rstar R-trees, polarity-aware hit-testing, snapping, pairwise edge-gap)
     ├── pcb-import/      # Parsers (Gerber X2/X3, Allegro .art, .gbrjob, Excellon/XNC/.rou; later IPC-D-356, ODB++, IPC-2581) -> pcb-ir
-    ├── pcb-render/      # wgpu 2D renderer (unified 4x MSAA SDF + instanced macro/region pass, R8 compositing, headless snapshots)
+    ├── pcb-render/      # wgpu 2D renderer (single-pass reverse-order Stencil8 SDF + instanced macro/region pass, Morton chunking, cached blit, headless snapshots)
     ├── pcb-ui/          # egui desktop app (viewport, import dialog, layer rail, inspector, drill table, search, ruler, config.toml)
     ├── pcb-drc/         # [Milestone 1.5+] Pre-flight audit, Union-Find nets, boolean DRC, vector diff (built on pcb-geom)
     └── pcb-cli/         # [Milestone 4] Headless CLI runner for CI/CD (check, diff, JSON / SARIF / PNG output)
@@ -116,14 +116,13 @@ gerber-toolkit/
 
 ### 4.4 High-Precision Hybrid GPU Rendering
 - **Board-Center Rebasing**: On load, the global board bounding-box center (`board_origin_nm`) is subtracted in `i64` *before* casting static GPU geometry to `f32`. Combined with `f64` camera math on the CPU, this provides ~60 nm precision across a 1-meter board and zero jitter at `< 0.1 mm` zoom.
-- **Unified Single-Pass `4×` MSAA `R8Unorm` Architecture**:
-  - Both the **Instanced Analytic SDF Pipeline** (standard flashes, traces, arcs, drill hits) and the **Transformed Triangulated Mesh Pipeline** (`Region`s, curved `DrillSlot`s, and instanced `%AM%` macro meshes) execute at `sample_count = 4` inside a **single `wgpu::RenderPass` per layer**, switching pipelines and Dark/Clear blend states (`Max` for Dark, `Zero`/`OneMinusSrc` for Clear) across draw runs with zero mid-layer MSAA resolves.
-  - Evaluating binary coverage per MSAA sample (via WGSL `@interpolate(perspective, sample)` / `@interpolate(linear, sample)` or pixel-rate `@builtin(sample_mask)`) eliminates abutting-polygon alpha-conflation seams and Clear-polarity 1px ghost halos, resolving cleanly once at the end of the pass into the layer's `1× R8Unorm` texture.
+- **Single-Pass Reverse-Order `Stencil8` Architecture (`1×` Interactive / `4×` MSAA Settled)**:
+  - All visible layers render **back-to-front inside a single `wgpu::RenderPass`** targeting linear `Rgba8Unorm` + `TextureFormat::Stencil8` (transient `StoreOp::Discard`), eliminating per-layer offscreen passes and `O(pixels × layers)` resolve/composite bandwidth walls.
+  - Both the **Instanced Analytic SDF Pipeline** (standard flashes, traces, tight-bounded circular arcs, drill hits) and the **Transformed Triangulated Mesh Pipeline** (`Region`s, curved `DrillSlot`s, and instanced `%AM%` macro meshes) execute within this single pass.
+  - Within each layer, primitives draw in **reverse painter's order** (newest → oldest) with an incrementing 7-bit stencil slot (`1..=127`, with an in-pass fullscreen reset for `>127` layers) and stencil test `NotEqual(slot)` → `Replace(slot)`. Effective `Dark` primitives blend once (`PREMULTIPLIED_ALPHA_BLENDING`, preventing translucent self-overlap double-blending), while `%LPC*%` `Clear` primitives stamp stencil with `ColorWrites::empty()` to mask earlier features on that layer without touching underlying layers. Stencil bit 7 (`0x80`) caches `BoardProfile` for exact semantic negative copper and solder-mask film clipping.
+  - Evaluating binary SDF coverage per MSAA sample via WGSL `@interpolate(perspective, sample)` avoids abutting-polygon alpha-conflation seams and Clear-polarity 1px ghost halos while remaining compatible across Intel/NVIDIA/AMD Vulkan, DX12, and Metal drivers.
   - Intentional `0`-width strokes/pins (`C,0`) on `Outline`, `Component`, and `VScore` layers render as cosmetic 1–2 px screen-space hairlines/markers, while remaining invisible on copper/mask/silk layers.
-  - **Shared Transient MSAA Attachment**: Only **one** viewport-sized `4×` MSAA `R8Unorm` attachment (`StoreOp::Discard`) is allocated and reused sequentially across all layers, saving hundreds of megabytes of VRAM on 4K displays with 16–20+ visible layers.
-- **Instant Fullscreen Compositing**:
-  - Only visible layers allocate `1× R8Unorm` textures, re-rendering only on camera/viewport/geometry changes (with draw-run frustum culling).
-  - Visibility, soloing, z-reordering, color/opacity edits, mask-film inversion, **Realistic 2D Board Preview**, and **GPU Revision Diff** run purely in the cheap fullscreen composite pass.
+  - **Morton Spatial Chunking & Cached Blit**: Contiguous same-polarity SDF and macro runs are 2D Morton-sorted and split into 256-item chunks with tight bounds for fast frustum culling when zoomed in, then coalesced back into minimal draw calls when zoomed out. Static frames skip the geometry pass completely and blit the single cached `1× Rgba8Unorm` texture via `textureLoad`; future **Realistic 2D Board Preview** and **GPU Revision Diff** modes pack only their 2–4 participating channels when active.
 
 ---
 
@@ -134,7 +133,7 @@ gerber-toolkit/
 - `pcb-ir` core data model (`i64` nm, interned symbols, lossless exact contours, rich stackup/drill spans, exact transforms, `%SR%`/`%AB%` instancing, `BoardProfile`).
 - `pcb-geom` shared geometry & spatial engine (`i128` predicates, `i_overlay` `i64 ↔ i32` rebasing + two-step `G36/G37` normalization, per-layer `rstar` R-trees, polarity-aware hit-testing, magnetic snapping, pairwise edge-to-edge gap).
 - `pcb-import` byte-oriented parsers for Gerber RS-274X/X2/X3 (including Cadence Allegro `.art`, Gerber drill/rout, & X3 component layers), `.gbrjob`, Allegro sidecars (`art_param.txt`, `nc_param.txt`, `nc_tools_auto.txt`, `ncroutebits_auto.txt`), and Excellon/XNC/`.rou` (including linear/arc routs, `None`/`LZ`/`TZ` zero suppression, & `; #@!` / Allegro comment attributes), plus board profile chaining.
-- `pcb-render` unified `4×` MSAA `R8Unorm` hybrid renderer (analytic SDF + instanced macro/region meshes + cosmetic hairlines) and headless offscreen visual regression test suite verified against Ucamco's golden `.png` reference renders.
+- `pcb-render` single-pass reverse-order `Stencil8` hybrid renderer (`1×` interactive / `4×` MSAA settled analytic SDF + instanced macro/region meshes + Morton chunking + cosmetic hairlines) and headless offscreen visual regression test suite verified against Ucamco's golden `.png` reference renders.
 - `pcb-ui` native `egui` desktop app with `File → Import…` Review Dialog, compact collapsible left layer rail/drawer (with click-to-expand layer details), polarity-aware feature inspector (with single-click/`Tab`/double-click overlap disambiguation), drill/aperture histogram with "highlight all", `Ctrl+F`/`Ctrl+K` jump palette, point-to-point + minimum edge-gap measurement ruler, live Excellon format override, and `config.toml` user settings & customizable keybindings.
 
 ### Milestone 1.5 (v0.2) — CAM Pre-Flight, Realistic Preview & Visual Gerber Diff

@@ -421,6 +421,134 @@ fn renders_mirrored_block_with_polarity_inversion() {
 }
 
 #[test]
+fn translucent_self_overlap_does_not_double_blend_and_ipneg_works() {
+    let mut headless = HeadlessRenderer::new().expect("headless wgpu renderer");
+
+    // 1. Two overlapping 50%-opacity red circles on the SAME layer must blend ONCE (~128, not ~192).
+    let mut board = Board::new("translucent_overlap");
+    let mut layer = Layer::new(
+        LayerId(0),
+        "Top".into(),
+        "top.gbr".into(),
+        LayerRole::Copper {
+            index: 1,
+            side: CopperSide::Top,
+            kind: None,
+        },
+    );
+    layer.display.color_rgb = [255, 0, 0];
+    layer.display.opacity = 0.5;
+    layer.apertures.push(ApertureDef {
+        id: ApertureId(0),
+        d_code: 10,
+        shape: ApertureShape::Circle {
+            diameter_nm: 6_000_000,
+            hole_diameter_nm: None,
+        },
+        meta_id: MetaId::NONE,
+    });
+    for dx in [-1_000_000_i64, 1_000_000_i64] {
+        layer.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 0,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: PointNm::new(dx, 0),
+                transform: ApertureTransform::IDENTITY,
+            },
+        });
+    }
+    layer.bbox = Some(BBoxNm::new(
+        PointNm::new(-5_000_000, -5_000_000),
+        PointNm::new(5_000_000, 5_000_000),
+    ));
+    board.layers.push(layer);
+    board.recompute_bounds();
+
+    let mut cam = Camera2D::default();
+    cam.fit_bbox(board.bbox.unwrap(), 100.0, 100.0, 0.0);
+    let img = headless
+        .render_board_to_rgba(&board, &cam, 100, 100, wgpu::Color::BLACK)
+        .expect("render translucent overlap");
+    let center = img.get_pixel(50, 50);
+    assert!(
+        (center[0] as i32 - 128).abs() <= 3,
+        "self-overlapping 50% translucent pads must not double-blend; got R={}",
+        center[0]
+    );
+
+    // 2. Legacy %IPNEG*% (image_polarity = Clear) fills viewport and carves Dark primitives as voids.
+    board.layers[0].image_polarity = Polarity::Clear;
+    board.layers[0].display.opacity = 1.0;
+    let img_neg = headless
+        .render_board_to_rgba(&board, &cam, 100, 100, wgpu::Color::BLACK)
+        .expect("render ipneg");
+    assert!(img_neg.get_pixel(50, 50)[0] < 10, "%IPNEG*% dark pad must carve void");
+    assert!(img_neg.get_pixel(5, 5)[0] > 240, "%IPNEG*% outside pad must be lit");
+}
+
+#[test]
+fn stencil_reset_handles_more_than_127_visible_layers() {
+    let mut headless = HeadlessRenderer::new().expect("headless wgpu renderer");
+    let mut board = Board::new("many_layers");
+
+    // Layer 0 (topmost in stack, rendered LAST after >127 layers): green pad at center.
+    // Layers 1..=130 (rendered earlier): dim red pads that wrap layer_slot past 127.
+    for i in 0..132u32 {
+        let mut layer = Layer::new(
+            LayerId(i),
+            format!("L{i}"),
+            format!("l{i}.gbr"),
+            LayerRole::Copper {
+                index: (i + 1) as u16,
+                side: CopperSide::Inner,
+                kind: None,
+            },
+        );
+        layer.display.color_rgb = if i == 0 { [0, 255, 0] } else { [255, 0, 0] };
+        layer.display.opacity = if i == 0 { 1.0 } else { 0.05 };
+        layer.apertures.push(ApertureDef {
+            id: ApertureId(0),
+            d_code: 10,
+            shape: ApertureShape::Circle {
+                diameter_nm: 4_000_000,
+                hole_diameter_nm: None,
+            },
+            meta_id: MetaId::NONE,
+        });
+        layer.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 0,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: PointNm::ZERO,
+                transform: ApertureTransform::IDENTITY,
+            },
+        });
+        layer.bbox = Some(BBoxNm::new(
+            PointNm::new(-5_000_000, -5_000_000),
+            PointNm::new(5_000_000, 5_000_000),
+        ));
+        board.layers.push(layer);
+    }
+    board.recompute_bounds();
+
+    let mut cam = Camera2D::default();
+    cam.fit_bbox(board.bbox.unwrap(), 64.0, 64.0, 0.0);
+    let img = headless
+        .render_board_to_rgba(&board, &cam, 64, 64, wgpu::Color::BLACK)
+        .expect("render >127 layers");
+    let px = img.get_pixel(32, 32);
+    assert!(
+        px[1] > 240 && px[0] < 10,
+        "topmost layer after >127 layers must render cleanly as opaque green; got {:?}",
+        px
+    );
+}
+
+#[test]
 fn ucamco_8_golden_png_regression_suite() {
     let Some(zip_path) = ref_path("ucamco/test-files/gerber-layer-format-test-files_en.zip") else {
         eprintln!("skipping golden PNG suite: reference/ucamco/test-files/gerber-layer-format-test-files_en.zip absent");

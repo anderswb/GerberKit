@@ -2,10 +2,10 @@
 //!
 //! Architecture:
 //! - `f64` CPU camera + `i64` board-origin rebasing into local `f32` GPU geometry.
-//! - Unified single-pass `4x` MSAA `R8Unorm` layer pass combining instanced analytic SDFs
-//!   and transformed triangulated meshes (regions, curved slots, instanced `%AM%` macros).
-//! - Shared transient `4x` MSAA attachment resolved into lazy per-layer `1x R8Unorm` targets.
-//! - Instant fullscreen composite pass + headless `render_board_to_rgba` for golden PNG tests.
+//! - Single-pass reverse-order `Stencil8` renderer (`1x` interactive / `4x` MSAA settled) into
+//!   `Rgba8Unorm` combining per-sample analytic SDFs and triangulated meshes.
+//! - Morton spatial chunking with on-the-fly reverse-order draw coalescing.
+//! - Cached 1x resolved `Rgba8Unorm` blit + headless `render_board_to_rgba` for golden PNG tests.
 
 pub mod camera;
 pub mod headless;

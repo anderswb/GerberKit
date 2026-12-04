@@ -1,4 +1,5 @@
-// Transformed triangulated mesh pipeline (regions, BoardProfile, and instanced %AM% macros).
+// Transformed triangulated mesh & fullscreen stencil/fill pipelines
+// (regions, BoardProfile, instanced %AM% macros, and negative/profile fullscreen ops).
 
 struct CameraUniform {
     center_nm: vec2<f32>,
@@ -9,16 +10,17 @@ struct CameraUniform {
     _pad2: f32,
 };
 
-struct BlockTransformUniform {
+struct DrawTransformUniform {
     m0: vec2<f32>,
     m1: vec2<f32>,
     translate: vec2<f32>,
     inv_scale: f32,
     _pad: f32,
+    color_premul: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
-@group(1) @binding(0) var<uniform> block_tf: BlockTransformUniform;
+@group(1) @binding(0) var<uniform> block_tf: DrawTransformUniform;
 
 struct VertexInput {
     @location(0) pos: vec2<f32>,
@@ -38,12 +40,23 @@ fn vs_main(v: VertexInput, inst: MeshInstanceInput) -> @builtin(position) vec4<f
     return vec4<f32>(ndc, 0.0, 1.0);
 }
 
-@fragment
-fn fs_dark() -> @location(0) vec4<f32> {
-    return vec4<f32>(1.0, 0.0, 0.0, 1.0);
+@vertex
+fn vs_fullscreen(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+    var pos = vec2<f32>(-1.0, -1.0);
+    switch vid {
+        case 0u: { pos = vec2<f32>(-1.0, -1.0); }
+        case 1u: { pos = vec2<f32>(3.0, -1.0); }
+        default: { pos = vec2<f32>(-1.0, 3.0); }
+    }
+    return vec4<f32>(pos, 0.0, 1.0);
 }
 
 @fragment
-fn fs_clear() -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+fn fs_paint() -> @location(0) vec4<f32> {
+    return block_tf.color_premul;
+}
+
+@fragment
+fn fs_mask() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
 }

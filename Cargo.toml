@@ -69,3 +69,24 @@ opt-level = 2
 
 [profile.dev.package.image]
 opt-level = 2
+
+[profile.dev.package.wgpu]
+opt-level = 2
+
+[profile.dev.package.wgpu-core]
+opt-level = 2
+
+[profile.dev.package.wgpu-hal]
+opt-level = 2
+
+[profile.dev.package.naga]
+opt-level = 2
+
+[profile.dev.package.egui]
+opt-level = 2
+
+[profile.dev.package.egui-wgpu]
+opt-level = 2
+
+[profile.dev.package.epaint]
+opt-level = 2
