@@ -42,14 +42,14 @@ fn allegro_3306707_12_full_package_import() {
     assert_eq!(nc_param.kind, DetectedFileKind::CompanionParam);
     assert!(!nc_param.include);
 
-    // Verify IPC-D-356A netlist is recognized and excluded in v0.1
+    // Verify IPC-D-356A netlist is recognized and staged for import
     let ipc = plan
         .files
         .iter()
         .find(|f| f.relative_path.ends_with(".ipc"))
         .expect(".ipc staged");
     assert_eq!(ipc.kind, DetectedFileKind::NetlistIpc356);
-    assert!(!ipc.include);
+    assert!(ipc.include);
 
     // Verify Allegro G04 primary-class priority: Assembly_bot.art -> Assembly (not Outline)
     let asm = plan
@@ -168,6 +168,27 @@ fn allegro_3306707_12_full_package_import() {
         drl_bb.min.x >= top_bb.min.x - 10_000_000 && drl_bb.max.x <= top_bb.max.x + 10_000_000,
         "drill X range {:?} misaligned with copper X range {:?}",
         (drl_bb.min.x, drl_bb.max.x),
+        (top_bb.min.x, top_bb.max.x)
+    );
+
+    // Verify IPC-D-356A netlist imported, merged 017 continuations, resolved m0000 alias, and aligned!
+    let nl = board.netlist.as_ref().expect("IPC-D-356A netlist should be imported");
+    assert_eq!(nl.source_kind, Some(pcb_ir::NetlistSourceKind::IpcD356A));
+    assert_eq!(nl.padstacks.len(), 2674 + 1908 + 16);
+    assert!(
+        nl.nets
+            .iter()
+            .any(|n| board.interner.resolve(n.name) == Some("FLASH_IO1_MISOX")),
+        "expected long net alias m0000 -> FLASH_IO1_MISOX to be resolved"
+    );
+    let ext = nl.ipc356_extras().expect("Ipc356Extras");
+    assert_eq!(ext.mask_convention, pcb_ir::SolderMaskConvention::MaskOpening);
+    assert_eq!(ext.writer.as_deref(), Some("Cadence Allegro"));
+    let nl_bb = nl.bbox.expect("netlist bbox");
+    assert!(
+        nl_bb.min.x >= top_bb.min.x - 5_000_000 && nl_bb.max.x <= top_bb.max.x + 5_000_000,
+        "IPC-356 X range {:?} misaligned with copper X range {:?}",
+        (nl_bb.min.x, nl_bb.max.x),
         (top_bb.min.x, top_bb.max.x)
     );
 }

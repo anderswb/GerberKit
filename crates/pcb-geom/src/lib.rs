@@ -4,12 +4,16 @@
 //! so every subsystem operates on the exact same geometry engine.
 
 pub mod distance;
+pub mod netlist_spatial;
 pub mod normalize;
 pub mod predicates;
 pub mod snap;
 pub mod spatial;
 
 pub use distance::{EdgeGapResult, min_edge_gap};
+pub use netlist_spatial::{
+    NetlistSpatialIndex, auto_register_netlist_to_drills, compute_net_mst,
+};
 pub use normalize::{
     DRC_ARC_TOL_NM, NormalizeError, RENDER_ARC_TOL_NM, boolean_diff_polygons,
     boolean_union_polygons, linearize_contour, normalize_region_contours, polygon_bbox,

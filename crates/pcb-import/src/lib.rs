@@ -11,16 +11,20 @@ pub mod excellon;
 pub mod gbrjob;
 pub mod gerber;
 pub mod gerber_macro;
+pub mod ipc356;
 pub mod loader;
 pub mod pnp;
 pub mod profile;
 
+pub use ipc356::{Ipc356HeaderSummary, Ipc356ParseOptions};
+
 use std::path::PathBuf;
 
 use pcb_ir::{
-    AperFunction, ApertureShape, BBoxNm, Board, BoardSpecs, ComponentMeta, CopperSide,
-    FeatureMeta, FilePolarity, Layer, LayerId, LayerRole, MetaId, MetaTable, NetRef, ParseWarning,
-    PinRef, SymbolId, SymbolInterner,
+    AperFunction, ApertureShape, BBoxNm, Board, BoardProfile, BoardSpecs, ComponentMeta, Contour,
+    ContourSegment, CopperSide, FeatureMeta, FilePolarity, Layer, LayerId, LayerRole,
+    LogicalNetlist, MetaId, MetaTable, NetRef, NetlistExtras, NetlistPadShape, ParseWarning,
+    PinRef, SymbolId, SymbolInterner, WarningCategory, WarningSeverity,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -88,6 +92,7 @@ pub enum DetectionSource {
     XncAttribute,
     AllegroG04,
     AllegroNcParam,
+    Ipc356Header,
     AutoBBox,
     Filename,
     UserOverride,
@@ -110,6 +115,8 @@ pub struct StagedFile {
     pub role: LayerRole,
     pub polarity: FilePolarity,
     pub format: Option<ExcellonFormat>,
+    pub ipc356_header: Option<Ipc356HeaderSummary>,
+    pub ipc356_units_override: Option<Units>,
     pub detection_source: DetectionSource,
     pub bytes: Vec<u8>,
 }
@@ -342,6 +349,89 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
     }
 
     board.recompute_bounds();
+
+    // Stage 4: Parse included IPC-D-356 / 356A / 356B netlist file(s)
+    let ipc_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| f.kind == DetectedFileKind::NetlistIpc356)
+        .collect();
+    if let Some(primary_ipc) = ipc_files.first() {
+        if ipc_files.len() > 1 {
+            board.warnings.push(ParseWarning {
+                file: primary_ipc.relative_path.clone(),
+                line: None,
+                severity: WarningSeverity::Warning,
+                category: WarningCategory::Classification,
+                message: format!(
+                    "Multiple IPC-D-356 netlist files selected ({}); importing '{}'",
+                    ipc_files.len(),
+                    primary_ipc.relative_path
+                ),
+                location_nm: None,
+            });
+        }
+        let copper_count_hint = board
+            .specs
+            .as_ref()
+            .and_then(|s| s.copper_layer_count)
+            .or_else(|| {
+                let c = board
+                    .layers
+                    .iter()
+                    .filter(|l| matches!(l.role, LayerRole::Copper { .. }))
+                    .count() as u16;
+                (c >= 2).then_some(c)
+            });
+        let opts = Ipc356ParseOptions {
+            units_override: primary_ipc.ipc356_units_override,
+            load_conductors: true,
+            strict: false,
+        };
+        match ipc356::parse_ipc356(
+            &primary_ipc.bytes,
+            primary_ipc.relative_path.clone(),
+            &opts,
+            board.bbox.or(ref_bbox),
+            copper_count_hint,
+            &mut board.interner,
+            &mut board.warnings,
+        ) {
+            Ok(netlist) => {
+                // Optional 389 BOARD_EDGE profile fallback when no Gerber outline exists
+                if board.profile.is_none()
+                    && let Some(ext) = netlist.ipc356_extras()
+                    && let Some(prof) = profile_from_ipc356_outlines(ext, &board.interner)
+                {
+                    board.warnings.push(ParseWarning {
+                        file: primary_ipc.relative_path.clone(),
+                        line: None,
+                        severity: WarningSeverity::Info,
+                        category: WarningCategory::Classification,
+                        message: "Reconstructed fallback board profile from IPC-D-356 389 BOARD_EDGE outline".into(),
+                        location_nm: None,
+                    });
+                    board.profile = Some(prof);
+                }
+                if board.bbox.is_none() {
+                    board.bbox = netlist.bbox;
+                    board.board_origin_nm = netlist.bbox.map_or(pcb_ir::PointNm::ZERO, BBoxNm::center);
+                }
+                board.netlist = Some(netlist);
+            }
+            Err(err) => {
+                board.warnings.push(ParseWarning {
+                    file: primary_ipc.relative_path.clone(),
+                    line: None,
+                    severity: WarningSeverity::Error,
+                    category: WarningCategory::Syntax,
+                    message: err,
+                    location_nm: None,
+                });
+            }
+        }
+    }
+
     Ok(board)
 }
 
@@ -437,6 +527,11 @@ pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> Mer
 
     target.warnings.extend(incoming.warnings);
 
+    if let Some(mut incoming_nl) = incoming.netlist {
+        remap_netlist_symbols(&mut incoming_nl, &incoming.interner, &mut target.interner);
+        target.netlist = Some(incoming_nl);
+    }
+
     if (target.profile.is_none() || outline_overwritten)
         && let Some(outline_layer) = target
             .layers
@@ -450,6 +545,88 @@ pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> Mer
 
     target.recompute_bounds();
     report
+}
+
+fn profile_from_ipc356_outlines(
+    ext: &pcb_ir::Ipc356Extras,
+    interner: &SymbolInterner,
+) -> Option<BoardProfile> {
+    let outline = ext.outlines.iter().find(|o| {
+        !o.in_panel_section
+            && interner
+                .resolve(o.outline_type)
+                .is_some_and(|t| t.eq_ignore_ascii_case("BOARD_EDGE"))
+    })?;
+    let chain = outline.chains.first()?;
+    if chain.len() < 3 {
+        return None;
+    }
+    let mut segments = Vec::with_capacity(chain.len());
+    for win in chain.windows(2) {
+        if win[0] != win[1] {
+            segments.push(ContourSegment::Line {
+                start: win[0],
+                end: win[1],
+            });
+        }
+    }
+    let is_closed = chain.first() == chain.last() && segments.len() >= 3;
+    if !is_closed {
+        return None;
+    }
+    Some(BoardProfile {
+        outer: Contour { segments },
+        cutouts: Vec::new(),
+        is_closed: true,
+    })
+}
+
+fn remap_netlist_symbols(
+    nl: &mut LogicalNetlist,
+    src: &SymbolInterner,
+    dst: &mut SymbolInterner,
+) {
+    let mut sym_map: Vec<Option<SymbolId>> = vec![None; src.len() + 1];
+    let mut remap = |id: SymbolId| -> SymbolId {
+        let idx = id.get() as usize;
+        if let Some(mapped) = sym_map.get(idx).copied().flatten() {
+            return mapped;
+        }
+        let s = src.resolve(id).unwrap_or("");
+        let new_id = dst.intern(s);
+        if idx < sym_map.len() {
+            sym_map[idx] = Some(new_id);
+        }
+        new_id
+    };
+
+    for net in &mut nl.nets {
+        net.name = remap(net.name);
+        net.file_name = net.file_name.map(&mut remap);
+        net.alias_key = net.alias_key.map(&mut remap);
+        net.net_class = net.net_class.map(&mut remap);
+    }
+    for ps in &mut nl.padstacks {
+        ps.component = ps.component.map(&mut remap);
+        ps.pin = ps.pin.map(&mut remap);
+        for pt in &mut ps.points {
+            if let NetlistPadShape::RawB(s) = pt.pad_shape {
+                pt.pad_shape = NetlistPadShape::RawB(remap(s));
+            }
+        }
+    }
+    for p in &mut nl.passives {
+        p.name = remap(p.name);
+    }
+    if let Some(NetlistExtras::Ipc356(ext)) = &mut nl.extras {
+        for o in &mut ext.outlines {
+            o.outline_type = remap(o.outline_type);
+            o.data_tag = o.data_tag.map(&mut remap);
+        }
+        for nf in &mut ext.non_test_features {
+            nf.feature_type = remap(nf.feature_type);
+        }
+    }
 }
 
 fn find_matching_layer_index(existing: &[Layer], incoming: &Layer) -> Option<usize> {

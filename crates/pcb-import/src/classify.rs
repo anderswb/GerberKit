@@ -25,7 +25,11 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     if basename.ends_with(".gbrjob") {
         return DetectedFileKind::GerberJob;
     }
-    if basename.ends_with(".ipc") || basename.ends_with(".356") {
+    if basename.ends_with(".ipc")
+        || basename.ends_with(".356")
+        || basename.ends_with(".d356")
+        || basename.ends_with(".ipc356")
+    {
         return DetectedFileKind::NetlistIpc356;
     }
     if basename.ends_with(".rou") {
@@ -70,6 +74,11 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
         || (lower_text.contains("refdes") && lower_text.contains("footprint"))
     {
         return DetectedFileKind::PickAndPlace;
+    }
+
+    // IPC-D-356 / 356A / 356B content sniffing fallback (for `.net`, `.txt`, or extensionless files)
+    if crate::ipc356::is_ipc356_content(bytes) {
+        return DetectedFileKind::NetlistIpc356;
     }
 
     DetectedFileKind::Unknown

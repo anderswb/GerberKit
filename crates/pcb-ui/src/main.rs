@@ -1,9 +1,11 @@
 //! Native desktop PCB CAM viewer entry point (`gerber-toolkit`).
 
 mod app;
+mod component;
 mod config;
 mod import_dialog;
 mod panels;
+mod settings_dialog;
 mod viewport;
 
 use tracing_subscriber::EnvFilter;

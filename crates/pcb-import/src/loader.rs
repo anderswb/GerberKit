@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use pcb_ir::{BoardSpecs, FilePolarity, LayerRole, ParseWarning, WarningCategory, WarningSeverity};
 
 use crate::allegro::{
-    AllegroCompanionData, parse_art_param, parse_ipc356_copper_count, parse_nc_param,
-    parse_nc_tools_auto, parse_ncroutebits_auto,
+    AllegroCompanionData, parse_art_param, parse_nc_param, parse_nc_tools_auto,
+    parse_ncroutebits_auto,
 };
 use crate::excellon::detect_excellon_format;
 use crate::gbrjob::{GbrJobData, parse_gbrjob_full};
+use crate::ipc356::{Ipc356HeaderSummary, scan_ipc356_header};
 use crate::{
     DetectedFileKind, DetectionSource, ImportError, ImportPlan, RawSourceFile, StagedFile, Units,
     classify,
@@ -84,7 +85,7 @@ pub fn stage_raw_files(
 
     let mut gbrjob: Option<GbrJobData> = None;
     let mut companion = AllegroCompanionData::default();
-    let mut ipc_copper_count: Option<u16> = None;
+    let mut ipc_header: Option<Ipc356HeaderSummary> = None;
 
     // Parse art_param.txt / nc_param.txt first so tool tables know their units
     for (rf, kind) in &tagged {
@@ -120,8 +121,8 @@ pub fn stage_raw_files(
                 }
                 _ => {}
             },
-            DetectedFileKind::NetlistIpc356 if ipc_copper_count.is_none() => {
-                ipc_copper_count = parse_ipc356_copper_count(&rf.bytes);
+            DetectedFileKind::NetlistIpc356 if ipc_header.is_none() => {
+                ipc_header = Some(scan_ipc356_header(&rf.bytes));
             }
             _ => {}
         }
@@ -158,6 +159,7 @@ pub fn stage_raw_files(
                 | DetectedFileKind::NcDrill
                 | DetectedFileKind::NcRout
                 | DetectedFileKind::PickAndPlace
+                | DetectedFileKind::NetlistIpc356
         );
         let (role, polarity, mut detection_source) = match kind {
             DetectedFileKind::Gerber
@@ -166,6 +168,11 @@ pub fn stage_raw_files(
             | DetectedFileKind::PickAndPlace => {
                 classify::classify_file(&rf.relative_path, kind, &rf.bytes, gbrjob.as_ref())
             }
+            DetectedFileKind::NetlistIpc356 => (
+                LayerRole::Unknown,
+                FilePolarity::Positive,
+                DetectionSource::Ipc356Header,
+            ),
             _ => (
                 LayerRole::Unknown,
                 FilePolarity::Positive,
@@ -185,6 +192,12 @@ pub fn stage_raw_files(
             None
         };
 
+        let ipc356_header = if kind == DetectedFileKind::NetlistIpc356 {
+            Some(scan_ipc356_header(&rf.bytes))
+        } else {
+            None
+        };
+
         files.push(StagedFile {
             include,
             relative_path: rf.relative_path,
@@ -192,6 +205,8 @@ pub fn stage_raw_files(
             role,
             polarity,
             format,
+            ipc356_header,
+            ipc356_units_override: None,
             detection_source,
             bytes: rf.bytes,
         });
@@ -199,14 +214,36 @@ pub fn stage_raw_files(
 
     let specs: Option<BoardSpecs> = match gbrjob {
         Some(mut data) => {
-            if data.specs.copper_layer_count.is_none() {
-                data.specs.copper_layer_count = ipc_copper_count;
+            if let Some(ipc) = &ipc_header {
+                if data.specs.copper_layer_count.is_none() {
+                    data.specs.copper_layer_count = ipc.copper_layer_count;
+                }
+                if data.specs.total_thickness_nm.is_none() {
+                    data.specs.total_thickness_nm = ipc.total_thickness_nm;
+                }
+                if data.specs.material_stackup.is_empty() && !ipc.material_stackup.is_empty() {
+                    data.specs.material_stackup = ipc.material_stackup.clone();
+                }
+                if data.specs.project_revision.is_none() {
+                    data.specs.project_revision = ipc.rev.clone();
+                }
             }
             Some(data.specs)
         }
-        None => ipc_copper_count.map(|c| BoardSpecs {
-            copper_layer_count: Some(c),
-            ..BoardSpecs::default()
+        None => ipc_header.as_ref().and_then(|ipc| {
+            let has_any = ipc.copper_layer_count.is_some()
+                || ipc.total_thickness_nm.is_some()
+                || !ipc.material_stackup.is_empty()
+                || ipc.title.is_some();
+            has_any.then(|| BoardSpecs {
+                project_id: ipc.title.clone().or_else(|| ipc.job.clone()),
+                project_revision: ipc.rev.clone(),
+                generation_software: ipc.writer.clone(),
+                total_thickness_nm: ipc.total_thickness_nm,
+                copper_layer_count: ipc.copper_layer_count,
+                material_stackup: ipc.material_stackup.clone(),
+                ..BoardSpecs::default()
+            })
         }),
     };
 

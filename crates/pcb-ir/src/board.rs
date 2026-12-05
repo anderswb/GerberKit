@@ -7,6 +7,7 @@ use crate::geometry::Contour;
 use crate::intern::SymbolInterner;
 use crate::layer::Layer;
 use crate::meta::MetaTable;
+use crate::netlist::LogicalNetlist;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MaterialStackupEntry {
@@ -91,6 +92,7 @@ pub struct Board {
     pub name: String,
     pub specs: Option<BoardSpecs>,
     pub profile: Option<BoardProfile>,
+    pub netlist: Option<LogicalNetlist>,
     pub layers: Vec<Layer>,
     pub interner: SymbolInterner,
     pub meta: MetaTable,

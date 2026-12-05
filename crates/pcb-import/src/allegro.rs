@@ -420,12 +420,17 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
     }
 
     let role = best_role?;
-    let default_pol = if matches!(role, LayerRole::SolderMask { .. }) {
-        FilePolarity::Negative
+    let pol = if matches!(role, LayerRole::SolderMask { .. }) {
+        // Allegro SOLDERMASK films contain mask openings (PIN/VIA SOLDERMASK_*):
+        // `Mode: Positive` plots openings as dark -> semantic FilePolarity::Negative (absence of resist).
+        // `Mode: Negative` inverts the plot -> semantic FilePolarity::Positive (presence of resist).
+        match hdr.mode {
+            Some(FilePolarity::Negative) => FilePolarity::Positive,
+            Some(FilePolarity::Positive) | None => FilePolarity::Negative,
+        }
     } else {
-        FilePolarity::Positive
+        hdr.mode.unwrap_or(FilePolarity::Positive)
     };
-    let pol = hdr.mode.unwrap_or(default_pol);
     Some((role, pol))
 }
 
@@ -503,5 +508,31 @@ mod tests {
         assert_eq!(fmt.integer_digits, 3);
         assert_eq!(fmt.decimal_digits, 5);
         assert_eq!(fmt.zero_suppression, ZeroSuppression::None);
+    }
+
+    #[test]
+    fn allegro_soldermask_positive_mode_maps_to_semantic_negative_polarity() {
+        let pos_film = AllegroG04Header {
+            film_name: Some("SOLDERMASK_TOP".into()),
+            layers: vec!["PIN/SOLDERMASK_TOP".into(), "VIA CLASS/SOLDERMASK_TOP".into()],
+            mode: Some(FilePolarity::Positive),
+            ..Default::default()
+        };
+        let (role, pol) = classify_allegro_g04(&pos_film).unwrap();
+        assert_eq!(
+            role,
+            LayerRole::SolderMask {
+                side: Side::Top,
+                index: 1
+            }
+        );
+        assert_eq!(pol, FilePolarity::Negative);
+
+        let neg_film = AllegroG04Header {
+            mode: Some(FilePolarity::Negative),
+            ..pos_film
+        };
+        let (_, pol_neg) = classify_allegro_g04(&neg_film).unwrap();
+        assert_eq!(pol_neg, FilePolarity::Positive);
     }
 }

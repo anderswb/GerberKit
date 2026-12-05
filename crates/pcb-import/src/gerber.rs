@@ -181,11 +181,20 @@ pub fn parse_gerber_with_art_param(
 ) -> Layer {
     let mut layer = Layer::new(layer_id, name, source_filename.clone(), role);
 
-    // Check Allegro G04 header for Mode: Negative fallback
+    // Check Allegro G04 header for Mode: Positive / Negative fallback.
+    // On SolderMask layers, Allegro `Mode: Positive` plots mask openings as dark
+    // (semantic `FilePolarity::Negative`), while `Mode: Negative` plots resist as dark.
     if let Some(hdr) = parse_allegro_g04_header(bytes)
-        && let Some(pol) = hdr.mode
+        && let Some(mode_pol) = hdr.mode
     {
-        layer.file_polarity = pol;
+        layer.file_polarity = if matches!(role, LayerRole::SolderMask { .. }) {
+            match mode_pol {
+                pcb_ir::FilePolarity::Positive => pcb_ir::FilePolarity::Negative,
+                pcb_ir::FilePolarity::Negative => pcb_ir::FilePolarity::Positive,
+            }
+        } else {
+            mode_pol
+        };
     }
 
     let mut parser = GerberParser::new(layer, art_param, interner, meta, warnings);

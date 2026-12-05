@@ -1,0 +1,674 @@
+//! In-app Settings dialog backed by [`UserConfig`] (`config.toml`) with buffered Save & Apply / Cancel.
+
+use std::collections::HashMap;
+
+use egui::{Color32, Key, Modifiers};
+
+use crate::config::{
+    AppearanceConfig, DefaultRenderMode, DisplayUnit, KeybindingsConfig, LayerColorsConfig,
+    PanMode, ThemeMode, UnitsConfig, UserConfig, ViewportConfig,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsCategory {
+    #[default]
+    Navigation,
+    Units,
+    Appearance,
+    LayerColors,
+    Keybindings,
+}
+
+impl SettingsCategory {
+    const ALL: [Self; 5] = [
+        Self::Navigation,
+        Self::Units,
+        Self::Appearance,
+        Self::LayerColors,
+        Self::Keybindings,
+    ];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Navigation => "Navigation & Mouse",
+            Self::Units => "Units & Display",
+            Self::Appearance => "Appearance",
+            Self::LayerColors => "Layer Colors",
+            Self::Keybindings => "Keybindings",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeybindingField {
+    FitView,
+    FlipView,
+    ToggleGrid,
+    RulerToggle,
+    RulerCycleMode,
+    CycleOverlapNext,
+    CycleOverlapPrev,
+    CommandPalette,
+    Search,
+    Cancel,
+}
+
+impl KeybindingField {
+    const ALL: [Self; 10] = [
+        Self::FitView,
+        Self::FlipView,
+        Self::ToggleGrid,
+        Self::RulerToggle,
+        Self::RulerCycleMode,
+        Self::CycleOverlapNext,
+        Self::CycleOverlapPrev,
+        Self::CommandPalette,
+        Self::Search,
+        Self::Cancel,
+    ];
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::FitView => "Fit Board to View",
+            Self::FlipView => "Flip View (Top / Bottom)",
+            Self::ToggleGrid => "Toggle Grid",
+            Self::RulerToggle => "Toggle Ruler (Point-to-Point)",
+            Self::RulerCycleMode => "Cycle Ruler Mode (P2P / Edge Gap)",
+            Self::CycleOverlapNext => "Cycle Overlapping Hits (Next)",
+            Self::CycleOverlapPrev => "Cycle Overlapping Hits (Prev)",
+            Self::CommandPalette => "Command Palette",
+            Self::Search => "Find / Jump to...",
+            Self::Cancel => "Cancel / Clear Selection",
+        }
+    }
+
+    fn get(self, kb: &KeybindingsConfig) -> &str {
+        match self {
+            Self::FitView => &kb.fit_view,
+            Self::FlipView => &kb.flip_view,
+            Self::ToggleGrid => &kb.toggle_grid,
+            Self::RulerToggle => &kb.ruler_toggle,
+            Self::RulerCycleMode => &kb.ruler_cycle_mode,
+            Self::CycleOverlapNext => &kb.cycle_overlap_next,
+            Self::CycleOverlapPrev => &kb.cycle_overlap_prev,
+            Self::CommandPalette => &kb.command_palette,
+            Self::Search => &kb.search,
+            Self::Cancel => &kb.cancel,
+        }
+    }
+
+    fn get_mut(self, kb: &mut KeybindingsConfig) -> &mut String {
+        match self {
+            Self::FitView => &mut kb.fit_view,
+            Self::FlipView => &mut kb.flip_view,
+            Self::ToggleGrid => &mut kb.toggle_grid,
+            Self::RulerToggle => &mut kb.ruler_toggle,
+            Self::RulerCycleMode => &mut kb.ruler_cycle_mode,
+            Self::CycleOverlapNext => &mut kb.cycle_overlap_next,
+            Self::CycleOverlapPrev => &mut kb.cycle_overlap_prev,
+            Self::CommandPalette => &mut kb.command_palette,
+            Self::Search => &mut kb.search,
+            Self::Cancel => &mut kb.cancel,
+        }
+    }
+
+    fn default_value(self) -> String {
+        let def = KeybindingsConfig::default();
+        self.get(&def).to_owned()
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct SettingsDialogState {
+    pub open: bool,
+    pub category: SettingsCategory,
+    capturing_binding: Option<KeybindingField>,
+    draft: Option<UserConfig>,
+    apply_colors_on_save: bool,
+    apply_opacity_on_save: bool,
+}
+
+impl SettingsDialogState {
+    /// Returns `true` when actively waiting for a keypress to rebind a shortcut.
+    pub fn is_capturing_key(&self) -> bool {
+        self.open && self.capturing_binding.is_some()
+    }
+
+    /// Discard the in-memory draft and close the Settings dialog.
+    pub fn cancel_and_close(&mut self) {
+        self.open = false;
+        self.capturing_binding = None;
+        self.draft = None;
+        self.apply_colors_on_save = false;
+        self.apply_opacity_on_save = false;
+    }
+
+    /// Cancel an active key capture, or cancel & close the settings dialog. Returns `true` if handled.
+    pub fn handle_escape(&mut self) -> bool {
+        if !self.open {
+            return false;
+        }
+        if self.capturing_binding.is_some() {
+            self.capturing_binding = None;
+        } else {
+            self.cancel_and_close();
+        }
+        true
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct SettingsDialogOutcome {
+    pub saved: bool,
+    pub theme_changed: Option<ThemeMode>,
+    pub apply_layer_colors_to_board: bool,
+    pub apply_opacity_to_board: bool,
+    pub open_config_file: bool,
+}
+
+/// Format an `egui::Key` + modifiers into canonical `config.toml` binding syntax
+/// (compatible with `Key::from_name` in `shortcut_pressed`).
+pub fn format_keybinding(key: Key, modifiers: Modifiers) -> String {
+    let mut parts: Vec<&str> = Vec::with_capacity(4);
+    if modifiers.command || modifiers.ctrl {
+        parts.push("Ctrl");
+    }
+    if modifiers.shift {
+        parts.push("Shift");
+    }
+    if modifiers.alt {
+        parts.push("Alt");
+    }
+    parts.push(key.name());
+    parts.join("+")
+}
+
+fn normalize_binding_key(binding: &str) -> String {
+    binding
+        .split('+')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect::<Vec<_>>()
+        .join("+")
+}
+
+/// Render the centered Settings window with buffered draft editing and Save & Apply / Cancel.
+pub fn show_settings_dialog(
+    ctx: &egui::Context,
+    state: &mut SettingsDialogState,
+    config: &mut UserConfig,
+    has_board: bool,
+) -> SettingsDialogOutcome {
+    let mut outcome = SettingsDialogOutcome::default();
+    if !state.open {
+        state.draft = None;
+        state.capturing_binding = None;
+        state.apply_colors_on_save = false;
+        state.apply_opacity_on_save = false;
+        return outcome;
+    }
+
+    let draft = state.draft.get_or_insert_with(|| config.clone());
+
+    // Handle active keybinding capture before rendering widgets
+    if let Some(field) = state.capturing_binding {
+        let captured: Option<Option<String>> = ctx.input(|i| {
+            for ev in &i.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = ev
+                {
+                    if *key == Key::Escape && modifiers.is_none() {
+                        return Some(None); // cancel capture
+                    }
+                    return Some(Some(format_keybinding(*key, *modifiers)));
+                }
+            }
+            None
+        });
+        if let Some(result) = captured {
+            if let Some(binding) = result {
+                *field.get_mut(&mut draft.keybindings) = binding;
+            }
+            state.capturing_binding = None;
+        }
+    }
+
+    let mut open = state.open;
+    let mut save_clicked = false;
+    let mut cancel_clicked = false;
+
+    egui::Window::new("Settings")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(true)
+        .default_size([720.0, 510.0])
+        .min_size([580.0, 380.0])
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                // Left category sidebar
+                ui.vertical(|ui| {
+                    ui.set_width(160.0);
+                    for cat in SettingsCategory::ALL {
+                        let selected = state.category == cat;
+                        if ui
+                            .add_sized(
+                                [154.0, 26.0],
+                                egui::Button::selectable(selected, cat.label()),
+                            )
+                            .clicked()
+                        {
+                            state.category = cat;
+                            state.capturing_binding = None;
+                        }
+                    }
+                });
+
+                ui.separator();
+
+                // Right category content
+                ui.vertical(|ui| {
+                    ui.set_min_height(370.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("settings_content_scroll")
+                        .auto_shrink([false, false])
+                        .max_height(390.0)
+                        .show(ui, |ui| match state.category {
+                            SettingsCategory::Navigation => {
+                                show_navigation_tab(ui, &mut draft.viewport);
+                            }
+                            SettingsCategory::Units => {
+                                show_units_tab(ui, &mut draft.units);
+                            }
+                            SettingsCategory::Appearance => {
+                                show_appearance_tab(
+                                    ui,
+                                    &mut draft.appearance,
+                                    has_board,
+                                    &mut state.apply_opacity_on_save,
+                                );
+                            }
+                            SettingsCategory::LayerColors => {
+                                show_layer_colors_tab(
+                                    ui,
+                                    &mut draft.layer_colors,
+                                    has_board,
+                                    &mut state.apply_colors_on_save,
+                                );
+                            }
+                            SettingsCategory::Keybindings => {
+                                show_keybindings_tab(
+                                    ui,
+                                    &mut draft.keybindings,
+                                    &mut state.capturing_binding,
+                                );
+                            }
+                        });
+                });
+            });
+
+            ui.separator();
+
+            // Footer actions
+            ui.horizontal(|ui| {
+                let hover_path = UserConfig::config_path()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "config.toml".to_owned());
+                if ui
+                    .button("Open config.toml")
+                    .on_hover_text(hover_path)
+                    .clicked()
+                {
+                    outcome.open_config_file = true;
+                }
+                if ui.button("Reset Section").clicked() {
+                    match state.category {
+                        SettingsCategory::Navigation => {
+                            draft.viewport = ViewportConfig::default();
+                        }
+                        SettingsCategory::Units => {
+                            draft.units = UnitsConfig::default();
+                        }
+                        SettingsCategory::Appearance => {
+                            draft.appearance = AppearanceConfig::default();
+                        }
+                        SettingsCategory::LayerColors => {
+                            draft.layer_colors = LayerColorsConfig::default();
+                        }
+                        SettingsCategory::Keybindings => {
+                            draft.keybindings = KeybindingsConfig::default();
+                            state.capturing_binding = None;
+                        }
+                    }
+                }
+                if ui.button("Reset All").clicked() {
+                    let recent = draft.recent_imports.clone();
+                    *draft = UserConfig::default();
+                    draft.recent_imports = recent;
+                    state.capturing_binding = None;
+                }
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Save & Apply").clicked() {
+                        save_clicked = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel_clicked = true;
+                    }
+                });
+            });
+        });
+
+    if save_clicked {
+        if let Some(mut committed) = state.draft.take() {
+            let prev_theme = config.appearance.theme;
+            committed.recent_imports = config.recent_imports.clone();
+            if committed.appearance.theme != prev_theme {
+                outcome.theme_changed = Some(committed.appearance.theme);
+            }
+            *config = committed;
+            outcome.saved = true;
+            outcome.apply_layer_colors_to_board = has_board && state.apply_colors_on_save;
+            outcome.apply_opacity_to_board = has_board && state.apply_opacity_on_save;
+        }
+        state.cancel_and_close();
+    } else if cancel_clicked || !open {
+        state.cancel_and_close();
+    }
+
+    outcome
+}
+
+fn show_navigation_tab(ui: &mut egui::Ui, vp: &mut ViewportConfig) {
+    ui.heading("Navigation & Mouse");
+    ui.add_space(6.0);
+
+    ui.strong("Middle-Button Pan Mode");
+    ui.weak("Only the middle mouse button (center button) pans the canvas.");
+    ui.add_space(4.0);
+
+    ui.radio_value(
+        &mut vp.pan_mode,
+        PanMode::CameraRoam,
+        "Camera Roam (Default)",
+    );
+    ui.indent("roam_desc", |ui| {
+        ui.weak(
+            "Hold middle button to hide & lock cursor. Moving up moves the view up without hitting screen edges; releasing restores the cursor to where you pressed.",
+        );
+    });
+    ui.add_space(4.0);
+
+    ui.radio_value(&mut vp.pan_mode, PanMode::CanvasDrag, "Canvas Drag");
+    ui.indent("drag_desc", |ui| {
+        ui.weak(
+            "Hold middle button to grab and drag the board directly at 1:1 while keeping the cursor visible.",
+        );
+    });
+
+    ui.add_space(12.0);
+    ui.separator();
+    ui.add_space(6.0);
+
+    let is_roam = vp.pan_mode == PanMode::CameraRoam;
+    egui::Grid::new("settings_nav_grid")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Roam Sensitivity:");
+            ui.add_enabled(
+                is_roam,
+                egui::Slider::new(&mut vp.roam_sensitivity, 0.5..=10.0)
+                    .fixed_decimals(2)
+                    .suffix("×"),
+            )
+            .on_disabled_hover_text("Canvas Drag always moves 1:1 with the cursor (1.0×).");
+            ui.end_row();
+
+            ui.label("Zoom Sensitivity:");
+            ui.add(egui::Slider::new(&mut vp.zoom_sensitivity, 1.02..=2.0).fixed_decimals(2));
+            ui.end_row();
+
+            ui.label("Scroll Wheel:");
+            ui.checkbox(&mut vp.invert_scroll_zoom, "Invert scroll zoom direction");
+            ui.end_row();
+
+            ui.label("Grid:");
+            ui.checkbox(&mut vp.show_grid, "Show CAD grid by default");
+            ui.end_row();
+        });
+}
+
+fn show_units_tab(ui: &mut egui::Ui, units: &mut UnitsConfig) {
+    ui.heading("Units & Display");
+    ui.add_space(6.0);
+
+    egui::Grid::new("settings_units_grid")
+        .num_columns(2)
+        .spacing([16.0, 8.0])
+        .show(ui, |ui| {
+            ui.label("Primary Unit:");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut units.primary, DisplayUnit::Mm, "Millimeters (mm)");
+                ui.radio_value(&mut units.primary, DisplayUnit::Mil, "Mils (mil)");
+            });
+            ui.end_row();
+
+            ui.label("Millimeter Decimals:");
+            ui.add(egui::DragValue::new(&mut units.mm_decimals).range(1..=6));
+            ui.end_row();
+
+            ui.label("Mil Decimals:");
+            ui.add(egui::DragValue::new(&mut units.mil_decimals).range(0..=4));
+            ui.end_row();
+        });
+}
+
+fn show_appearance_tab(
+    ui: &mut egui::Ui,
+    app: &mut AppearanceConfig,
+    has_board: bool,
+    apply_opacity_on_save: &mut bool,
+) {
+    ui.heading("Appearance");
+    ui.add_space(6.0);
+
+    egui::Grid::new("settings_appearance_grid")
+        .num_columns(2)
+        .spacing([16.0, 10.0])
+        .show(ui, |ui| {
+            ui.label("Theme:");
+            ui.horizontal(|ui| {
+                for (mode, label) in [
+                    (ThemeMode::Dark, "Dark"),
+                    (ThemeMode::Light, "Light"),
+                    (ThemeMode::System, "System"),
+                ] {
+                    ui.radio_value(&mut app.theme, mode, label);
+                }
+            });
+            ui.end_row();
+
+            ui.label("Default Render Mode:");
+            ui.horizontal(|ui| {
+                ui.radio_value(
+                    &mut app.default_render_mode,
+                    DefaultRenderMode::CamXRay,
+                    "CAM X-Ray",
+                );
+                ui.radio_value(
+                    &mut app.default_render_mode,
+                    DefaultRenderMode::Realistic2D,
+                    "Realistic 2D PCB",
+                );
+            });
+            ui.end_row();
+
+            ui.label("Default Layer Opacity:");
+            ui.vertical(|ui| {
+                let mut pct = (app.default_layer_opacity * 100.0).round() as u32;
+                if ui
+                    .add(egui::Slider::new(&mut pct, 5..=100).suffix("%"))
+                    .changed()
+                {
+                    app.default_layer_opacity = (pct as f32) / 100.0;
+                }
+                ui.add_enabled(
+                    has_board,
+                    egui::Checkbox::new(
+                        apply_opacity_on_save,
+                        "Apply opacity to currently loaded board on Save",
+                    ),
+                );
+            });
+            ui.end_row();
+        });
+}
+
+fn show_layer_colors_tab(
+    ui: &mut egui::Ui,
+    colors: &mut LayerColorsConfig,
+    has_board: bool,
+    apply_colors_on_save: &mut bool,
+) {
+    ui.heading("Default Layer Colors");
+    ui.weak("Used as initial colors when importing new boards.");
+    ui.add_enabled(
+        has_board,
+        egui::Checkbox::new(
+            apply_colors_on_save,
+            "Apply palette to currently loaded board on Save",
+        ),
+    );
+    ui.add_space(6.0);
+
+    let color_row = |ui: &mut egui::Ui, label: &str, rgb: &mut [u8; 3]| {
+        ui.label(label);
+        ui.color_edit_button_srgb(rgb);
+        ui.end_row();
+    };
+
+    egui::Grid::new("settings_layer_colors_grid")
+        .num_columns(2)
+        .spacing([20.0, 6.0])
+        .striped(true)
+        .show(ui, |ui| {
+            color_row(ui, "Top Copper", &mut colors.copper_top);
+            color_row(ui, "Bottom Copper", &mut colors.copper_bottom);
+            for idx in 0..colors.copper_inner.len() {
+                color_row(
+                    ui,
+                    &format!("Inner Copper {}", idx + 1),
+                    &mut colors.copper_inner[idx],
+                );
+            }
+            color_row(ui, "Top Solder Mask", &mut colors.solder_mask_top);
+            color_row(ui, "Bottom Solder Mask", &mut colors.solder_mask_bottom);
+            color_row(ui, "Top Silkscreen", &mut colors.silkscreen_top);
+            color_row(ui, "Bottom Silkscreen", &mut colors.silkscreen_bottom);
+            color_row(ui, "Top Paste", &mut colors.paste_top);
+            color_row(ui, "Bottom Paste", &mut colors.paste_bottom);
+            color_row(ui, "Board Outline", &mut colors.outline);
+            color_row(ui, "Plated Drills (PTH)", &mut colors.drill_plated);
+            color_row(ui, "Non-Plated Drills (NPTH)", &mut colors.drill_non_plated);
+            color_row(ui, "Component / Assembly", &mut colors.component);
+            color_row(ui, "V-Score", &mut colors.v_score);
+            color_row(ui, "Drawing / Mechanical", &mut colors.drawing);
+            color_row(ui, "Unknown Layer", &mut colors.unknown);
+        });
+}
+
+fn show_keybindings_tab(
+    ui: &mut egui::Ui,
+    kb: &mut KeybindingsConfig,
+    capturing: &mut Option<KeybindingField>,
+) {
+    ui.heading("Keybindings");
+    ui.weak("Click any binding and press a key combination to rebind. Press Escape to cancel.");
+    ui.add_space(6.0);
+
+    // Count normalized bindings to flag conflicts
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for field in KeybindingField::ALL {
+        let norm = normalize_binding_key(field.get(kb));
+        if !norm.is_empty() {
+            *counts.entry(norm).or_insert(0) += 1;
+        }
+    }
+
+    egui::Grid::new("settings_keybindings_grid")
+        .num_columns(3)
+        .spacing([16.0, 6.0])
+        .striped(true)
+        .show(ui, |ui| {
+            for field in KeybindingField::ALL {
+                let is_capturing = *capturing == Some(field);
+                let current = field.get(kb).to_owned();
+                let default_val = field.default_value();
+                let is_conflict = counts
+                    .get(&normalize_binding_key(&current))
+                    .copied()
+                    .unwrap_or(0)
+                    > 1;
+
+                ui.label(field.label());
+
+                let btn_text = if is_capturing {
+                    "Press key... (Esc)".to_owned()
+                } else {
+                    current.clone()
+                };
+                if ui
+                    .add_sized(
+                        [140.0, 22.0],
+                        egui::Button::selectable(
+                            is_capturing,
+                            egui::RichText::new(btn_text).monospace(),
+                        ),
+                    )
+                    .clicked()
+                {
+                    *capturing = if is_capturing { None } else { Some(field) };
+                }
+
+                ui.horizontal(|ui| {
+                    if current != default_val
+                        && ui
+                            .small_button("Reset")
+                            .on_hover_text(format!("Reset to {default_val}"))
+                            .clicked()
+                    {
+                        *field.get_mut(kb) = default_val;
+                    }
+                    if is_conflict {
+                        ui.colored_label(Color32::from_rgb(255, 195, 70), "Conflict");
+                    }
+                });
+
+                ui.end_row();
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_keybinding_roundtrips_with_egui_key_from_name() {
+        let s = format_keybinding(Key::M, Modifiers::SHIFT);
+        assert_eq!(s, "Shift+M");
+        assert_eq!(Key::from_name("M"), Some(Key::M));
+
+        let s2 = format_keybinding(Key::K, Modifiers::COMMAND);
+        assert_eq!(s2, "Ctrl+K");
+        assert_eq!(Key::from_name("K"), Some(Key::K));
+
+        let s3 = format_keybinding(Key::F, Modifiers::NONE);
+        assert_eq!(s3, "F");
+        assert_eq!(Key::from_name("F"), Some(Key::F));
+    }
+}

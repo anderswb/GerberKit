@@ -144,6 +144,7 @@ impl ImportDialogState {
                                         file.kind,
                                         DetectedFileKind::NcDrill | DetectedFileKind::NcRout
                                     );
+                                    let is_ipc = file.kind == DetectedFileKind::NetlistIpc356;
                                     let is_geom = is_nc
                                         || matches!(
                                             file.kind,
@@ -151,7 +152,10 @@ impl ImportDialogState {
                                                 | DetectedFileKind::PickAndPlace
                                         );
 
-                                    ui.add_enabled(is_geom, egui::Checkbox::without_text(&mut file.include));
+                                    ui.add_enabled(
+                                        is_geom || is_ipc,
+                                        egui::Checkbox::without_text(&mut file.include),
+                                    );
                                     ui.monospace(&file.relative_path);
                                     ui.label(file_kind_label(file.kind));
 
@@ -169,6 +173,13 @@ impl ImportDialogState {
                                         if file.role != prev_role {
                                             file.detection_source = DetectionSource::UserOverride;
                                         }
+                                    } else if is_ipc {
+                                        let label = file
+                                            .ipc356_header
+                                            .as_ref()
+                                            .and_then(|h| h.writer.as_deref())
+                                            .unwrap_or("Logical Netlist");
+                                        ui.weak(label);
                                     } else {
                                         ui.weak("—");
                                     }
@@ -251,6 +262,39 @@ impl ImportDialogState {
                                         if *fmt != before {
                                             file.detection_source = DetectionSource::UserOverride;
                                         }
+                                    } else if is_ipc {
+                                        let rev_label = file
+                                            .ipc356_header
+                                            .as_ref()
+                                            .and_then(|h| h.declared_revision.or(h.inferred_revision))
+                                            .map(|r| match r {
+                                                pcb_ir::NetlistSourceKind::IpcD356 => "356",
+                                                pcb_ir::NetlistSourceKind::IpcD356A => "356A",
+                                                pcb_ir::NetlistSourceKind::IpcD356B => "356B",
+                                                _ => "IPC",
+                                            })
+                                            .unwrap_or("356");
+                                        let cur_units = file
+                                            .ipc356_units_override
+                                            .or_else(|| file.ipc356_header.as_ref().and_then(|h| h.units))
+                                            .unwrap_or(Units::Inches);
+                                        ui.horizontal(|ui| {
+                                            ui.weak(rev_label);
+                                            if ui
+                                                .small_button(match cur_units {
+                                                    Units::Millimeters => "MM",
+                                                    Units::Inches => "IN",
+                                                })
+                                                .on_hover_text("Click to override IPC-D-356 coordinate units")
+                                                .clicked()
+                                            {
+                                                file.ipc356_units_override = Some(match cur_units {
+                                                    Units::Millimeters => Units::Inches,
+                                                    Units::Inches => Units::Millimeters,
+                                                });
+                                                file.detection_source = DetectionSource::UserOverride;
+                                            }
+                                        });
                                     } else {
                                         ui.weak("—");
                                     }
@@ -321,7 +365,7 @@ fn file_kind_label(kind: DetectedFileKind) -> &'static str {
         DetectedFileKind::NcRout => "NC Rout",
         DetectedFileKind::PickAndPlace => "Pick & Place",
         DetectedFileKind::GerberJob => "Job (.gbrjob)",
-        DetectedFileKind::NetlistIpc356 => "Netlist (M2)",
+        DetectedFileKind::NetlistIpc356 => "Netlist (IPC-356)",
         DetectedFileKind::CompanionParam => "Param",
         DetectedFileKind::Unknown => "Unknown",
     }
@@ -334,6 +378,7 @@ fn source_badge(src: DetectionSource) -> &'static str {
         DetectionSource::XncAttribute => "XNC",
         DetectionSource::AllegroG04 => "Allegro G04",
         DetectionSource::AllegroNcParam => "nc_param",
+        DetectionSource::Ipc356Header => "IPC-356",
         DetectionSource::AutoBBox => "Auto-bbox",
         DetectionSource::Filename => "Filename",
         DetectionSource::UserOverride => "Override",

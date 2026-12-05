@@ -10,6 +10,7 @@ pub mod geometry;
 pub mod intern;
 pub mod layer;
 pub mod meta;
+pub mod netlist;
 pub mod transform;
 
 pub use aperture::{ApertureDef, ApertureId, ApertureShape, MacroGeometry, PolygonNm};
@@ -29,5 +30,12 @@ pub use layer::{
 pub use meta::{
     AperFunction, ComponentMeta, FeatureKind, FeatureMeta, MetaId, MetaTable, MountType, NetRef,
     PinRef,
+};
+pub use netlist::{
+    AssignedProbe, Ipc356Conductor, Ipc356Extras, Ipc356NonTestFeature, Ipc356Outline,
+    Ipc356PointMeta, Ipc356RecordKind, Ipc356TestAccess, LogicalNet, LogicalNetlist, NetKind,
+    NetlistExtras, NetlistHole, NetlistPadPoint, NetlistPadShape, NetlistPadstack, NetlistPassive,
+    NetlistRegistration, NetlistSourceKind, PanelImageTransform, RawNetlistRecord, ResolvedLayer,
+    SolderMaskCode, SolderMaskConvention,
 };
 pub use transform::{ApertureTransform, MirrorMode};

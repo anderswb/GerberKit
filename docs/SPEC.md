@@ -20,7 +20,7 @@ Build a fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verifi
   - **Gerber (RS-274X / X2 / X3)**: Copper, mask, silkscreen, paste, board profile, **Gerber-format drill/rout layers** (through-hole, blind, buried, backdrills), and **Gerber X3 Component** assembly layers (including Cadence Allegro `.art` outputs).
   - **Gerber Job (`.gbrjob`) & EDA Sidecars**: Authoritative stackup order, dielectric/copper thicknesses, solder mask color, surface finish, file role/polarity mapping, and board design rules — plus Cadence Allegro `art_param.txt`, `nc_param.txt`, `nc_tools_auto.txt`, and `ncroutebits_auto.txt` parameter files.
   - **Excellon / XNC Drill & Rout (`.drl` / `.rou` / `.xnc`)**: Plated, non-plated, blind/buried spans, legacy `G85` slots, Allegro/XNC linear and circular rout paths (`G00`/`G40`/`M15`/`G01`/`G02`/`G03`/`M16`), fixed-point `None`/`LZ`/`TZ` formats, and embedded `; #@!` X2 or Allegro `;Tnn Holesize` comment attributes.
-  - **Netlists & Intelligent Formats**: Native Gerber X2 CAD netlists (`%TO.N` / `%TO.P`), IPC-D-356 / 356A (golden netlist & test points), ODB++, and IPC-2581.
+  - **Netlists & Intelligent Formats**: Native Gerber X2 CAD netlists (`%TO.N` / `%TO.P`), **IPC-D-356 / 356A / 356B** (*detailed in [IPC356_SPEC.md](./IPC356_SPEC.md)* — golden netlist, test points, RS-274X Inspector cross-referencing, and ratsnest overlay), and later ODB++ and IPC-2581.
 - **CAM Intake Pre-Flight Audit**:
   - Instant structural sanity checks catching common fab holds ("EQs") on load: unclosed or missing board outline, layer registration/scale mismatches (`%TF.SameCoordinates`, drill-vs-copper extents), truncated files (missing `M02*`), painted pads instead of flashed pads, zero-size apertures used on physical imaging layers, and self-intersecting `G36/G37` plane cut-ins.
 - **Visual Gerber Diff & Realistic Board Preview**:
@@ -65,16 +65,20 @@ gerber-toolkit/
 ├── docs/
 │   ├── SPEC.md          # Overall architecture & roadmap (this document)
 │   ├── MILESTONE_1.md   # Detailed v0.1 Importer + GPU Viewer specification
+│   ├── IPC356_SPEC.md   # IPC-D-356 / 356A / 356B netlist importer & toolset integration specification
 │   ├── PREFLIGHT_SPEC.md # Milestone 1.5 CAM Intake Pre-Flight Audit specification
+│   ├── DIFF_SPEC.md     # Milestone 1.5 Gerber Revision Diff specification
+│   ├── SETTINGS_SPEC.md # Persistent config.toml settings & customizable keybindings specification
 │   └── mockups/         # Exploratory GUI design mockups & ideas (non-binding reference)
 ├── reference/           # [Local-only, gitignored] Ucamco specs/golden suites & private EDA test packages
 └── crates/
-    ├── pcb-ir/          # Unified Board IR (i64 nm coords, interned symbols, lossless contours, stackup, primitives)
-    ├── pcb-geom/        # Shared 2D geometry & spatial engine (i128 predicates, i_overlay i64↔i32 rebasing, rstar R-trees, polarity-aware hit-testing, snapping, pairwise edge-gap)
-    ├── pcb-import/      # Parsers (Gerber X2/X3, Allegro .art, .gbrjob, Excellon/XNC/.rou; later IPC-D-356, ODB++, IPC-2581) -> pcb-ir
-    ├── pcb-render/      # wgpu 2D renderer (single-pass reverse-order Stencil8 SDF + instanced macro/region pass, Morton chunking, cached blit, headless snapshots)
-    ├── pcb-ui/          # egui desktop app (viewport, import dialog, layer rail, inspector, drill table, search, ruler, config.toml)
-    ├── pcb-drc/         # [Milestone 1.5+] Pre-flight audit, Union-Find nets, boolean DRC, vector diff (built on pcb-geom)
+    ├── pcb-ir/          # Unified Board IR (i64 nm coords, interned symbols, lossless contours, stackup, primitives, format-agnostic LogicalNetlist)
+    ├── pcb-geom/        # Shared 2D geometry & spatial engine (i128 predicates, i_overlay i64↔i32 rebasing, rstar R-trees, NetlistSpatialIndex, polarity-aware hit-testing, snapping, pairwise edge-gap)
+    ├── pcb-import/      # Parsers (Gerber X2/X3, Allegro .art, .gbrjob, Excellon/XNC/.rou, PnP centroids, IPC-D-356/356A/356B; later ODB++, IPC-2581) -> pcb-ir
+    ├── pcb-render/      # wgpu 2D renderer (single-pass reverse-order Stencil8 SDF + instanced macro/region pass, Realistic 2D Preview, Morton chunking, cached blit, headless snapshots)
+    ├── pcb-ui/          # egui desktop app (viewport, import dialog, layer rail, drills, nets & test points, inspector, search, ruler, config.toml)
+    ├── pcb-diff/        # [Milestone 1.5] Headless revision diff engine (layer pairing, alignment, i_overlay vector XOR, drill diff)
+    ├── pcb-drc/         # [Milestone 1.5+] Pre-flight audit, Union-Find nets, boolean DRC (built on pcb-geom)
     └── pcb-cli/         # [Milestone 4] Headless CLI runner for CI/CD (check, diff, JSON / SARIF / PNG output)
 ```
 
@@ -138,13 +142,13 @@ gerber-toolkit/
 - `pcb-ui` native `egui` desktop app with `File → Import…` Review Dialog, compact collapsible left layer rail/drawer (with click-to-expand layer details), polarity-aware feature inspector (with single-click/`Tab`/double-click overlap disambiguation), drill/aperture histogram with "highlight all", `Ctrl+F`/`Ctrl+K` jump palette, point-to-point + minimum edge-gap measurement ruler, live Excellon format override, and `config.toml` user settings & customizable keybindings.
 
 ### Milestone 1.5 (v0.2) — CAM Pre-Flight, Realistic Preview & Visual Gerber Diff
-- **CAM Intake Pre-Flight Banner**: Automated load-time checks for unclosed board outlines, layer alignment/scale errors, missing `M02*`, painted pads, zero-size apertures, and invalid plane cut-ins.
+- **CAM Intake Pre-Flight Banner** (*detailed in [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md)*): Automated load-time checks for unclosed board outlines, layer alignment/scale errors, missing `M02*`, painted pads, zero-size apertures, and invalid plane cut-ins.
 - **Realistic 2D PCB Preview Mode**: WGSL composite shader rendering FR4 substrate, `.gbrjob` solder mask colors, ENIG/HASL pad finishes, clipped silkscreen, and through-board drill holes.
 - **Gerber X3 Component Overlay**: Render component courtyards, centroids, reference designators, and pin-1 orientation markers for assembly verification.
-- **GPU + Vector Gerber Diff**: Side-by-side / overlay revision diffing (`R8Unorm` shader composite + `i_overlay` boolean XOR change list with keyboard `N`/`P` navigation).
+- **GPU + Vector Gerber Diff** (*detailed in [DIFF_SPEC.md](./DIFF_SPEC.md)*): Single-pass channel-packed `Rgba8Unorm` Overlay & A/B Blink diffing, board alignment (origin, profile-bbox, manual / 2-point snap), `pcb-diff` `i_overlay` boolean XOR change list with keyboard `N`/`P` navigation, and drill/layer summary diff.
 
 ### Milestone 2 — Rich Formats & Physical Net Extraction
-- **IPC-D-356, ODB++ & IPC-2581 Importers**: Structured stackup, logical netlist, component, and test-point import into `pcb-ir`.
+- **IPC-D-356 / 356A / 356B, ODB++ & IPC-2581 Importers**: Structured stackup, logical netlist (`LogicalNetlist` + `NetlistExtras`), component, and test-point import into `pcb-ir` (IPC-D-356/356A/356B implemented per [IPC356_SPEC.md](./IPC356_SPEC.md)).
 - **Physical Netlist Extraction (`pcb-drc`)**: R-tree (`rstar`) broad-phase + `i_overlay` boolean-resolved positive/negative copper + Union-Find connectivity across copper layers and PTH/blind/buried/backdrilled drill spans.
 - **Interactive Net Highlighting & X2 Netlist Check**: Click any trace/pad/via to highlight the full physical net across all layers + cross-sectional stackup sidebar, and verify physical connectivity directly against Gerber X2 `%TO.N`/`%TO.P` attributes even without external netlist files.
 

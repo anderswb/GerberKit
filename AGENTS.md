@@ -1,6 +1,6 @@
 # Gerber Toolkit — Agent Instructions & Project Learnings
 
-Authoritative design specs live in `docs/SPEC.md`, `docs/MILESTONE_1.md`, and `docs/PREFLIGHT_SPEC.md`.
+Authoritative design specs live in `docs/SPEC.md`, `docs/MILESTONE_1.md`, `docs/IPC356_SPEC.md`, `docs/PREFLIGHT_SPEC.md`, `docs/DIFF_SPEC.md`, and `docs/SETTINGS_SPEC.md`.
 Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid Workbench) are non-binding visual references only.
 
 ## 1. Repository & Git Rules
@@ -25,7 +25,11 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
   - `egui::DroppedFile::path()` is a method returning `&Path` (not a field).
 
 ## 3. Architecture & Hard Invariants
-- **Strict Layering:** `pcb-import` parsers never touch `wgpu`; everything normalizes into `pcb-ir`. Shared 2D geometry (`i128` predicates, `i_overlay` normalization, `rstar` R-trees, polarity-aware hit-testing, magnetic snapping, pairwise minimum edge-to-edge gap) lives in `pcb-geom` so `pcb-ui`, `pcb-render`, `pcb-drc`, and `pcb-cli` share one source of truth.
+- **Strict Layering:** `pcb-import` parsers never touch `wgpu`; everything normalizes into `pcb-ir`. Shared 2D geometry (`i128` predicates, `i_overlay` normalization, `rstar` R-trees, polarity-aware hit-testing, magnetic snapping, pairwise minimum edge-to-edge gap) lives in `pcb-geom` so `pcb-ui`, `pcb-render`, `pcb-diff`, `pcb-drc`, and `pcb-cli` share one source of truth.
+- **Spec & IR Design Hygiene:**
+  - Keep `docs/*_SPEC.md` organized as **vertical feature or external-format specs** (e.g. `IPC356_SPEC.md`, `PREFLIGHT_SPEC.md`, `DIFF_SPEC.md`, future `ODBPP_SPEC.md`) rather than per-crate mirrors that drift from Rust code.
+  - Keep `pcb-ir` core structs **format-agnostic** across Gerber, Excellon, IPC-D-356, ODB++, and IPC-2581; isolate format-specific wire metadata inside an optional lossless sidecar enum (e.g. `NetlistExtras::Ipc356(Box<Ipc356Extras>)`) so downstream crates never depend on one format's quirks.
+  - Always cross-check external format specs against real EDA exports in `reference/samples/` (vendor tools routinely contradict literal standard prose, e.g. Allegro 23.1's `S0`–`S3` inversion), and tag unverified spec clauses with confidence labels (`[V]`/`[S]`/`[I]`).
 - **`i64` nm + `i_overlay` `i32` Rebasing:** `pcb-ir` stores coordinates in `i64` nanometers (`1 nm` resolution). Always rebase contours relative to their local `i64` bbox center before casting to `i_overlay`'s `i32` coordinates and restore the `i64` offset afterward (prevents overflow on `+1000 mm` far-origin boards).
 - **Lossless `Region` + Two-Step `G36/G37` Union:** Store lossless exact line+arc `Contour`s in `pcb-ir::Region`. Normalize per consumer tolerance (`0.5–1 µm` GPU, `≤ 50–100 nm` DRC) by simplifying **each `D02`-separated contour individually** via `FillRule::NonZero` first (preserving cut-ins), then unioning across contours (required for Ucamco §4.10.4.3 opposite-wound overlapping contours).
   - When linearizing `ContourSegment::Arc`, always short-circuit `!full_circle && start == end` (valid `G74` 0° arc) before sweep-angle wrapping so it never expands into a spurious 360° circle.
@@ -44,6 +48,12 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
   - Support `T0`, single-digit `T1`, `FMAT,2`, `M71`/`M72`, negative coords, trailing-dot tool diameters (`T03C1.`), and `G02`/`G03` `A` radius (`≤ 180°`).
   - `.gbrjob` `FilesAttributes` can be partial (enrich matched paths without dropping unlisted files).
   - Allegro `G04 Layer:` classification must rank primary classes (`ETCH/*`, masks, silk, `ASSEMBLY`) ahead of `BOARD GEOMETRY/DESIGN_OUTLINE`.
+- **IPC-D-356 / 356A / 356B & `LogicalNetlist` Semantics:**
+  - Keep `Board::netlist: Option<LogicalNetlist>` separate from `Board::layers` (never pollute physical copper/drill layers, Realistic 2D Preview, or Diff). Split `LogicalNetlist` into a format-agnostic core (compatible with ODB++, IPC-2581, Gerber X2, and IPC-D-356) plus `NetlistExtras::Ipc356(Box<Ipc356Extras>)` for lossless IPC-356 wire metadata (`opcode`, `378`/`389`/`390`/`309`/`099`, raw records).
+  - Use a 3-level tolerant parser (Level 1 fixed columns → Level 2 `A\d\d X` anchor fallback for shifted EAGLE/tabbed/missing-`Y` records → Level 3 raw capture); never abort import on a single malformed line.
+  - Support all 5 `P  NNAME` alias conventions (including Allegro `P  NNAMEm0000` bare-suffix and KiCad `M0001` as well as `NNAME00001`), guarding bare-suffix resolution only against files that actually use the full `NNAME<suffix>` key.
+  - Group `017`/`027`/`067` continuations onto their parent `NetlistPadstack` (e.g. Allegro asymmetric top/bottom PTH pads + separate drill line) instead of creating duplicate net nodes, and auto-detect `SolderMaskConvention` (`MaskOpening` for Allegro 23.1 vs. literal 356A `MaskPresence`).
+  - Store registration transforms non-destructively in `NetlistRegistration` (`Scale → MirrorY → CW Rotate → Offset`, applied on read via `i128` math).
 - **GPU Rendering, UI Perf & Golden Tests (`pcb-render` / `pcb-ui`):**
   - WGSL has no `@builtin(sample_pos)` — use `@interpolate(perspective, sample)` (NOT `@builtin(sample_mask)`, which crashes Intel Windows Vulkan drivers like Iris Xe `101.7088` inside `vkCreateGraphicsPipelines` on Naga SPIR-V). Always verify shader/pipeline changes on **both** Intel iGPU (Vulkan + DX12) and discrete GPU — `HeadlessRenderer` defaults to `HighPerformance` and will miss Intel-only Vulkan crashes.
   - `pcb-render` uses a single-pass reverse-order `TextureFormat::Stencil8` renderer (`1x` during interactive pan/zoom, `4x` MSAA when settled / headless) into linear `Rgba8Unorm` (`StoreOp::Discard` on MSAA/stencil), reserving stencil bit 7 (`0x80`) for `BoardProfile` and bits `0..6` (`1..=127`, with fullscreen stencil-reset for `>127` layers) for per-layer slots. Avoid per-layer offscreen `R8Unorm` passes (bandwidth-bound even when empty), and prefer `Stencil8` over `Depth24PlusStencil8` (cuts stencil bandwidth 4× and halves `4x` MSAA time on MX550).

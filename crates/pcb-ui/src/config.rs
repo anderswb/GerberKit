@@ -1,10 +1,12 @@
-//! Persistent human-editable `config.toml` settings (`[keybindings]`, `[units]`, `[viewport]`, `[appearance]`).
+//! Persistent human-editable `config.toml` settings (`[keybindings]`, `[units]`, `[viewport]`,
+//! `[appearance]`, `[layer_colors]`).
 
 use std::fs;
 use std::path::PathBuf;
 
 use directories::ProjectDirs;
-use pcb_ir::{ParseWarning, WarningCategory, WarningSeverity};
+use pcb_ir::{CopperSide, LayerRole, ParseWarning, Side, WarningCategory, WarningSeverity};
+use pcb_render::RenderMode;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -24,7 +26,35 @@ pub enum ThemeMode {
     System,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanMode {
+    /// Hold Middle Mouse Button to lock & hide cursor and roam the camera continuously.
+    #[default]
+    CameraRoam,
+    /// Hold Middle Mouse Button to grab and drag the canvas with a visible cursor.
+    CanvasDrag,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultRenderMode {
+    #[default]
+    CamXRay,
+    Realistic2D,
+}
+
+impl DefaultRenderMode {
+    #[inline]
+    pub const fn to_render_mode(self) -> RenderMode {
+        match self {
+            Self::CamXRay => RenderMode::CamXRay,
+            Self::Realistic2D => RenderMode::Realistic2D,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeybindingsConfig {
     pub fit_view: String,
@@ -56,7 +86,7 @@ impl Default for KeybindingsConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UnitsConfig {
     pub primary: DisplayUnit,
@@ -74,9 +104,12 @@ impl Default for UnitsConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewportConfig {
+    pub pan_mode: PanMode,
+    #[serde(alias = "pan_sensitivity")]
+    pub roam_sensitivity: f32,
     pub zoom_sensitivity: f32,
     pub invert_scroll_zoom: bool,
     pub show_grid: bool,
@@ -85,6 +118,8 @@ pub struct ViewportConfig {
 impl Default for ViewportConfig {
     fn default() -> Self {
         Self {
+            pan_mode: PanMode::CameraRoam,
+            roam_sensitivity: 4.0,
             zoom_sensitivity: 1.15,
             invert_scroll_zoom: false,
             show_grid: true,
@@ -92,10 +127,11 @@ impl Default for ViewportConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceConfig {
     pub theme: ThemeMode,
+    pub default_render_mode: DefaultRenderMode,
     pub default_layer_opacity: f32,
 }
 
@@ -103,7 +139,101 @@ impl Default for AppearanceConfig {
     fn default() -> Self {
         Self {
             theme: ThemeMode::Dark,
+            default_render_mode: DefaultRenderMode::CamXRay,
             default_layer_opacity: 0.85,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayerColorsConfig {
+    pub copper_top: [u8; 3],
+    pub copper_bottom: [u8; 3],
+    pub copper_inner: [[u8; 3]; 6],
+    pub solder_mask_top: [u8; 3],
+    pub solder_mask_bottom: [u8; 3],
+    pub silkscreen_top: [u8; 3],
+    pub silkscreen_bottom: [u8; 3],
+    pub paste_top: [u8; 3],
+    pub paste_bottom: [u8; 3],
+    pub outline: [u8; 3],
+    pub drill_plated: [u8; 3],
+    pub drill_non_plated: [u8; 3],
+    pub component: [u8; 3],
+    pub v_score: [u8; 3],
+    pub drawing: [u8; 3],
+    pub unknown: [u8; 3],
+}
+
+impl Default for LayerColorsConfig {
+    fn default() -> Self {
+        Self {
+            copper_top: [224, 82, 72],
+            copper_bottom: [72, 138, 224],
+            copper_inner: [
+                [214, 162, 54],  // Gold
+                [92, 184, 132],  // Emerald
+                [178, 108, 214], // Violet
+                [214, 122, 64],  // Amber
+                [76, 184, 196],  // Cyan
+                [196, 108, 148], // Rose
+            ],
+            solder_mask_top: [140, 88, 188],
+            solder_mask_bottom: [88, 168, 138],
+            silkscreen_top: [238, 232, 178],
+            silkscreen_bottom: [180, 214, 232],
+            paste_top: [196, 196, 204],
+            paste_bottom: [152, 162, 176],
+            outline: [242, 212, 68],
+            drill_plated: [240, 240, 244],
+            drill_non_plated: [240, 160, 68],
+            component: [116, 206, 228],
+            v_score: [242, 132, 196],
+            drawing: [142, 152, 166],
+            unknown: [170, 170, 170],
+        }
+    }
+}
+
+impl LayerColorsConfig {
+    /// Resolve the configured default RGB color for a given [`LayerRole`].
+    pub fn color_for_role(&self, role: LayerRole) -> [u8; 3] {
+        match role {
+            LayerRole::Copper {
+                side: CopperSide::Top,
+                ..
+            } => self.copper_top,
+            LayerRole::Copper {
+                side: CopperSide::Bottom,
+                ..
+            } => self.copper_bottom,
+            LayerRole::Copper {
+                side: CopperSide::Inner,
+                index,
+                ..
+            } => self.copper_inner[(index as usize) % self.copper_inner.len()],
+            LayerRole::SolderMask {
+                side: Side::Top, ..
+            } => self.solder_mask_top,
+            LayerRole::SolderMask {
+                side: Side::Bottom, ..
+            } => self.solder_mask_bottom,
+            LayerRole::Silkscreen {
+                side: Side::Top, ..
+            } => self.silkscreen_top,
+            LayerRole::Silkscreen {
+                side: Side::Bottom, ..
+            } => self.silkscreen_bottom,
+            LayerRole::Paste { side: Side::Top } => self.paste_top,
+            LayerRole::Paste { side: Side::Bottom } => self.paste_bottom,
+            LayerRole::Outline { .. } => self.outline,
+            LayerRole::Drill { plated: true, .. } => self.drill_plated,
+            LayerRole::Drill { plated: false, .. } => self.drill_non_plated,
+            LayerRole::Component { .. } => self.component,
+            LayerRole::VScore { .. } => self.v_score,
+            LayerRole::Drawing(_) => self.drawing,
+            LayerRole::Unknown => self.unknown,
         }
     }
 }
@@ -121,6 +251,7 @@ pub struct UserConfig {
     pub units: UnitsConfig,
     pub viewport: ViewportConfig,
     pub appearance: AppearanceConfig,
+    pub layer_colors: LayerColorsConfig,
     pub recent_imports: Vec<RecentImport>,
 }
 
@@ -233,5 +364,44 @@ mod tests {
         let decoded: UserConfig = toml::from_str(&encoded).expect("deserialize config");
         assert_eq!(decoded.keybindings.fit_view, "F");
         assert_eq!(decoded.units.primary, DisplayUnit::Mm);
+        assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);
+        assert!((decoded.viewport.roam_sensitivity - 4.0).abs() < 1e-6);
+        assert_eq!(
+            decoded.appearance.default_render_mode,
+            DefaultRenderMode::CamXRay
+        );
+        assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
+    }
+
+    #[test]
+    fn legacy_config_toml_loads_with_new_defaults() {
+        let legacy = r#"
+[units]
+primary = "mil"
+mm_decimals = 4
+
+[viewport]
+zoom_sensitivity = 1.25
+invert_scroll_zoom = true
+show_grid = false
+
+[appearance]
+theme = "light"
+default_layer_opacity = 0.75
+"#;
+        let decoded: UserConfig = toml::from_str(legacy).expect("deserialize legacy config");
+        assert_eq!(decoded.units.primary, DisplayUnit::Mil);
+        assert_eq!(decoded.units.mm_decimals, 4);
+        assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);
+        assert!((decoded.viewport.roam_sensitivity - 4.0).abs() < 1e-6);
+        assert_eq!(decoded.viewport.zoom_sensitivity, 1.25);
+        assert!(decoded.viewport.invert_scroll_zoom);
+        assert!(!decoded.viewport.show_grid);
+        assert_eq!(decoded.appearance.theme, ThemeMode::Light);
+        assert_eq!(
+            decoded.appearance.default_render_mode,
+            DefaultRenderMode::CamXRay
+        );
+        assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
     }
 }

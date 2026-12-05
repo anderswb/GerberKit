@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use egui::{Color32, Key, Pos2, Rect, Sense};
 use pcb_geom::{
-    EdgeGapResult, LayerSpatialIndex, SnapTarget, find_nearest_snap_indexed, min_edge_gap,
+    EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget, find_nearest_snap_indexed,
+    min_edge_gap,
 };
 use pcb_import::allegro::AllegroCompanionData;
 use pcb_import::excellon::parse_excellon_with_companion;
@@ -22,23 +23,27 @@ use pcb_render::{
 };
 use rayon::prelude::*;
 
-use crate::config::{DisplayUnit, ThemeMode, UserConfig};
+use crate::component::{expand_selection_group, resolve_component_selection};
+use crate::config::{DisplayUnit, PanMode, ThemeMode, UserConfig};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    DrillsAndAperturesStats, LayerPanelAction, LayerPreset, NcLayerSource, PaletteAction,
-    ToolHighlight, apply_layer_preset, collect_highlighted_features,
-    format_selected_feature_summary, primitive_kind_title, show_command_palette,
-    show_drills_and_apertures_panel, show_inspector_panel, show_layers_panel,
+    DrillsAndAperturesStats, InspectorAction, LayerPanelAction, LayerPreset, NcLayerSource,
+    NetsPanelAction, NetsPanelFilter, PaletteAction, ToolHighlight, apply_layer_preset,
+    collect_highlighted_features, format_selected_feature_summary, primitive_kind_title,
+    show_command_palette, show_drills_and_apertures_panel, show_inspector_panel, show_layers_panel,
+    show_nets_panel,
 };
+use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
 use crate::viewport::{
     BoardViewportCallback, init_gpu_resource, paint_edge_gap_ruler, paint_feature_highlights,
-    paint_grid, paint_p2p_ruler, paint_snap_indicator, screen_to_world,
+    paint_grid, paint_netlist_overlay, paint_p2p_ruler, paint_snap_indicator, screen_to_world,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LeftTab {
     Layers,
     DrillsAndApertures,
+    Nets,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,9 +53,17 @@ enum RulerMode {
     MinEdgeGap,
 }
 
+#[derive(Debug, Default)]
+struct RoamPanState {
+    active: bool,
+    /// Pointer position (in egui logical points) where MMB was pressed so we can restore it on release.
+    anchor_pos: Option<Pos2>,
+}
+
 struct CompletedImport {
     board: Board,
     spatial_indices: Vec<LayerSpatialIndex>,
+    netlist_index: Option<NetlistSpatialIndex>,
     nc_sources: Vec<Option<NcLayerSource>>,
     companion: AllegroCompanionData,
     mode: ImportMode,
@@ -63,6 +76,7 @@ pub struct GerberToolkitApp {
     layer_revs: Vec<u64>,
     layer_displays: Vec<LayerDisplay>,
     spatial_indices: Vec<LayerSpatialIndex>,
+    netlist_index: Option<NetlistSpatialIndex>,
     nc_sources: Vec<Option<NcLayerSource>>,
     companion: AllegroCompanionData,
 
@@ -82,6 +96,7 @@ pub struct GerberToolkitApp {
     needs_fit_on_next_frame: bool,
     render_mode: RenderMode,
     realistic_style: RealisticStyle,
+    roam_pan: RoamPanState,
 
     // Panels & tools
     show_toolbar: bool,
@@ -96,6 +111,7 @@ pub struct GerberToolkitApp {
     format_popover_layer: Option<usize>,
 
     // Modals & status feedback
+    settings_dialog: SettingsDialogState,
     shortcuts_modal_open: bool,
     about_modal_open: bool,
     gpu_info: Option<wgpu::AdapterInfo>,
@@ -112,6 +128,13 @@ pub struct GerberToolkitApp {
     highlight_zoom_cursor: usize,
     cached_stats_key: Option<(u64, Vec<u64>)>,
     cached_stats: DrillsAndAperturesStats,
+
+    // IPC-D-356 / Logical Netlist UI state
+    selected_net: Option<u32>,
+    nets_search: String,
+    nets_filter: NetsPanelFilter,
+    show_ipc356_overlay: bool,
+    show_ipc356_ratsnest: bool,
 
     // Dual-mode measurement ruler
     ruler_mode: RulerMode,
@@ -151,6 +174,8 @@ impl GerberToolkitApp {
             startup_warnings.push(w);
         }
 
+        let initial_render_mode = config.appearance.default_render_mode.to_render_mode();
+
         Self {
             config,
             board: None,
@@ -158,6 +183,7 @@ impl GerberToolkitApp {
             layer_revs: Vec::new(),
             layer_displays: Vec::new(),
             spatial_indices: Vec::new(),
+            netlist_index: None,
             nc_sources: Vec::new(),
             companion: AllegroCompanionData::default(),
             pending_import: None,
@@ -171,8 +197,9 @@ impl GerberToolkitApp {
             last_viewport_rect: Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0)),
             last_ppp: 1.0,
             needs_fit_on_next_frame: false,
-            render_mode: RenderMode::CamXRay,
+            render_mode: initial_render_mode,
             realistic_style: RealisticStyle::default(),
+            roam_pan: RoamPanState::default(),
             show_toolbar: true,
             left_tab: LeftTab::Layers,
             left_drawer_open: true,
@@ -183,6 +210,7 @@ impl GerberToolkitApp {
             solo_layer: None,
             pre_solo_visibility: Vec::new(),
             format_popover_layer: None,
+            settings_dialog: SettingsDialogState::default(),
             shortcuts_modal_open: false,
             about_modal_open: false,
             gpu_info,
@@ -195,6 +223,11 @@ impl GerberToolkitApp {
             highlight_zoom_cursor: 0,
             cached_stats_key: None,
             cached_stats: DrillsAndAperturesStats::default(),
+            selected_net: None,
+            nets_search: String::new(),
+            nets_filter: NetsPanelFilter::Named,
+            show_ipc356_overlay: false,
+            show_ipc356_ratsnest: true,
             ruler_mode: RulerMode::Off,
             p2p_start: None,
             p2p_end: None,
@@ -289,9 +322,15 @@ impl GerberToolkitApp {
                         .map(|l| nc_by_file.get(&l.source_filename).cloned())
                         .collect();
 
+                    let netlist_index = board
+                        .netlist
+                        .as_ref()
+                        .map(NetlistSpatialIndex::from_netlist);
+
                     CompletedImport {
                         board,
                         spatial_indices,
+                        netlist_index,
                         nc_sources,
                         companion: plan.companion.clone(),
                         mode,
@@ -317,6 +356,7 @@ impl GerberToolkitApp {
             Ok(mut done) => {
                 let default_opacity = self.config.appearance.default_layer_opacity.clamp(0.05, 1.0);
                 for layer in &mut done.board.layers {
+                    layer.display.color_rgb = self.config.layer_colors.color_for_role(layer.role);
                     layer.display.opacity = default_opacity;
                 }
 
@@ -330,6 +370,8 @@ impl GerberToolkitApp {
                     self.layer_revs = vec![1; n];
                     self.layer_displays = layer_displays;
                     self.spatial_indices = done.spatial_indices;
+                    self.netlist_index = done.netlist_index;
+                    self.selected_net = None;
                     self.nc_sources = done.nc_sources;
                     self.companion = done.companion;
                     self.expanded_layers = vec![false; n];
@@ -389,6 +431,11 @@ impl GerberToolkitApp {
                         }
                     }
                     self.board_gen = self.board_gen.wrapping_add(1);
+                    self.netlist_index = board
+                        .netlist
+                        .as_ref()
+                        .map(NetlistSpatialIndex::from_netlist);
+                    self.selected_net = None;
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
                 }
@@ -479,7 +526,46 @@ impl GerberToolkitApp {
         self.format_popover_layer = None;
         self.cached_stats_key = None;
         self.cached_stats = DrillsAndAperturesStats::default();
+        self.netlist_index = None;
+        self.selected_net = None;
         self.clear_selection_and_tools();
+    }
+
+    fn fit_net_to_view(&mut self, net_idx: u32) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let Some(nl) = &board.netlist else {
+            return;
+        };
+        let Some(net) = nl.nets.get(net_idx as usize) else {
+            return;
+        };
+        let mut bb: Option<pcb_ir::BBoxNm> = None;
+        for &pi in &net.padstack_indices {
+            if let Some(ps) = nl.padstacks.get(pi as usize) {
+                let pbb = pcb_ir::BBoxNm::from_point(nl.registered_position(ps));
+                bb = Some(match bb {
+                    Some(acc) => acc.union(pbb),
+                    None => pbb,
+                });
+            }
+        }
+        let Some(bb) = bb else {
+            return;
+        };
+        if bb.width() < 500_000 && bb.height() < 500_000 {
+            self.jump_camera_to(bb.center());
+        } else {
+            let w_px = (self.last_viewport_rect.width() * self.last_ppp).max(1.0) as f64;
+            let h_px = (self.last_viewport_rect.height() * self.last_ppp).max(1.0) as f64;
+            let pad = (bb.width().max(bb.height()) as i64 / 5).max(1_000_000);
+            let padded = pcb_ir::BBoxNm {
+                min: PointNm::new(bb.min.x - pad, bb.min.y - pad),
+                max: PointNm::new(bb.max.x + pad, bb.max.y + pad),
+            };
+            self.camera.fit_bbox(padded, w_px, h_px, 0.08);
+        }
     }
 
     fn reload_board(&mut self, ctx: egui::Context) {
@@ -602,6 +688,63 @@ impl GerberToolkitApp {
         }
     }
 
+    fn apply_layer_colors_to_loaded_board(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        for (layer, disp) in board.layers.iter().zip(self.layer_displays.iter_mut()) {
+            disp.color_rgb = self.config.layer_colors.color_for_role(layer.role);
+        }
+        self.show_toast("Applied layer color palette to loaded board");
+    }
+
+    fn apply_opacity_to_loaded_board(&mut self) {
+        let opacity = self.config.appearance.default_layer_opacity.clamp(0.05, 1.0);
+        for disp in &mut self.layer_displays {
+            disp.opacity = opacity;
+        }
+        self.show_toast(format!(
+            "Applied {:.0}% opacity to loaded board",
+            opacity * 100.0
+        ));
+    }
+
+    fn any_modal_open(&self) -> bool {
+        self.settings_dialog.open
+            || self.shortcuts_modal_open
+            || self.about_modal_open
+            || self.palette_open
+            || self.import_dialog.open
+    }
+
+    fn begin_camera_roam(&mut self, ctx: &egui::Context, anchor_pos: Pos2) {
+        self.roam_pan.active = true;
+        self.roam_pan.anchor_pos = Some(anchor_pos);
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
+        #[cfg(target_os = "windows")]
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(
+            egui::CursorGrab::Confined,
+        ));
+        #[cfg(not(target_os = "windows"))]
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(
+            egui::CursorGrab::Locked,
+        ));
+    }
+
+    fn end_camera_roam(&mut self, ctx: &egui::Context, restore_cursor: bool) {
+        if !self.roam_pan.active {
+            return;
+        }
+        self.roam_pan.active = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
+        if restore_cursor && let Some(anchor) = self.roam_pan.anchor_pos.take() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(anchor));
+        } else {
+            self.roam_pan.anchor_pos = None;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(true));
+    }
+
     fn exit_solo_mode(&mut self) {
         if self.solo_layer.is_some() {
             for (i, disp) in self.layer_displays.iter_mut().enumerate() {
@@ -641,7 +784,7 @@ impl GerberToolkitApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.egui_wants_keyboard_input() {
+        if ctx.egui_wants_keyboard_input() || self.settings_dialog.is_capturing_key() {
             return;
         }
         let kb = self.config.keybindings.clone();
@@ -677,7 +820,11 @@ impl GerberToolkitApp {
             return;
         }
         if ctx.input(|i| i.modifiers.command && !i.modifiers.shift && !i.modifiers.alt && i.key_pressed(Key::Comma)) {
-            self.open_config_file();
+            if self.settings_dialog.open {
+                self.settings_dialog.cancel_and_close();
+            } else {
+                self.settings_dialog.open = true;
+            }
             return;
         }
         if shortcut_pressed(ctx, "Ctrl+B") {
@@ -712,7 +859,11 @@ impl GerberToolkitApp {
             return;
         }
         if shortcut_pressed(ctx, &kb.cancel) {
-            if self.shortcuts_modal_open {
+            if self.roam_pan.active {
+                self.end_camera_roam(ctx, true);
+            } else if self.settings_dialog.handle_escape() {
+                // handled
+            } else if self.shortcuts_modal_open {
                 self.shortcuts_modal_open = false;
             } else if self.about_modal_open {
                 self.about_modal_open = false;
@@ -1013,11 +1164,11 @@ impl GerberToolkitApp {
 
                 ui.separator();
                 if ui
-                    .add(egui::Button::new("Open config.toml...").shortcut_text("Ctrl+,"))
+                    .add(egui::Button::new("Settings...").shortcut_text("Ctrl+,"))
                     .clicked()
                 {
                     ui.close();
-                    self.open_config_file();
+                    self.settings_dialog.open = true;
                 }
             });
 
@@ -1065,6 +1216,8 @@ impl GerberToolkitApp {
                 {
                     let _ = self.config.save();
                 }
+                ui.checkbox(&mut self.show_ipc356_overlay, "IPC-356 Test Points");
+                ui.checkbox(&mut self.show_ipc356_ratsnest, "Selected Net Ratsnest");
 
                 ui.menu_button("Units", |ui| {
                     if ui
@@ -1355,7 +1508,7 @@ impl GerberToolkitApp {
                             ("Command Palette", &kb.command_palette),
                             ("Copy Cursor Coordinates", "Ctrl+Shift+C"),
                             ("Copy Selected Feature", "Ctrl+C"),
-                            ("Open config.toml", "Ctrl+,"),
+                            ("Open Settings", "Ctrl+,"),
                             ("Fit Board to View", &kb.fit_view),
                             ("Zoom In / Out", "+ / -"),
                             ("Flip View (Top / Bottom)", &kb.flip_view),
@@ -1368,7 +1521,13 @@ impl GerberToolkitApp {
                             ("Toggle Left Drawer", "Ctrl+B"),
                             ("Toggle Diagnostics", "Ctrl+J"),
                             ("Clear Selection / Close Popup", &kb.cancel),
-                            ("Pan Canvas", "Middle / Right Drag or Space+Drag"),
+                            (
+                                "Pan Canvas",
+                                match self.config.viewport.pan_mode {
+                                    PanMode::CameraRoam => "Hold Middle Mouse (Camera Roam)",
+                                    PanMode::CanvasDrag => "Middle Mouse Drag (Canvas Drag)",
+                                },
+                            ),
                         ];
                         for &(action, keys) in rows {
                             ui.label(action);
@@ -1378,10 +1537,10 @@ impl GerberToolkitApp {
                     });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.weak("Customizable bindings live in config.toml.");
+                    ui.weak("Customize shortcuts and mouse controls in Settings.");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Open config.toml").clicked() {
-                            self.open_config_file();
+                        if ui.button("Open Settings...").clicked() {
+                            self.settings_dialog.open = true;
                         }
                     });
                 });
@@ -1757,6 +1916,17 @@ impl eframe::App for GerberToolkitApp {
                         self.left_tab = LeftTab::DrillsAndApertures;
                         self.left_drawer_open = true;
                     }
+                    if ui
+                        .selectable_label(
+                            self.left_drawer_open && self.left_tab == LeftTab::Nets,
+                            "N",
+                        )
+                        .on_hover_text("Nets & Test Points (IPC-356)")
+                        .clicked()
+                    {
+                        self.left_tab = LeftTab::Nets;
+                        self.left_drawer_open = true;
+                    }
                     ui.separator();
                     if ui
                         .button(if self.left_drawer_open { "<<" } else { ">>" })
@@ -1765,6 +1935,20 @@ impl eframe::App for GerberToolkitApp {
                     {
                         self.left_drawer_open = !self.left_drawer_open;
                     }
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                        ui.add_space(4.0);
+                        if ui
+                            .selectable_label(self.settings_dialog.open, "⚙")
+                            .on_hover_text("Settings (Ctrl+,)")
+                            .clicked()
+                        {
+                            if self.settings_dialog.open {
+                                self.settings_dialog.cancel_and_close();
+                            } else {
+                                self.settings_dialog.open = true;
+                            }
+                        }
+                    });
                 });
             });
 
@@ -1772,6 +1956,7 @@ impl eframe::App for GerberToolkitApp {
         if self.left_drawer_open {
             let mut layer_actions = Vec::new();
             let mut jump_to_highlight: Option<PointNm> = None;
+            let mut nets_action: Option<NetsPanelAction> = None;
 
             egui::Panel::left("left_drawer")
                 .resizable(true)
@@ -1826,6 +2011,21 @@ impl eframe::App for GerberToolkitApp {
                             ui.weak("No drill tools or apertures loaded.");
                         }
                     }
+                    LeftTab::Nets => {
+                        if let Some(board) = &self.board {
+                            nets_action = show_nets_panel(
+                                ui,
+                                board,
+                                self.selected_net,
+                                &mut self.nets_search,
+                                &mut self.nets_filter,
+                            );
+                        } else {
+                            ui.strong("Nets & Test Points");
+                            ui.separator();
+                            ui.weak("No board loaded.");
+                        }
+                    }
                 });
 
             if !layer_actions.is_empty() {
@@ -1834,28 +2034,53 @@ impl eframe::App for GerberToolkitApp {
             if let Some(pt) = jump_to_highlight {
                 self.jump_camera_to(pt);
             }
+            if let Some(act) = nets_action {
+                match act {
+                    NetsPanelAction::SelectNet(ni) => {
+                        self.selected_net = Some(ni);
+                    }
+                    NetsPanelAction::ClearNet => {
+                        self.selected_net = None;
+                    }
+                    NetsPanelAction::FitNet(ni) => {
+                        self.selected_net = Some(ni);
+                        self.fit_net_to_view(ni);
+                    }
+                    NetsPanelAction::JumpToPoint(pt) => {
+                        self.jump_camera_to(pt);
+                    }
+                }
+            }
         }
 
         // Collapsible right Inspector dock
         if self.inspector_open {
-            let mut inspector_cycle: Option<isize> = None;
+            let mut inspector_action: Option<InspectorAction> = None;
             egui::Panel::right("right_inspector")
                 .resizable(true)
                 .default_size(280.0)
                 .show(ui, |ui| {
-                    inspector_cycle = show_inspector_panel(
+                    inspector_action = show_inspector_panel(
                         ui,
                         self.board.as_deref(),
                         &self.layer_displays,
                         &self.overlap_stack,
                         self.overlap_index,
+                        self.netlist_index.as_ref(),
                     );
                 });
-            if let Some(delta) = inspector_cycle
-                && !self.overlap_stack.is_empty()
-            {
-                let n = self.overlap_stack.len() as isize;
-                self.overlap_index = (self.overlap_index as isize + delta).rem_euclid(n) as usize;
+            match inspector_action {
+                Some(InspectorAction::CycleOverlap(delta)) if !self.overlap_stack.is_empty() => {
+                    let n = self.overlap_stack.len() as isize;
+                    self.overlap_index =
+                        (self.overlap_index as isize + delta).rem_euclid(n) as usize;
+                }
+                Some(InspectorAction::SelectNet(ni)) => {
+                    self.selected_net = Some(ni);
+                    self.left_tab = LeftTab::Nets;
+                    self.left_drawer_open = true;
+                }
+                _ => {}
             }
         }
 
@@ -1874,6 +2099,9 @@ impl eframe::App for GerberToolkitApp {
                 }
 
                 if self.board.is_none() {
+                    if self.roam_pan.active {
+                        self.end_camera_roam(&ctx, true);
+                    }
                     ui.centered_and_justified(|ui| {
                         ui.vertical_centered(|ui| {
                             ui.heading("Gerber Toolkit");
@@ -1886,8 +2114,35 @@ impl eframe::App for GerberToolkitApp {
 
                 let response = ui.allocate_rect(rect, Sense::click_and_drag());
 
-                // Cursor world tracking + magnetic snap preview for P2P ruler
-                if let Some(pointer) = response.hover_pos() {
+                // Safety invariant: always exit Camera Roam if window loses focus, modal opens,
+                // pan mode switched away, or Middle Mouse Button is released.
+                let (window_focused, mmb_down, mmb_pressed, raw_mouse_delta) = ctx.input(|i| {
+                    let mut raw = egui::Vec2::ZERO;
+                    for ev in &i.events {
+                        if let egui::Event::MouseMoved(d) = ev {
+                            raw += *d;
+                        }
+                    }
+                    (
+                        i.focused,
+                        i.pointer.button_down(egui::PointerButton::Middle),
+                        i.pointer.button_pressed(egui::PointerButton::Middle),
+                        raw,
+                    )
+                });
+                if self.roam_pan.active
+                    && (!window_focused
+                        || !mmb_down
+                        || self.any_modal_open()
+                        || self.config.viewport.pan_mode != PanMode::CameraRoam)
+                {
+                    self.end_camera_roam(&ctx, window_focused);
+                }
+
+                // Cursor world tracking + magnetic snap preview for P2P ruler (paused during Camera Roam)
+                if !self.roam_pan.active
+                    && let Some(pointer) = response.hover_pos()
+                {
                     let world_pt = screen_to_world(pointer, &self.camera, rect, ppp);
                     self.cursor_world_nm = world_pt;
 
@@ -1908,7 +2163,7 @@ impl eframe::App for GerberToolkitApp {
                 }
 
                 // Smooth cursor-centered scroll zoom
-                if response.hovered() {
+                if !self.roam_pan.active && response.hovered() {
                     let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
                     if scroll_y.abs() > 0.01
                         && let Some(pointer) = response.hover_pos()
@@ -1928,21 +2183,44 @@ impl eframe::App for GerberToolkitApp {
                     }
                 }
 
-                // Pan: middle-click, right-click, or Space + Left-click drag
-                let space_held = ui.input(|i| i.key_down(Key::Space));
-                let panning = response.dragged_by(egui::PointerButton::Middle)
-                    || response.dragged_by(egui::PointerButton::Secondary)
-                    || (space_held && response.dragged_by(egui::PointerButton::Primary));
-                if panning {
-                    let delta = response.drag_delta();
-                    let flip = if self.camera.flipped_x { -1.0 } else { 1.0 };
-                    self.camera.center_x_nm -=
-                        (delta.x * ppp) as f64 * self.camera.nm_per_pixel * flip;
-                    self.camera.center_y_nm += (delta.y * ppp) as f64 * self.camera.nm_per_pixel;
+                // Pan: Middle Mouse Button ONLY in all modes
+                let flip = if self.camera.flipped_x { -1.0 } else { 1.0 };
+                match self.config.viewport.pan_mode {
+                    PanMode::CameraRoam => {
+                        if !self.roam_pan.active
+                            && mmb_pressed
+                            && !self.any_modal_open()
+                            && let Some(pointer) = response.hover_pos()
+                        {
+                            self.begin_camera_roam(&ctx, pointer);
+                        } else if self.roam_pan.active && raw_mouse_delta != egui::Vec2::ZERO {
+                            let roam_sens =
+                                self.config.viewport.roam_sensitivity.clamp(0.5, 10.0) as f64;
+                            let scale = self.camera.nm_per_pixel * roam_sens;
+                            // Camera Roam: moving mouse up (-y) moves view up (+center_y);
+                            // moving mouse right (+x) moves view right (+center_x, flipped when bottom view).
+                            self.camera.center_x_nm += raw_mouse_delta.x as f64 * scale * flip;
+                            self.camera.center_y_nm -= raw_mouse_delta.y as f64 * scale;
+                            #[cfg(target_os = "windows")]
+                            ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(
+                                rect.center(),
+                            ));
+                        }
+                    }
+                    PanMode::CanvasDrag => {
+                        // Canvas Drag always moves 1:1 with the cursor (1.0x).
+                        if response.dragged_by(egui::PointerButton::Middle) {
+                            let delta = response.drag_delta();
+                            self.camera.center_x_nm -=
+                                (delta.x * ppp) as f64 * self.camera.nm_per_pixel * flip;
+                            self.camera.center_y_nm +=
+                                (delta.y * ppp) as f64 * self.camera.nm_per_pixel;
+                        }
+                    }
                 }
 
-                // Click / double-click interactions (when not Space-panning)
-                if !space_held
+                // Click / double-click interactions
+                if !self.roam_pan.active
                     && response.double_clicked_by(egui::PointerButton::Primary)
                     && let Some(pos) = response.interact_pointer_pos()
                 {
@@ -1955,7 +2233,7 @@ impl eframe::App for GerberToolkitApp {
                             self.overlap_popup_pos = Some(pos);
                         }
                     }
-                } else if !space_held
+                } else if !self.roam_pan.active
                     && response.clicked_by(egui::PointerButton::Primary)
                     && let Some(pos) = response.interact_pointer_pos()
                 {
@@ -2053,50 +2331,66 @@ impl eframe::App for GerberToolkitApp {
                         paint_feature_highlights(
                             &painter,
                             board,
+                            &self.layer_displays,
                             &self.highlighted_features,
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(255, 210, 60),
-                            Color32::from_rgba_unmultiplied(255, 210, 60, 45),
+                            Color32::from_rgb(255, 215, 75),
                         );
                     }
 
                     // 4. Selected feature highlight (and Edge-Gap A/B features)
                     if let Some(&sel) = self.overlap_stack.get(self.overlap_index) {
+                        let sel_group = expand_selection_group(board, sel);
                         paint_feature_highlights(
                             &painter,
                             board,
-                            &[sel],
+                            &self.layer_displays,
+                            &sel_group,
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(80, 220, 255),
-                            Color32::from_rgba_unmultiplied(80, 220, 255, 55),
+                            Color32::from_rgb(120, 235, 255),
                         );
                     }
                     if let Some(fa) = self.gap_feature_a {
                         paint_feature_highlights(
                             &painter,
                             board,
+                            &self.layer_displays,
                             &[fa],
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(110, 255, 140),
-                            Color32::from_rgba_unmultiplied(110, 255, 140, 45),
+                            Color32::from_rgb(120, 255, 150),
                         );
                     }
                     if let Some(fb) = self.gap_feature_b {
                         paint_feature_highlights(
                             &painter,
                             board,
+                            &self.layer_displays,
                             &[fb],
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(110, 255, 140),
-                            Color32::from_rgba_unmultiplied(110, 255, 140, 45),
+                            Color32::from_rgb(120, 255, 150),
+                        );
+                    }
+
+                    // 4.5. IPC-D-356 test-point markers, selected-net halo & MST ratsnest
+                    if self.show_ipc356_overlay || self.selected_net.is_some() {
+                        paint_netlist_overlay(
+                            &painter,
+                            board,
+                            self.netlist_index.as_ref(),
+                            self.show_ipc356_overlay,
+                            self.selected_net,
+                            self.show_ipc356_ratsnest,
+                            &self.camera,
+                            rect,
+                            ppp,
                         );
                     }
 
@@ -2138,24 +2432,38 @@ impl eframe::App for GerberToolkitApp {
                             let Some(prim) = layer.primitives.get(pi) else {
                                 continue;
                             };
-                            let net_s = if prim.meta_id.is_none() {
-                                String::new()
-                            } else {
-                                match &board.meta.get(prim.meta_id).nets {
-                                    NetRef::Nets(syms) => syms
-                                        .first()
-                                        .and_then(|&s| board.interner.resolve(s))
-                                        .map(|n| format!(" [{n}]"))
-                                        .unwrap_or_default(),
-                                    _ => String::new(),
+                            let label = if let Some(comp) =
+                                resolve_component_selection(board, li, pi)
+                            {
+                                if let Some(refdes) = &comp.refdes {
+                                    format!(
+                                        "{} — {refdes} ({})",
+                                        comp.part_kind.label(),
+                                        layer.name
+                                    )
+                                } else {
+                                    format!("{} — {}", comp.part_kind.label(), layer.name)
                                 }
+                            } else {
+                                let net_s = if prim.meta_id.is_none() {
+                                    String::new()
+                                } else {
+                                    match &board.meta.get(prim.meta_id).nets {
+                                        NetRef::Nets(syms) => syms
+                                            .first()
+                                            .and_then(|&s| board.interner.resolve(s))
+                                            .map(|n| format!(" [{n}]"))
+                                            .unwrap_or_default(),
+                                        _ => String::new(),
+                                    }
+                                };
+                                format!(
+                                    "{} — {}{}",
+                                    primitive_kind_title(&prim.kind),
+                                    layer.name,
+                                    net_s
+                                )
                             };
-                            let label = format!(
-                                "{} — {}{}",
-                                primitive_kind_title(&prim.kind),
-                                layer.name,
-                                net_s
-                            );
                             let selected = i == self.overlap_index;
                             let resp = ui.selectable_label(selected, label);
                             if resp.hovered() {
@@ -2197,7 +2505,41 @@ impl eframe::App for GerberToolkitApp {
                     self.overlap_index = 0;
                     self.jump_camera_to(pt);
                 }
+                PaletteAction::OpenSettings => {
+                    self.settings_dialog.open = true;
+                }
+                PaletteAction::SelectNet(ni) => {
+                    self.selected_net = Some(ni);
+                    self.left_tab = LeftTab::Nets;
+                    self.left_drawer_open = true;
+                    self.fit_net_to_view(ni);
+                }
             }
+        }
+
+        // Settings dialog modal (Edit -> Settings... / Ctrl+,)
+        let settings_outcome = show_settings_dialog(
+            &ctx,
+            &mut self.settings_dialog,
+            &mut self.config,
+            self.board.is_some(),
+        );
+        if let Some(theme) = settings_outcome.theme_changed {
+            self.apply_theme(&ctx, theme);
+        } else if settings_outcome.saved {
+            let _ = self.config.save();
+        }
+        if settings_outcome.apply_layer_colors_to_board {
+            self.apply_layer_colors_to_loaded_board();
+        }
+        if settings_outcome.apply_opacity_to_board {
+            self.apply_opacity_to_loaded_board();
+        }
+        if settings_outcome.saved {
+            self.show_toast("Settings saved");
+        }
+        if settings_outcome.open_config_file {
+            self.open_config_file();
         }
 
         // Import Review modal dialog -> launches parallel background import thread

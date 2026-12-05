@@ -3,13 +3,16 @@
 use std::collections::BTreeMap;
 
 use egui::Color32;
+use pcb_geom::NetlistSpatialIndex;
 use pcb_import::{ExcellonFormat, Units, ZeroSuppression};
 use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{
     ApertureId, ApertureShape, Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity,
-    Layer, LayerDisplay, LayerRole, LayerSpan, NetRef, PointNm, PrimitiveKind, Side,
+    Layer, LayerDisplay, LayerRole, LayerSpan, MountType, NetKind, NetRef, NetlistSourceKind,
+    PointNm, PrimitiveKind, ResolvedLayer, Side,
 };
 
+use crate::component::resolve_component_selection;
 use crate::import_dialog::role_short_label;
 
 /// Active highlight selection from the Drills & Apertures view.
@@ -560,27 +563,35 @@ pub fn collect_highlighted_features(
     out
 }
 
-/// Draw the right-hand Feature Inspector dock with `Hit i/N` overlap pager and X2/X3 metadata.
-/// Returns `Some(delta)` (`-1` or `+1`) if the user clicked Prev/Next on the overlap pager.
+/// Action returned by [`show_inspector_panel`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InspectorAction {
+    CycleOverlap(isize),
+    SelectNet(u32),
+}
+
+/// Draw the right-hand Feature Inspector dock with `Hit i/N` overlap pager, X2/X3 metadata,
+/// and spatial IPC-D-356 netlist cross-referencing.
 pub fn show_inspector_panel(
     ui: &mut egui::Ui,
     board: Option<&Board>,
     layer_displays: &[LayerDisplay],
     overlap_stack: &[(usize, usize)],
     overlap_index: usize,
-) -> Option<isize> {
-    let mut cycle_delta = None;
+    netlist_index: Option<&NetlistSpatialIndex>,
+) -> Option<InspectorAction> {
+    let mut action = None;
 
     ui.horizontal(|ui| {
         ui.strong("Inspector");
         if overlap_stack.len() > 1 {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button(">").on_hover_text("Next overlapping hit (Tab)").clicked() {
-                    cycle_delta = Some(1);
+                    action = Some(InspectorAction::CycleOverlap(1));
                 }
                 ui.monospace(format!("Hit {}/{}", overlap_index + 1, overlap_stack.len()));
                 if ui.small_button("<").on_hover_text("Prev overlapping hit (Shift+Tab)").clicked() {
-                    cycle_delta = Some(-1);
+                    action = Some(InspectorAction::CycleOverlap(-1));
                 }
             });
         }
@@ -588,15 +599,15 @@ pub fn show_inspector_panel(
     ui.separator();
 
     let (Some(board), Some(&(layer_idx, prim_idx))) = (board, overlap_stack.get(overlap_index)) else {
-        ui.weak("Click any feature on the canvas to inspect coordinates, aperture, and X2/X3 attributes.");
-        return cycle_delta;
+        ui.weak("Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata.");
+        return action;
     };
 
     let Some(layer) = board.layers.get(layer_idx) else {
-        return cycle_delta;
+        return action;
     };
     let Some(prim) = layer.primitives.get(prim_idx) else {
-        return cycle_delta;
+        return action;
     };
 
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -612,6 +623,399 @@ pub fn show_inspector_panel(
         ui.small(role_short_label(layer.role));
         ui.separator();
 
+        // If this is a component / PNP origin feature, surface Component info prominently at the top
+        // and tuck raw track/flash geometry under a collapsed details section.
+        if let Some(comp) = resolve_component_selection(board, layer_idx, prim_idx) {
+            if let Some(refdes) = &comp.refdes {
+                ui.heading(refdes);
+            } else {
+                ui.heading(comp.part_kind.label());
+            }
+            ui.colored_label(
+                Color32::from_rgb(120, 220, 255),
+                comp.part_kind.label(),
+            );
+            ui.add_space(4.0);
+
+            egui::Grid::new("inspector_component_grid")
+                .num_columns(2)
+                .spacing([12.0, 4.0])
+                .show(ui, |ui| {
+                    if let Some(pin) = &comp.pin_label {
+                        ui.weak("Pin");
+                        ui.strong(pin);
+                        ui.end_row();
+                    }
+                    if let Some(val) = &comp.value {
+                        ui.weak("Value");
+                        ui.strong(val);
+                        ui.end_row();
+                    }
+                    if let Some(ftp) = &comp.footprint {
+                        ui.weak("Footprint");
+                        ui.label(ftp);
+                        ui.end_row();
+                    }
+                    if let Some(mpn) = &comp.mpn {
+                        ui.weak("MPN");
+                        ui.label(mpn);
+                        ui.end_row();
+                    }
+                    if let Some(mount) = comp.mount {
+                        let mount_s = match mount {
+                            MountType::Smd => "SMD",
+                            MountType::ThroughHole => "Through-Hole",
+                            MountType::Pressfit => "Pressfit",
+                            MountType::Other => "Other",
+                        };
+                        ui.weak("Mount");
+                        ui.label(mount_s);
+                        ui.end_row();
+                    }
+                    if let Some(rot) = comp.rotation_deg {
+                        ui.weak("Rotation");
+                        ui.monospace(format!("{rot:.2}°"));
+                        ui.end_row();
+                    }
+                    if let Some(side) = comp.side_label {
+                        ui.weak("Side");
+                        ui.label(side);
+                        ui.end_row();
+                    }
+                    if let Some(h) = comp.height_nm {
+                        ui.weak("Height");
+                        ui.monospace(format!("{:.3} mm ({:.1} mil)", nm_to_mm(h), nm_to_mil(h)));
+                        ui.end_row();
+                    }
+                    if let Some(origin) = comp.origin_nm {
+                        ui.weak("Origin");
+                        ui.monospace(format!(
+                            "({:.3}, {:.3}) mm",
+                            nm_to_mm(origin.x),
+                            nm_to_mm(origin.y)
+                        ));
+                        ui.end_row();
+                        ui.weak("");
+                        ui.small(format!(
+                            "({:.2}, {:.2}) mil",
+                            nm_to_mil(origin.x),
+                            nm_to_mil(origin.y)
+                        ));
+                        ui.end_row();
+                    }
+                });
+
+            ui.add_space(6.0);
+            ui.separator();
+            egui::CollapsingHeader::new("Raw Geometry Details")
+                .default_open(false)
+                .show(ui, |ui| {
+                    show_raw_primitive_details(ui, board, layer, prim);
+                });
+        } else {
+            show_raw_primitive_details(ui, board, layer, prim);
+        }
+
+        // IPC-D-356 Logical Netlist Cross-Reference (enriches RS-274X pads, vias & drills!)
+        if let (Some(nl), Some(nl_idx)) = (&board.netlist, netlist_index) {
+            let query_pt = match &prim.kind {
+                PrimitiveKind::Flash { position, .. } => Some(*position),
+                PrimitiveKind::DrillHit { center, .. } => Some(*center),
+                _ => pcb_geom::compute_primitive_bbox(prim, layer).map(|b| b.center()),
+            };
+            if let Some(pt) = query_pt {
+                let matches = nl_idx.find_matching_padstacks(nl, pt, layer.role, 50_000);
+                if let Some(&ps_idx) = matches.first()
+                    && let Some(ps) = nl.padstacks.get(ps_idx)
+                    && let Some(net) = nl.nets.get(ps.net_idx as usize)
+                {
+                    ui.separator();
+                    ui.strong("IPC-356 Netlist");
+                    let net_name = board.interner.resolve(net.name).unwrap_or("?");
+                    ui.horizontal(|ui| {
+                        ui.label("Net:");
+                        if net.kind == NetKind::Unconnected {
+                            ui.weak("N/C (Unconnected)");
+                        } else if ui
+                            .link(egui::RichText::new(net_name).strong())
+                            .on_hover_text("Click to highlight this net on canvas")
+                            .clicked()
+                        {
+                            action = Some(InspectorAction::SelectNet(ps.net_idx));
+                        }
+                    });
+                    if !prim.meta_id.is_none()
+                        && let NetRef::Nets(syms) = &board.meta.get(prim.meta_id).nets
+                        && net.kind != NetKind::Unconnected
+                        && !syms.iter().any(|&s| {
+                            board
+                                .interner
+                                .resolve(s)
+                                .is_some_and(|x2| x2.eq_ignore_ascii_case(net_name))
+                        })
+                    {
+                        ui.colored_label(
+                            Color32::from_rgb(255, 190, 70),
+                            "Warning: Gerber X2 net differs from IPC-356",
+                        );
+                    }
+                    if ps.is_via {
+                        ui.label("Pin: VIA");
+                    } else if let Some(cs) = ps.component {
+                        let comp = board.interner.resolve(cs).unwrap_or("?");
+                        let pin = ps
+                            .pin
+                            .and_then(|p| board.interner.resolve(p))
+                            .unwrap_or("—");
+                        ui.label(format!("Pin: {comp}.{pin}"));
+                    }
+                    if let Some(first_pt) = ps.points.first() {
+                        let mask_str = match first_pt.solder_mask_open {
+                            Some(true) => "Mask Open",
+                            Some(false) => "Tented / Masked",
+                            None => "Mask Unknown",
+                        };
+                        let mid = if ps.is_midpoint { " · Midpoint" } else { "" };
+                        ui.small(format!(
+                            "Access: {:?} · {mask_str}{mid}",
+                            first_pt.resolved_layer
+                        ));
+                    }
+                    if let Some(h) = ps.hole {
+                        ui.small(format!(
+                            "IPC Drill: {:.3} mm ({})",
+                            nm_to_mm(h.diameter_nm),
+                            if h.plated { "PTH" } else { "NPTH" }
+                        ));
+                    }
+                }
+            }
+        }
+    });
+
+    action
+}
+
+/// Filter chips for the left-drawer Nets & Test Points panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NetsPanelFilter {
+    #[default]
+    Named,
+    All,
+    Unconnected,
+    Tooling,
+}
+
+/// Actions emitted by [`show_nets_panel`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetsPanelAction {
+    SelectNet(u32),
+    ClearNet,
+    FitNet(u32),
+    JumpToPoint(PointNm),
+}
+
+/// Draw the left-drawer Nets & Test Points browser for an imported IPC-D-356 / logical netlist.
+pub fn show_nets_panel(
+    ui: &mut egui::Ui,
+    board: &Board,
+    selected_net: Option<u32>,
+    search_query: &mut String,
+    filter: &mut NetsPanelFilter,
+) -> Option<NetsPanelAction> {
+    let mut action = None;
+
+    ui.horizontal(|ui| {
+        ui.strong("Nets & Test Points");
+        if selected_net.is_some()
+            && ui.small_button("Clear").clicked()
+        {
+            action = Some(NetsPanelAction::ClearNet);
+        }
+    });
+    ui.separator();
+
+    let Some(nl) = &board.netlist else {
+        ui.weak("No logical netlist loaded.");
+        ui.small("Import an IPC-D-356 / 356A / 356B (.ipc, .356, .d356) file alongside your Gerbers.");
+        return action;
+    };
+
+    // Compact summary header
+    let rev_str = match nl.source_kind {
+        Some(NetlistSourceKind::IpcD356) => "IPC-D-356",
+        Some(NetlistSourceKind::IpcD356A) => "IPC-D-356A",
+        Some(NetlistSourceKind::IpcD356B) => "IPC-D-356B",
+        Some(NetlistSourceKind::OdbPP) => "ODB++",
+        Some(NetlistSourceKind::Ipc2581) => "IPC-2581",
+        Some(NetlistSourceKind::GerberX2) => "Gerber X2",
+        None => "Netlist",
+    };
+    let writer = nl
+        .ipc356_extras()
+        .and_then(|e| e.writer.as_deref())
+        .unwrap_or("Unknown writer");
+    let named_count = nl
+        .nets
+        .iter()
+        .filter(|n| n.kind != NetKind::Unconnected)
+        .count();
+    ui.small(format!(
+        "{rev_str} · {writer} · {named_count} nets · {} nodes",
+        nl.padstacks.len()
+    ));
+
+    // Search + filter chips
+    ui.add(
+        egui::TextEdit::singleline(search_query)
+            .hint_text("Filter nets or RefDes...")
+            .desired_width(f32::INFINITY),
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(filter, NetsPanelFilter::Named, "Named");
+        ui.selectable_value(filter, NetsPanelFilter::All, "All");
+        ui.selectable_value(filter, NetsPanelFilter::Unconnected, "N/C");
+        ui.selectable_value(filter, NetsPanelFilter::Tooling, "Tooling");
+    });
+    ui.separator();
+
+    let q_low = search_query.trim().to_ascii_lowercase();
+    let matching_nets: Vec<u32> = nl
+        .nets
+        .iter()
+        .enumerate()
+        .filter_map(|(i, net)| {
+            let pass_filter = match *filter {
+                NetsPanelFilter::Named => net.kind != NetKind::Unconnected,
+                NetsPanelFilter::All => true,
+                NetsPanelFilter::Unconnected => net.kind == NetKind::Unconnected,
+                NetsPanelFilter::Tooling => net.padstack_indices.iter().any(|&pi| {
+                    nl.padstacks
+                        .get(pi as usize)
+                        .is_some_and(|ps| ps.hole.is_some_and(|h| !h.plated))
+                }),
+            };
+            if !pass_filter {
+                return None;
+            }
+            if !q_low.is_empty() {
+                let name = board.interner.resolve(net.name).unwrap_or("");
+                let name_hit = name.to_ascii_lowercase().contains(&q_low);
+                let comp_hit = !name_hit
+                    && net.padstack_indices.iter().any(|&pi| {
+                        nl.padstacks
+                            .get(pi as usize)
+                            .and_then(|ps| ps.component)
+                            .and_then(|c| board.interner.resolve(c))
+                            .is_some_and(|cs| cs.to_ascii_lowercase().contains(&q_low))
+                    });
+                if !name_hit && !comp_hit {
+                    return None;
+                }
+            }
+            Some(i as u32)
+        })
+        .collect();
+
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for &net_idx in matching_nets.iter().take(400) {
+            let net = &nl.nets[net_idx as usize];
+            let name = board.interner.resolve(net.name).unwrap_or("?");
+            let is_sel = selected_net == Some(net_idx);
+            let vias = net
+                .padstack_indices
+                .iter()
+                .filter(|&&pi| nl.padstacks.get(pi as usize).is_some_and(|p| p.is_via))
+                .count();
+            let pins = net.padstack_indices.len().saturating_sub(vias);
+
+            ui.horizontal(|ui| {
+                let label = format!("{name}  ({pins}p/{vias}v)");
+                if ui.selectable_label(is_sel, label).clicked() {
+                    action = Some(if is_sel {
+                        NetsPanelAction::ClearNet
+                    } else {
+                        NetsPanelAction::SelectNet(net_idx)
+                    });
+                }
+                if is_sel
+                    && ui
+                        .small_button("Fit")
+                        .on_hover_text("Zoom viewport to fit all nodes on this net")
+                        .clicked()
+                {
+                    action = Some(NetsPanelAction::FitNet(net_idx));
+                }
+            });
+
+            // Expand pins/vias for the selected net
+            if is_sel {
+                ui.indent(("net_nodes", net_idx), |ui| {
+                    for &pi in net.padstack_indices.iter().take(120) {
+                        let Some(ps) = nl.padstacks.get(pi as usize) else {
+                            continue;
+                        };
+                        let node_label = if ps.is_via {
+                            "VIA".to_owned()
+                        } else if let Some(cs) = ps.component {
+                            let c = board.interner.resolve(cs).unwrap_or("?");
+                            let p = ps
+                                .pin
+                                .and_then(|s| board.interner.resolve(s))
+                                .unwrap_or("—");
+                            format!("{c}.{p}")
+                        } else if ps.hole.is_some_and(|h| !h.plated) {
+                            "NPTH Tooling".to_owned()
+                        } else {
+                            "Test Point".to_owned()
+                        };
+                        let layer_tag = ps
+                            .points
+                            .first()
+                            .map(|pt| match pt.resolved_layer {
+                                ResolvedLayer::Top => "Top",
+                                ResolvedLayer::Bottom => "Bot",
+                                ResolvedLayer::Both => "Thru",
+                                ResolvedLayer::Inner(_) => "Inr",
+                                ResolvedLayer::Span { .. } => "Span",
+                                ResolvedLayer::Unknown => "?",
+                            })
+                            .unwrap_or("?");
+                        let pos = nl.registered_position(ps);
+                        if ui
+                            .small_button(format!(
+                                "{node_label} [{layer_tag}] ({:.2}, {:.2})",
+                                nm_to_mm(pos.x),
+                                nm_to_mm(pos.y)
+                            ))
+                            .clicked()
+                        {
+                            action = Some(NetsPanelAction::JumpToPoint(pos));
+                        }
+                    }
+                    if net.padstack_indices.len() > 120 {
+                        ui.weak(format!("... +{} more nodes", net.padstack_indices.len() - 120));
+                    }
+                });
+            }
+        }
+        if matching_nets.len() > 400 {
+            ui.weak(format!(
+                "Showing 400 of {} matching nets — narrow search to see more.",
+                matching_nets.len()
+            ));
+        }
+    });
+
+    action
+}
+
+fn show_raw_primitive_details(
+    ui: &mut egui::Ui,
+    board: &Board,
+    layer: &pcb_ir::Layer,
+    prim: &pcb_ir::Primitive,
+) {
         // Geometry details
         ui.strong(primitive_kind_title(&prim.kind));
         ui.small(format!(
@@ -799,9 +1203,6 @@ pub fn show_inspector_panel(
                 }
             }
         }
-    });
-
-    cycle_delta
 }
 
 /// Format a concise multi-line text summary of a selected feature for clipboard copy (`Ctrl+C`).
@@ -816,6 +1217,52 @@ pub fn format_selected_feature_summary(
     let prim = layer.primitives.get(prim_idx)?;
     let mut out = String::new();
     let _ = writeln!(out, "Layer: {} ({})", layer.name, role_short_label(layer.role));
+
+    if let Some(comp) = resolve_component_selection(board, layer_idx, prim_idx) {
+        if let Some(refdes) = &comp.refdes {
+            let _ = writeln!(out, "Component: {refdes} ({})", comp.part_kind.label());
+        } else {
+            let _ = writeln!(out, "Feature: {}", comp.part_kind.label());
+        }
+        if let Some(pin) = &comp.pin_label {
+            let _ = writeln!(out, "Pin: {pin}");
+        }
+        if let Some(val) = &comp.value {
+            let _ = writeln!(out, "Value: {val}");
+        }
+        if let Some(ftp) = &comp.footprint {
+            let _ = writeln!(out, "Footprint: {ftp}");
+        }
+        if let Some(mpn) = &comp.mpn {
+            let _ = writeln!(out, "MPN: {mpn}");
+        }
+        if let Some(mount) = comp.mount {
+            let _ = writeln!(out, "Mount: {mount:?}");
+        }
+        if let Some(rot) = comp.rotation_deg {
+            let _ = writeln!(out, "Rotation: {rot:.2}°");
+        }
+        if let Some(h) = comp.height_nm {
+            let _ = writeln!(
+                out,
+                "Height: {:.3} mm ({:.1} mil)",
+                nm_to_mm(h),
+                nm_to_mil(h)
+            );
+        }
+        if let Some(origin) = comp.origin_nm {
+            let _ = writeln!(
+                out,
+                "Origin: ({:.4}, {:.4}) mm ({:.2}, {:.2}) mil",
+                nm_to_mm(origin.x),
+                nm_to_mm(origin.y),
+                nm_to_mil(origin.x),
+                nm_to_mil(origin.y)
+            );
+        }
+        return Some(out);
+    }
+
     let _ = writeln!(
         out,
         "Feature: {} | Polarity: {:?} | Draw Order: #{}",
@@ -1000,6 +1447,8 @@ pub enum PaletteAction {
     JumpToPoint(PointNm),
     FocusLayer(usize),
     SelectFeature(usize, usize, PointNm),
+    OpenSettings,
+    SelectNet(u32),
 }
 
 /// Draw the Command & Jump Palette modal for jumping to `(x, y)`, layers, components, or nets.
@@ -1030,7 +1479,20 @@ pub fn show_command_palette(
             resp.request_focus();
 
             let q = query.trim();
+            let q_low = q.to_ascii_lowercase();
             ui.separator();
+
+            // 0. Quick app actions
+            if (q_low.is_empty()
+                || "settings".contains(&q_low)
+                || "preferences".contains(&q_low)
+                || "config".contains(&q_low))
+                && ui
+                    .selectable_label(false, "[Action] Open Settings (Ctrl+,)")
+                    .clicked()
+            {
+                action = Some(PaletteAction::OpenSettings);
+            }
 
             // 1. Parse coordinate jump like "12.5, 8.0" or "12.5 8.0"
             if let Some(pt) = parse_coord_query(q) {
@@ -1046,7 +1508,6 @@ pub fn show_command_palette(
 
             // 2. Search layers, components, and nets
             if let Some(board) = board {
-                let q_low = q.to_ascii_lowercase();
                 egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
                     let mut shown = 0usize;
 
@@ -1065,6 +1526,69 @@ pub fn show_command_palette(
                             shown += 1;
                             if shown >= 30 {
                                 break;
+                            }
+                        }
+                    }
+
+                    // Matching IPC-356 logical nets & pins (when query is non-empty)
+                    if !q_low.is_empty()
+                        && shown < 40
+                        && let Some(nl) = &board.netlist
+                    {
+                        for (ni, net) in nl.nets.iter().enumerate() {
+                            if net.kind == NetKind::Unconnected {
+                                continue;
+                            }
+                            if let Some(name) = board.interner.resolve(net.name)
+                                && name.to_ascii_lowercase().contains(&q_low)
+                            {
+                                let label = format!(
+                                    "[IPC Net] {name} ({} nodes)",
+                                    net.padstack_indices.len()
+                                );
+                                if ui.selectable_label(false, label).clicked() {
+                                    action = Some(PaletteAction::SelectNet(ni as u32));
+                                }
+                                shown += 1;
+                                if shown >= 40 {
+                                    break;
+                                }
+                            }
+                        }
+                        if shown < 40 {
+                            for ps in &nl.padstacks {
+                                let Some(cs) = ps.component else {
+                                    continue;
+                                };
+                                let Some(comp) = board.interner.resolve(cs) else {
+                                    continue;
+                                };
+                                let pin = ps
+                                    .pin
+                                    .and_then(|s| board.interner.resolve(s))
+                                    .unwrap_or("");
+                                let full_pin = if pin.is_empty() {
+                                    comp.to_owned()
+                                } else {
+                                    format!("{comp}.{pin}")
+                                };
+                                if full_pin.to_ascii_lowercase().contains(&q_low) {
+                                    let net_s = nl
+                                        .nets
+                                        .get(ps.net_idx as usize)
+                                        .and_then(|n| board.interner.resolve(n.name))
+                                        .unwrap_or("?");
+                                    let label = format!("[IPC Pin] {full_pin} ({net_s})");
+                                    if ui.selectable_label(false, label).clicked() {
+                                        action = Some(PaletteAction::JumpToPoint(
+                                            nl.registered_position(ps),
+                                        ));
+                                    }
+                                    shown += 1;
+                                    if shown >= 40 {
+                                        break;
+                                    }
+                                }
                             }
                         }
                     }
