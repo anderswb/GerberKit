@@ -1,4 +1,4 @@
-//! Hybrid Workbench UI panels: Layers, Drills, Apertures, Inspector, and Command/Jump Palette.
+//! Hybrid Workbench UI panels: Layers, Drills, Apertures, Nets & Test Points, Inspector, and Command/Jump Palette.
 
 use std::collections::BTreeMap;
 

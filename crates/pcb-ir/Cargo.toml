@@ -1,5 +1,6 @@
 [package]
 name = "pcb-ir"
+description = "Canonical PCB intermediate representation (i64 nm coordinates, lossless contours, stackup, and LogicalNetlist)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

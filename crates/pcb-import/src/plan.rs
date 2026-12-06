@@ -1,0 +1,941 @@
+//! Staged import planning, parallel `rayon` execution (`import_plan`), and board merging (`merge_board`).
+
+use std::path::PathBuf;
+
+use pcb_ir::{
+    AperFunction, ApertureShape, BBoxNm, Board, BoardProfile, BoardSpecs, ComponentMeta, Contour,
+    ContourSegment, CopperSide, FeatureMeta, FilePolarity, Layer, LayerId, LayerRole,
+    LogicalNetlist, MetaId, MetaTable, NetRef, NetlistExtras, NetlistPadShape, ParseWarning,
+    PinRef, SymbolId, SymbolInterner, WarningCategory, WarningSeverity,
+};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use smallvec::SmallVec;
+use thiserror::Error;
+use tracing::debug;
+
+use crate::allegro::AllegroCompanionData;
+use crate::{Ipc356HeaderSummary, Ipc356ParseOptions, classify, excellon, gerber, ipc356, loader, pnp, profile};
+
+#[derive(Debug, Error)]
+pub enum ImportError {
+    #[error("I/O error reading {path}: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("invalid zip archive {path}: {source}")]
+    Zip {
+        path: PathBuf,
+        #[source]
+        source: zip::result::ZipError,
+    },
+    #[error("no importable files found")]
+    EmptyInput,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Units {
+    Millimeters,
+    Inches,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ZeroSuppression {
+    None,
+    Leading,
+    Trailing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ExcellonFormat {
+    pub units: Units,
+    pub integer_digits: u8,
+    pub decimal_digits: u8,
+    pub zero_suppression: ZeroSuppression,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DetectedFileKind {
+    Gerber,
+    NcDrill,
+    NcRout,
+    PickAndPlace,
+    GerberJob,
+    NetlistIpc356,
+    CompanionParam,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DetectionSource {
+    GbrJob,
+    GerberX2,
+    XncAttribute,
+    AllegroG04,
+    AllegroNcParam,
+    Ipc356Header,
+    AutoBBox,
+    Filename,
+    UserOverride,
+}
+
+/// Raw source discovered from disk or extracted in-memory from a `.zip` archive.
+#[derive(Debug, Clone)]
+pub struct RawSourceFile {
+    /// Relative display path (preserving nested folders like `drill/...`).
+    pub relative_path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Staged file presented in the `File -> Import...` Review Dialog prior to committing.
+#[derive(Debug, Clone)]
+pub struct StagedFile {
+    pub include: bool,
+    pub relative_path: String,
+    pub kind: DetectedFileKind,
+    pub role: LayerRole,
+    pub polarity: FilePolarity,
+    pub format: Option<ExcellonFormat>,
+    pub ipc356_header: Option<Ipc356HeaderSummary>,
+    pub ipc356_units_override: Option<Units>,
+    pub detection_source: DetectionSource,
+    pub bytes: Vec<u8>,
+}
+
+/// Complete staged import plan editable by the user before parsing into [`Board`].
+#[derive(Debug, Clone, Default)]
+pub struct ImportPlan {
+    pub board_name: String,
+    pub specs: Option<BoardSpecs>,
+    pub companion: AllegroCompanionData,
+    pub files: Vec<StagedFile>,
+    pub warnings: Vec<ParseWarning>,
+}
+
+/// Stage one or more input paths (`.zip`, directory, or individual files) for review.
+pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
+    loader::stage_paths(paths)
+}
+
+struct ParsedLayerBatch {
+    layer: Layer,
+    interner: SymbolInterner,
+    meta: MetaTable,
+    warnings: Vec<ParseWarning>,
+}
+
+/// Execute an approved [`ImportPlan`] in parallel via `rayon` into a unified [`Board`].
+pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
+    let included: Vec<&StagedFile> = plan.files.iter().filter(|f| f.include).collect();
+
+    // Stage 1: Parse Gerber files in parallel so we have authoritative copper/outline bboxes
+    // before auto-scoring any ambiguous Excellon files.
+    let gerber_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| f.kind == DetectedFileKind::Gerber)
+        .collect();
+    let drill_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout))
+        .collect();
+    let pnp_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| f.kind == DetectedFileKind::PickAndPlace)
+        .collect();
+
+    debug!(
+        board = %plan.board_name,
+        gerbers = gerber_files.len(),
+        drills = drill_files.len(),
+        pnp = pnp_files.len(),
+        "Importing staged board plan in parallel"
+    );
+
+    let mut parsed_batches: Vec<ParsedLayerBatch> = gerber_files
+        .par_iter()
+        .map(|sf| {
+            let mut interner = SymbolInterner::new();
+            let mut meta = MetaTable::new();
+            let mut warnings = Vec::new();
+            let display_name = layer_display_name(&sf.relative_path);
+            let mut layer = gerber::parse_gerber_with_art_param(
+                &sf.bytes,
+                LayerId(0),
+                display_name,
+                sf.relative_path.clone(),
+                sf.role,
+                plan.companion.art_param.as_ref(),
+                &mut interner,
+                &mut meta,
+                &mut warnings,
+            );
+            // Respect staged polarity when not explicitly overridden by %TF.FilePolarity
+            if layer.file_polarity == FilePolarity::Positive && sf.polarity == FilePolarity::Negative
+            {
+                layer.file_polarity = sf.polarity;
+            }
+            ParsedLayerBatch {
+                layer,
+                interner,
+                meta,
+                warnings,
+            }
+        })
+        .collect();
+
+    // Compute reference bbox from parsed Gerber layers for Excellon AutoBBox fallback
+    let mut ref_bbox: Option<BBoxNm> = None;
+    for batch in &parsed_batches {
+        if let Some(bb) = batch.layer.bbox {
+            ref_bbox = Some(match ref_bbox {
+                Some(acc) => acc.union(bb),
+                None => bb,
+            });
+        }
+    }
+
+    // Stage 2: Parse Excellon/XNC/`.rou` files in parallel
+    let parsed_drills: Vec<ParsedLayerBatch> = drill_files
+        .par_iter()
+        .map(|sf| {
+            let mut interner = SymbolInterner::new();
+            let mut meta = MetaTable::new();
+            let mut warnings = Vec::new();
+            let display_name = layer_display_name(&sf.relative_path);
+
+            let fmt = match sf.detection_source {
+                DetectionSource::UserOverride
+                | DetectionSource::AllegroNcParam
+                | DetectionSource::XncAttribute => sf.format,
+                _ => Some(
+                    excellon::detect_excellon_format(&sf.bytes, Some(&plan.companion), ref_bbox).0,
+                ),
+            };
+
+            let layer = excellon::parse_excellon_with_companion(
+                &sf.bytes,
+                LayerId(0),
+                display_name,
+                sf.relative_path.clone(),
+                sf.role,
+                fmt,
+                Some(&plan.companion),
+                &mut interner,
+                &mut meta,
+                &mut warnings,
+            );
+            ParsedLayerBatch {
+                layer,
+                interner,
+                meta,
+                warnings,
+            }
+        })
+        .collect();
+
+    // Stage 3: Parse Pick-and-Place centroid files in parallel
+    let parsed_pnp: Vec<ParsedLayerBatch> = pnp_files
+        .par_iter()
+        .map(|sf| {
+            let mut interner = SymbolInterner::new();
+            let mut meta = MetaTable::new();
+            let display_name = layer_display_name(&sf.relative_path);
+            let layer = pnp::parse_pnp(
+                &sf.bytes,
+                LayerId(0),
+                display_name,
+                sf.relative_path.clone(),
+                sf.role,
+                &mut interner,
+                &mut meta,
+            );
+            ParsedLayerBatch {
+                layer,
+                interner,
+                meta,
+                warnings: Vec::new(),
+            }
+        })
+        .collect();
+
+    parsed_batches.extend(parsed_drills);
+    parsed_batches.extend(parsed_pnp);
+
+    // Stage 3: Merge per-layer interner & meta tables into the unified Board, sort stackup,
+    // assign sequential LayerIds + default colors, and reconstruct BoardProfile.
+    let mut board = Board::new(plan.board_name.clone());
+    board.specs = plan.specs.clone();
+    board.warnings.extend(plan.warnings.iter().cloned());
+
+    for mut batch in parsed_batches {
+        remap_layer_tables(
+            &mut batch.layer,
+            &batch.interner,
+            &batch.meta,
+            &mut board.interner,
+            &mut board.meta,
+        );
+        board.warnings.extend(batch.warnings);
+        for mut sub_layer in split_mixed_drill_layer(batch.layer) {
+            sub_layer.display = classify::default_display_for_role(sub_layer.role);
+            board.layers.push(sub_layer);
+        }
+    }
+
+    // Normalize bottom copper index if placeholder `99` was used
+    let max_copper = board
+        .specs
+        .as_ref()
+        .and_then(|s| s.copper_layer_count)
+        .unwrap_or_else(|| {
+            board
+                .layers
+                .iter()
+                .filter(|l| matches!(l.role, LayerRole::Copper { .. }))
+                .count() as u16
+        })
+        .max(2);
+    for layer in &mut board.layers {
+        if let LayerRole::Copper {
+            index,
+            side: CopperSide::Bottom,
+            ..
+        } = &mut layer.role
+            && *index == 99
+        {
+            *index = max_copper;
+        }
+    }
+
+    // Sort stackup canonically and assign sequential LayerIds
+    board.layers.sort_by(|a, b| {
+        classify::stackup_sort_key(a.role)
+            .cmp(&classify::stackup_sort_key(b.role))
+            .then_with(|| a.source_filename.cmp(&b.source_filename))
+    });
+    for (idx, layer) in board.layers.iter_mut().enumerate() {
+        layer.id = LayerId(idx as u32);
+    }
+
+    // Reconstruct BoardProfile from the first Outline layer
+    if let Some(outline_layer) = board
+        .layers
+        .iter()
+        .find(|l| matches!(l.role, LayerRole::Outline { .. }))
+    {
+        let mut prof_warnings = Vec::new();
+        board.profile = profile::reconstruct_board_profile(outline_layer, &mut prof_warnings);
+        board.warnings.extend(prof_warnings);
+    }
+
+    board.recompute_bounds();
+
+    // Stage 4: Parse included IPC-D-356 / 356A / 356B netlist file(s)
+    let ipc_files: Vec<&StagedFile> = included
+        .iter()
+        .copied()
+        .filter(|f| f.kind == DetectedFileKind::NetlistIpc356)
+        .collect();
+    if let Some(primary_ipc) = ipc_files.first() {
+        if ipc_files.len() > 1 {
+            board.warnings.push(ParseWarning {
+                file: primary_ipc.relative_path.clone(),
+                line: None,
+                severity: WarningSeverity::Warning,
+                category: WarningCategory::Classification,
+                message: format!(
+                    "Multiple IPC-D-356 netlist files selected ({}); importing '{}'",
+                    ipc_files.len(),
+                    primary_ipc.relative_path
+                ),
+                location_nm: None,
+            });
+        }
+        let copper_count_hint = board
+            .specs
+            .as_ref()
+            .and_then(|s| s.copper_layer_count)
+            .or_else(|| {
+                let c = board
+                    .layers
+                    .iter()
+                    .filter(|l| matches!(l.role, LayerRole::Copper { .. }))
+                    .count() as u16;
+                (c >= 2).then_some(c)
+            });
+        let opts = Ipc356ParseOptions {
+            units_override: primary_ipc.ipc356_units_override,
+            load_conductors: true,
+            strict: false,
+        };
+        match ipc356::parse_ipc356(
+            &primary_ipc.bytes,
+            primary_ipc.relative_path.clone(),
+            &opts,
+            board.bbox.or(ref_bbox),
+            copper_count_hint,
+            &mut board.interner,
+            &mut board.warnings,
+        ) {
+            Ok(netlist) => {
+                // Optional 389 BOARD_EDGE profile fallback when no Gerber outline exists
+                if board.profile.is_none()
+                    && let Some(ext) = netlist.ipc356_extras()
+                    && let Some(prof) = profile_from_ipc356_outlines(ext, &board.interner)
+                {
+                    board.warnings.push(ParseWarning {
+                        file: primary_ipc.relative_path.clone(),
+                        line: None,
+                        severity: WarningSeverity::Info,
+                        category: WarningCategory::Classification,
+                        message: "Reconstructed fallback board profile from IPC-D-356 389 BOARD_EDGE outline".into(),
+                        location_nm: None,
+                    });
+                    board.profile = Some(prof);
+                }
+                if board.bbox.is_none() {
+                    board.bbox = netlist.bbox;
+                    board.board_origin_nm = netlist.bbox.map_or(pcb_ir::PointNm::ZERO, BBoxNm::center);
+                }
+                board.netlist = Some(netlist);
+            }
+            Err(err) => {
+                board.warnings.push(ParseWarning {
+                    file: primary_ipc.relative_path.clone(),
+                    line: None,
+                    severity: WarningSeverity::Error,
+                    category: WarningCategory::Syntax,
+                    message: err,
+                    location_nm: None,
+                });
+            }
+        }
+    }
+
+    Ok(board)
+}
+
+/// How an incoming [`Board`] should be combined with an already-loaded board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImportMode {
+    /// Replace the entire current board.
+    #[default]
+    Replace,
+    /// Append all incoming layers alongside existing ones (useful for comparison or missing files).
+    Append,
+    /// Overwrite existing layers matching by filename or layer name (preserving display settings)
+    /// and append any new layers.
+    OverwriteMatching,
+}
+
+/// Summary of layer indices modified by [`merge_board`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MergeReport {
+    /// Existing layer indices overwritten in-place.
+    pub overwritten_indices: Vec<usize>,
+    /// Newly appended layer indices.
+    pub appended_indices: Vec<usize>,
+}
+
+/// Merge an `incoming` [`Board`] into `target` according to `mode`, remapping all
+/// [`SymbolId`] and [`MetaId`] references into `target`'s tables.
+pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> MergeReport {
+    let mut report = MergeReport::default();
+
+    if mode == ImportMode::Replace {
+        let count = incoming.layers.len();
+        *target = incoming;
+        report.appended_indices = (0..count).collect();
+        return report;
+    }
+
+    let mut outline_overwritten = false;
+
+    for mut layer in incoming.layers {
+        remap_layer_tables(
+            &mut layer,
+            &incoming.interner,
+            &incoming.meta,
+            &mut target.interner,
+            &mut target.meta,
+        );
+
+        let matched_idx = if mode == ImportMode::OverwriteMatching {
+            find_matching_layer_index(&target.layers, &layer)
+        } else {
+            None
+        };
+
+        if let Some(idx) = matched_idx {
+            let prev_id = target.layers[idx].id;
+            let prev_display = target.layers[idx].display;
+            if matches!(layer.role, LayerRole::Outline { .. }) {
+                outline_overwritten = true;
+            }
+            layer.id = prev_id;
+            layer.display = prev_display;
+            target.layers[idx] = layer;
+            report.overwritten_indices.push(idx);
+        } else {
+            // Disambiguate duplicate layer names when appending (e.g. for revision comparison)
+            if target
+                .layers
+                .iter()
+                .any(|l| l.name.eq_ignore_ascii_case(&layer.name))
+            {
+                let base = layer.name.clone();
+                let mut suffix = 2u32;
+                loop {
+                    let candidate = format!("{base} ({suffix})");
+                    if !target
+                        .layers
+                        .iter()
+                        .any(|l| l.name.eq_ignore_ascii_case(&candidate))
+                    {
+                        layer.name = candidate;
+                        break;
+                    }
+                    suffix += 1;
+                }
+            }
+            let new_idx = target.layers.len();
+            layer.id = LayerId(new_idx as u32);
+            target.layers.push(layer);
+            report.appended_indices.push(new_idx);
+        }
+    }
+
+    target.warnings.extend(incoming.warnings);
+
+    if let Some(mut incoming_nl) = incoming.netlist {
+        remap_netlist_symbols(&mut incoming_nl, &incoming.interner, &mut target.interner);
+        target.netlist = Some(incoming_nl);
+    }
+
+    if (target.profile.is_none() || outline_overwritten)
+        && let Some(outline_layer) = target
+            .layers
+            .iter()
+            .find(|l| matches!(l.role, LayerRole::Outline { .. }))
+    {
+        let mut prof_warnings = Vec::new();
+        target.profile = profile::reconstruct_board_profile(outline_layer, &mut prof_warnings);
+        target.warnings.extend(prof_warnings);
+    }
+
+    target.recompute_bounds();
+    report
+}
+
+fn profile_from_ipc356_outlines(
+    ext: &pcb_ir::Ipc356Extras,
+    interner: &SymbolInterner,
+) -> Option<BoardProfile> {
+    let outline = ext.outlines.iter().find(|o| {
+        !o.in_panel_section
+            && interner
+                .resolve(o.outline_type)
+                .is_some_and(|t| t.eq_ignore_ascii_case("BOARD_EDGE"))
+    })?;
+    let chain = outline.chains.first()?;
+    if chain.len() < 3 {
+        return None;
+    }
+    let mut segments = Vec::with_capacity(chain.len());
+    for win in chain.windows(2) {
+        if win[0] != win[1] {
+            segments.push(ContourSegment::Line {
+                start: win[0],
+                end: win[1],
+            });
+        }
+    }
+    let is_closed = chain.first() == chain.last() && segments.len() >= 3;
+    if !is_closed {
+        return None;
+    }
+    Some(BoardProfile {
+        outer: Contour { segments },
+        cutouts: Vec::new(),
+        is_closed: true,
+    })
+}
+
+fn remap_netlist_symbols(
+    nl: &mut LogicalNetlist,
+    src: &SymbolInterner,
+    dst: &mut SymbolInterner,
+) {
+    let mut sym_map: Vec<Option<SymbolId>> = vec![None; src.len() + 1];
+    let mut remap = |id: SymbolId| -> SymbolId {
+        let idx = id.get() as usize;
+        if let Some(mapped) = sym_map.get(idx).copied().flatten() {
+            return mapped;
+        }
+        let s = src.resolve(id).unwrap_or("");
+        let new_id = dst.intern(s);
+        if idx < sym_map.len() {
+            sym_map[idx] = Some(new_id);
+        }
+        new_id
+    };
+
+    for net in &mut nl.nets {
+        net.name = remap(net.name);
+        net.file_name = net.file_name.map(&mut remap);
+        net.alias_key = net.alias_key.map(&mut remap);
+        net.net_class = net.net_class.map(&mut remap);
+    }
+    for ps in &mut nl.padstacks {
+        ps.component = ps.component.map(&mut remap);
+        ps.pin = ps.pin.map(&mut remap);
+        for pt in &mut ps.points {
+            if let NetlistPadShape::RawB(s) = pt.pad_shape {
+                pt.pad_shape = NetlistPadShape::RawB(remap(s));
+            }
+        }
+    }
+    for p in &mut nl.passives {
+        p.name = remap(p.name);
+    }
+    if let Some(NetlistExtras::Ipc356(ext)) = &mut nl.extras {
+        for o in &mut ext.outlines {
+            o.outline_type = remap(o.outline_type);
+            o.data_tag = o.data_tag.map(&mut remap);
+        }
+        for nf in &mut ext.non_test_features {
+            nf.feature_type = remap(nf.feature_type);
+        }
+    }
+}
+
+fn find_matching_layer_index(existing: &[Layer], incoming: &Layer) -> Option<usize> {
+    let inc_base = incoming
+        .source_filename
+        .rsplit('/')
+        .next()
+        .unwrap_or(&incoming.source_filename);
+
+    // 1. Exact relative source_filename match
+    if let Some(idx) = existing
+        .iter()
+        .position(|l| l.source_filename.eq_ignore_ascii_case(&incoming.source_filename))
+    {
+        return Some(idx);
+    }
+    // 2. Basename match
+    if let Some(idx) = existing.iter().position(|l| {
+        let base = l
+            .source_filename
+            .rsplit('/')
+            .next()
+            .unwrap_or(&l.source_filename);
+        base.eq_ignore_ascii_case(inc_base)
+    }) {
+        return Some(idx);
+    }
+    // 3. Layer display name match
+    existing
+        .iter()
+        .position(|l| l.name.eq_ignore_ascii_case(&incoming.name))
+}
+
+/// If a drill/rout layer contains both plated (`PTH`) and non-plated (`NPTH`) primitives,
+/// split it into two independently toggleable layers (`<name> (PTH)` and `<name> (NPTH)`)
+/// so the user can show, hide, and style plated vs. non-plated holes separately.
+fn split_mixed_drill_layer(mut layer: Layer) -> Vec<Layer> {
+    let LayerRole::Drill { span, kind, .. } = layer.role else {
+        return vec![layer];
+    };
+    let mut has_pth = false;
+    let mut has_npth = false;
+    for p in &layer.primitives {
+        match p.kind {
+            pcb_ir::PrimitiveKind::DrillHit { plated, .. }
+            | pcb_ir::PrimitiveKind::DrillSlot { plated, .. } => {
+                if plated {
+                    has_pth = true;
+                } else {
+                    has_npth = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !(has_pth && has_npth) {
+        return vec![layer];
+    }
+
+    let mut pth_prims = Vec::new();
+    let mut npth_prims = Vec::new();
+    for p in layer.primitives.drain(..) {
+        let is_plated = match p.kind {
+            pcb_ir::PrimitiveKind::DrillHit { plated, .. }
+            | pcb_ir::PrimitiveKind::DrillSlot { plated, .. } => plated,
+            _ => true,
+        };
+        if is_plated {
+            pth_prims.push(p);
+        } else {
+            npth_prims.push(p);
+        }
+    }
+
+    let base_name = layer.name.clone();
+    let mut pth_layer = layer.clone();
+    pth_layer.name = format!("{base_name} (PTH)");
+    pth_layer.role = LayerRole::Drill {
+        plated: true,
+        mixed_plating: false,
+        span,
+        kind,
+    };
+    pth_layer.primitives = pth_prims;
+    pth_layer.bbox = recompute_drill_bbox(&pth_layer);
+
+    let mut npth_layer = layer;
+    npth_layer.name = format!("{base_name} (NPTH)");
+    npth_layer.role = LayerRole::Drill {
+        plated: false,
+        mixed_plating: false,
+        span,
+        kind,
+    };
+    npth_layer.primitives = npth_prims;
+    npth_layer.bbox = recompute_drill_bbox(&npth_layer);
+
+    vec![pth_layer, npth_layer]
+}
+
+fn recompute_drill_bbox(layer: &Layer) -> Option<BBoxNm> {
+    let mut bb: Option<BBoxNm> = None;
+    for p in &layer.primitives {
+        let p_bb = match &p.kind {
+            pcb_ir::PrimitiveKind::DrillHit {
+                center,
+                finished_diameter_nm,
+                ..
+            } => {
+                let r = *finished_diameter_nm / 2;
+                Some(BBoxNm::from_point(pcb_ir::PointNm::new(center.x - r, center.y - r))
+                    .union(BBoxNm::from_point(pcb_ir::PointNm::new(center.x + r, center.y + r))))
+            }
+            pcb_ir::PrimitiveKind::DrillSlot { path, width_nm, .. } => {
+                let r = *width_nm / 2;
+                let mut sbb: Option<BBoxNm> = None;
+                for seg in path {
+                    let (s, e) = match *seg {
+                        ContourSegment::Line { start, end } => (start, end),
+                        ContourSegment::Arc { start, end, .. } => (start, end),
+                    };
+                    let seg_bb = BBoxNm::from_point(pcb_ir::PointNm::new(s.x - r, s.y - r))
+                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(s.x + r, s.y + r)))
+                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(e.x - r, e.y - r)))
+                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(e.x + r, e.y + r)));
+                    sbb = Some(match sbb {
+                        Some(cur) => cur.union(seg_bb),
+                        None => seg_bb,
+                    });
+                }
+                sbb
+            }
+            _ => None,
+        };
+        if let Some(pb) = p_bb {
+            bb = Some(match bb {
+                Some(cur) => cur.union(pb),
+                None => pb,
+            });
+        }
+    }
+    bb
+}
+
+fn layer_display_name(relative_path: &str) -> String {
+    relative_path
+        .rsplit('/')
+        .next()
+        .unwrap_or(relative_path)
+        .to_owned()
+}
+
+/// Remap all [`SymbolId`]s and [`MetaId`]s inside `layer` from its local parallel parse tables
+/// into the unified [`Board`] tables.
+fn remap_layer_tables(
+    layer: &mut Layer,
+    src_interner: &SymbolInterner,
+    src_meta: &MetaTable,
+    dst_interner: &mut SymbolInterner,
+    dst_meta: &mut MetaTable,
+) {
+    let mut sym_map: Vec<Option<SymbolId>> = vec![None; src_interner.len() + 1];
+    let mut remap_sym = |id: SymbolId| -> SymbolId {
+        let idx = id.get() as usize;
+        if let Some(mapped) = sym_map.get(idx).copied().flatten() {
+            return mapped;
+        }
+        let s = src_interner.resolve(id).unwrap_or("");
+        let new_id = dst_interner.intern(s);
+        if idx < sym_map.len() {
+            sym_map[idx] = Some(new_id);
+        }
+        new_id
+    };
+
+    if let Some(sc) = layer.same_coordinates_id {
+        layer.same_coordinates_id = Some(remap_sym(sc));
+    }
+    for ap in &mut layer.apertures {
+        if let ApertureShape::Macro(ref mut m) = ap.shape {
+            m.template_name = remap_sym(m.template_name);
+        }
+    }
+
+    let mut meta_map: Vec<Option<MetaId>> = vec![None; src_meta.len()];
+    if !meta_map.is_empty() {
+        meta_map[0] = Some(MetaId::NONE);
+    }
+    let mut remap_meta = |id: MetaId| -> MetaId {
+        if id.is_none() {
+            return MetaId::NONE;
+        }
+        let idx = id.0 as usize;
+        if let Some(mapped) = meta_map.get(idx).copied().flatten() {
+            return mapped;
+        }
+        let old = src_meta.get(id);
+        let new_fm = FeatureMeta {
+            kind: old.kind,
+            aper_function: old.aper_function.map(|af| match af {
+                AperFunction::Other(s) => AperFunction::Other(remap_sym(s)),
+                other => other,
+            }),
+            drill_tolerance: old.drill_tolerance,
+            flash_text: old.flash_text.map(&mut remap_sym),
+            nets: match &old.nets {
+                NetRef::Unassigned => NetRef::Unassigned,
+                NetRef::Unconnected => NetRef::Unconnected,
+                NetRef::NoConnect => NetRef::NoConnect,
+                NetRef::Nets(list) => {
+                    let mut nv: SmallVec<[SymbolId; 1]> = SmallVec::with_capacity(list.len());
+                    for &s in list {
+                        nv.push(remap_sym(s));
+                    }
+                    NetRef::Nets(nv)
+                }
+            },
+            component_ref: old.component_ref.map(&mut remap_sym),
+            pin_ref: old.pin_ref.map(|p| PinRef {
+                component: remap_sym(p.component),
+                pin: p.pin.map(&mut remap_sym),
+                function: p.function.map(&mut remap_sym),
+            }),
+            component_meta: old.component_meta.as_ref().map(|cm| {
+                Box::new(ComponentMeta {
+                    rotation_udeg: cm.rotation_udeg,
+                    mount: cm.mount,
+                    mpn: cm.mpn.map(&mut remap_sym),
+                    value: cm.value.map(&mut remap_sym),
+                    footprint: cm.footprint.map(&mut remap_sym),
+                    height_nm: cm.height_nm,
+                })
+            }),
+        };
+        let new_id = dst_meta.insert(new_fm);
+        if idx < meta_map.len() {
+            meta_map[idx] = Some(new_id);
+        }
+        new_id
+    };
+
+    for ap in &mut layer.apertures {
+        ap.meta_id = remap_meta(ap.meta_id);
+    }
+    for prim in &mut layer.primitives {
+        prim.meta_id = remap_meta(prim.meta_id);
+    }
+    for block in &mut layer.blocks {
+        for prim in &mut block.primitives {
+            prim.meta_id = remap_meta(prim.meta_id);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::loader::stage_raw_files;
+
+    fn sample_gerber(x_mm: i32) -> Vec<u8> {
+        format!(
+            "%FSLAX26Y26*%\n%MOMM*%\n%ADD10C,1.0*%\n%TO.N,NET_{x_mm}*%\nD10*\nX{}Y0D03*\nM02*\n",
+            x_mm * 1_000_000
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn merge_board_supports_append_and_overwrite_with_meta_remapping() {
+        let plan_a = stage_raw_files(
+            "rev_a".into(),
+            vec![RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: sample_gerber(1),
+            }],
+        )
+        .unwrap();
+        let mut board = import_plan(&plan_a).unwrap();
+        board.layers[0].display.color_rgb = [10, 20, 30];
+
+        // 1. Append same filename -> keeps both, disambiguates name, remaps net symbol
+        let plan_b = stage_raw_files(
+            "rev_b".into(),
+            vec![RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: sample_gerber(2),
+            }],
+        )
+        .unwrap();
+        let inc_b = import_plan(&plan_b).unwrap();
+        let rep_append = merge_board(&mut board, inc_b, ImportMode::Append);
+        assert_eq!(rep_append.overwritten_indices, Vec::<usize>::new());
+        assert_eq!(rep_append.appended_indices, vec![1]);
+        assert_eq!(board.layers.len(), 2);
+        assert_eq!(board.layers[1].name, "top.gtl (2)");
+        let meta1 = board.meta.get(board.layers[1].primitives[0].meta_id);
+        match &meta1.nets {
+            NetRef::Nets(syms) => {
+                assert_eq!(board.interner.resolve(syms[0]), Some("NET_2"));
+            }
+            other => panic!("expected remapped NET_2, got {other:?}"),
+        }
+
+        // 2. OverwriteMatching -> replaces layer 0 in-place and preserves custom color
+        let plan_c = stage_raw_files(
+            "rev_c".into(),
+            vec![RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: sample_gerber(3),
+            }],
+        )
+        .unwrap();
+        let inc_c = import_plan(&plan_c).unwrap();
+        let rep_over = merge_board(&mut board, inc_c, ImportMode::OverwriteMatching);
+        assert_eq!(rep_over.overwritten_indices, vec![0]);
+        assert!(rep_over.appended_indices.is_empty());
+        assert_eq!(board.layers.len(), 2);
+        assert_eq!(board.layers[0].display.color_rgb, [10, 20, 30]);
+        let meta0 = board.meta.get(board.layers[0].primitives[0].meta_id);
+        match &meta0.nets {
+            NetRef::Nets(syms) => {
+                assert_eq!(board.interner.resolve(syms[0]), Some("NET_3"));
+            }
+            other => panic!("expected remapped NET_3, got {other:?}"),
+        }
+    }
+}

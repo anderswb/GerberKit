@@ -1,5 +1,6 @@
 [package]
 name = "pcb-geom"
+description = "Shared 2D PCB geometry engine (i128 predicates, i_overlay normalization, R-trees, snapping, and distance queries)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -1,5 +1,6 @@
 [package]
 name = "pcb-render"
+description = "wgpu 2D hybrid SDF + mesh PCB renderer, Realistic 2D preview shader, and headless snapshot harness"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

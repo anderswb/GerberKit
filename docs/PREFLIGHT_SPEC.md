@@ -1,5 +1,6 @@
 # CAM Intake Pre-Flight Audit Specification (Milestone 1.5)
 
+**Status:** Planned (not yet implemented — `crates/pcb-drc` does not exist yet)  
 **Parent Document**: [SPEC.md](./SPEC.md)
 
 ---

@@ -1,5 +1,6 @@
 [package]
 name = "pcb-import"
+description = "Multi-format PCB manufacturing importer (Gerber RS-274X/X2/X3, Allegro, .gbrjob, Excellon/XNC, PnP, and IPC-D-356)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

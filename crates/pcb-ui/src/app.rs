@@ -1666,7 +1666,7 @@ impl GerberKitApp {
                         ui.label(
                             egui::RichText::new(
                                 "This software is provided free of charge as open-source software \
-                                 (MIT OR Apache-2.0) and is provided \"AS IS\", without warranty \
+                                 (AGPL-3.0) and is provided \"AS IS\", without warranty \
                                  of any kind, express or implied, including but not limited to \
                                  warranties of merchantability, fitness for a particular purpose, \
                                  or non-infringement. Always verify critical manufacturing files \
@@ -1733,7 +1733,7 @@ impl GerberKitApp {
                         ui.end_row();
 
                         ui.weak("License:");
-                        ui.label("MIT OR Apache-2.0");
+                        ui.label("AGPL-3.0");
                         ui.end_row();
 
                         if let Some(info) = &self.gpu_info {

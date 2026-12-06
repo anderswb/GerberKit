@@ -1,5 +1,6 @@
 # Gerber Revision Diff Tool Specification (Milestone 1.5)
 
+**Status:** Planned (not yet implemented — `crates/pcb-diff` does not exist yet)  
 **Parent Document**: [SPEC.md](./SPEC.md)
 
 ---

@@ -6,6 +6,16 @@ This directory provides a reproducible way for contributors to download the exac
 
 ---
 
+## Scripts Overview
+
+| Script | Purpose |
+| :--- | :--- |
+| `fetch_samples.py` | Downloads vendor & open-source manufacturing `.zip` archives listed in [docs/SAMPLE_SOURCES.md](../docs/SAMPLE_SOURCES.md) into `reference/samples/eval-kits/`. |
+| `repackage_samples.py` | Strips CAD binaries/PDFs/source code from raw eval kits and builds clean drag-and-drop manufacturing `.zip` packages under `reference/samples/packages/` (indexed in [docs/SAMPLE_PACKAGES.md](../docs/SAMPLE_PACKAGES.md)). |
+| `extract_corpus_headers.py` | Extracts raw file listings and header snippets from `reference/samples/eval-kits/` into `reference/samples/_dossiers/` for independent ground-truth labeling of [tests/corpus/](../tests/README.md) manifests (without invoking `pcb-import`). |
+
+---
+
 ## Prerequisites
 
 * Python 3.10+
@@ -73,3 +83,15 @@ reference/samples/packages/
 [docs/SAMPLE_SOURCES.md](../docs/SAMPLE_SOURCES.md) is the single source of truth for the test harness:
 * Every row records the **Board / Design ID**, **Product Page**, **Direct Download Link**, **Download Status & Local Filename**, and **Package Contents** (Gerber, Excellon drill, ODB++, IPC-2581, IPC-D-356, CAD, PDF, and nested `.zip` counts).
 * Running `scripts/fetch_samples.py` automatically skips archives already cached locally, inspects both top-level and nested `.zip`/`.tgz` archives, and updates the status and contents columns in `docs/SAMPLE_SOURCES.md`.
+
+---
+
+## Extracting Corpus Dossiers
+
+To generate compact header dossiers for independent ground-truth labeling of the corpus regression suite (see [tests/README.md](../tests/README.md) and [docs/CORPUS_TEST_SPEC.md](../docs/CORPUS_TEST_SPEC.md)):
+
+```bash
+python scripts/extract_corpus_headers.py
+```
+
+This writes per-archive text summaries to `reference/samples/_dossiers/` without invoking `pcb-import`.
