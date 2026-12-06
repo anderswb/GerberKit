@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "id": "oshw/olimex_rt5350f",
+  "archive": "samples/eval-kits/olimex_olinuxino.zip",
+  "nested_path": "OLINUXINO-master/HARDWARE/RT5350F-OLinuXino/RT5350F-OLinuXino/1. Latest hardware revision/RT5350F-OLinuXino hardware revision F/Gerbers",
+  "status": "verified",
+  "eda_tool": "Eagle",
+  "notes": "4-layer Olimex RT5350F-OLinuXino RevF board (Top, Ln1_Cu, Ln2_Cu, Bot) with Eagle-style Gerber RS-274X (%AMOC8*, G70 inches, FSLAX24Y24), Dimension.gbr outline, and Drill.xnc Excellon drill.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "Top.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Ln1_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Ln2_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Bot.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Top_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "Bot_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "Top_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
+    },
+    {
+      "path": "Bot_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
+    },
+    {
+      "path": "Top_Silk.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "Bot_Silk.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "Dimension.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "Drill.xnc",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

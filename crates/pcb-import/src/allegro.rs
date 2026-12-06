@@ -434,6 +434,8 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
             best_role = Some(LayerRole::Paste { side: Side::Top });
         } else if u.contains("PASTE_BOT") || u.contains("PASTEMASK_BOT") {
             best_role = Some(LayerRole::Paste { side: Side::Bottom });
+        } else if u == "OUTLINE" || u == "BOARD_OUTLINE" || u == "BOARD-OUTLINE" {
+            best_role = Some(LayerRole::Outline { edge_plated: false });
         } else if u.contains("PANEL") {
             best_role = Some(LayerRole::Drawing(DrawingKind::Array));
         } else if u.starts_with("FAB")

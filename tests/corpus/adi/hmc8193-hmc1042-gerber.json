@@ -3,7 +3,7 @@
   "id": "adi/hmc8193-hmc1042-gerber",
   "archive": "samples/eval-kits/adi/hmc8193-hmc1042-gerber.zip",
   "nested_path": null,
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "Unknown",
   "notes": "4-layer AutoCAD/GerbARX v1.0 export (109996.dwg); MET-1..MET-4 copper, SLK-NS/SM-NS top silk/mask, DRILL_NC.DRL, and ROUTE_NC.PHO (Excellon M48 NC-Rout despite .PHO extension).",
   "board_summary": {
@@ -19,49 +19,95 @@
       "path": "MET-1.PHO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "MET-2.PHO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "MET-3.PHO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "MET-4.PHO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "SM-NS.PHO",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SLK-NS.PHO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "DRILL_NC.DRL",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "ROUTE_NC.PHO",
       "include": true,
       "kind": "NcRout",
-      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Rout" } }
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Rout"
+        }
+      }
     },
     {
       "path": "109996.rep",

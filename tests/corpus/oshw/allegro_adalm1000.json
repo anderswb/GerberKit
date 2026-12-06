@@ -1,0 +1,233 @@
+{
+  "schema_version": 1,
+  "id": "oshw/allegro_adalm1000",
+  "archive": "samples/eval-kits/agni_samples.zip",
+  "nested_path": "agni-samples-main/allegro/adalm1000/gerbers",
+  "status": "verified",
+  "eda_tool": "Allegro",
+  "notes": "4-layer Cadence Allegro 16.5 ADI ADALM1000 board (l1_primary, l2_gnd, l3_vdd, l4_secondary) with prm/sec mask/paste/silk, assy1/assy2 Assembly drawings, fab1/fab2 Fabrication drawings, Excellon drill + .rou rout, IPC-D-356 netlist, and companion param/log files.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "l1_primary.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "l2_gnd.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "l3_vdd.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "l4_secondary.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "mask_prm.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "mask_sec.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "paste_prm.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
+    },
+    {
+      "path": "paste_sec.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
+    },
+    {
+      "path": "silk_prm.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "silk_sec.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "assy1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "Assembly"
+      }
+    },
+    {
+      "path": "assy2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "Assembly"
+      }
+    },
+    {
+      "path": "fab1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "Fabrication"
+      }
+    },
+    {
+      "path": "fab2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "Fabrication"
+      }
+    },
+    {
+      "path": "ncdrill-1-4.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "08_037760d.rou",
+      "include": true,
+      "kind": "NcRout",
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Rout"
+        }
+      }
+    },
+    {
+      "path": "08_037760d-ipc356.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "nc_tools_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "ncdrill.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "photo.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "READ_ME.1",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

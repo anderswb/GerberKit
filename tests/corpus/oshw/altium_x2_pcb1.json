@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "id": "oshw/altium_x2_pcb1",
+  "archive": "samples/eval-kits/oshw/pygerber.zip",
+  "nested_path": "pygerber-main/test/assets/gerberx3/AltiumGerberX2",
+  "status": "verified",
+  "eda_tool": "Altium",
+  "notes": "Single-sided Altium Designer 23.5.1 Gerber X2 test asset (Copper_Signal_Top, Soldermask_Top, Legend_Top, Paste_Top, Profile, Pads_Top) plus reference .svg and .png renders.",
+  "board_summary": {
+    "copper_layers": 1,
+    "has_outline": true,
+    "has_drill": false,
+    "has_ipc356": false,
+    "min_total_primitives": 20
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "PCB1_Copper_Signal_Top.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": "Signal"
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PCB1_Soldermask_Top.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "PCB1_Legend_Top.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PCB1_Paste_Top.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PCB1_Profile.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PCB1_Pads_Top.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "Other"
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "gerbviewer_render.png",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "PCB1_Copper_Signal_Top.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "PCB1_Legend_Top.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "PCB1_Pads_Top.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "PCB1_Paste_Top.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "PCB1_Profile.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "PCB1_Soldermask_Top.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

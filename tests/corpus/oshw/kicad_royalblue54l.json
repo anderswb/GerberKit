@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "id": "oshw/kicad_royalblue54l",
+  "archive": "samples/eval-kits/agni_samples.zip",
+  "nested_path": "agni-samples-main/boards/royalblue54L-feather/nfc_antenna/RoyalBlue54L-NFC-Antenna/jlcpcb/gerber",
+  "status": "agent_labeled",
+  "eda_tool": "KiCad",
+  "notes": "2-layer KiCad 9.0.0-rc2 NFC antenna board with full Gerber X2 %TF.FileFunction/%TF.FilePolarity attributes, PTH/NPTH Excellon drills, PDF drill maps, and VScore Gerber exported from User.Comments.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 50
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-CuTop.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-CuBottom.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-MaskTop.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-MaskBottom.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-PasteTop.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-PasteBottom.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-SilkTop.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-SilkBottom.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-EdgeCuts.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } }
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-VScore.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "VScore": { "side": null } }
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-PTH.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-NPTH.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-PTH-drl_map.pdf",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "RoyalBlue54L-NFC-Antenna-NPTH-drl_map.pdf",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

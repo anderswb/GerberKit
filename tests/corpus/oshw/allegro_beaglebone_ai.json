@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "id": "oshw/allegro_beaglebone_ai",
+  "archive": "samples/eval-kits/agni_samples.zip",
+  "nested_path": "agni-samples-main/allegro/beaglebone-ai/MFG",
+  "status": "verified",
+  "eda_tool": "Allegro",
+  "notes": "12-layer Cadence Allegro 17.2 BeagleBone-AI copper-only MFG subset (TOP, GND_L2, INT_L3, GND_L4, SIG_L5, PWR_L6, PWR_L7, SIG_L8, GND_L9, SIG_L10, GND_L11, BOTTOM) plus photoplot.log; no separate drill or outline files in archive.",
+  "board_summary": {
+    "copper_layers": 12,
+    "has_outline": false,
+    "has_drill": false,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "TOP.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "LAY2_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "LAY4_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY5.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
+    },
+    {
+      "path": "LAY6_PWR.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY7_PWR.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 7,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY8.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 8,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
+    },
+    {
+      "path": "LAY9_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 9,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY10.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 10,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
+    },
+    {
+      "path": "LAY11_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 11,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "BOTTOM.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 12,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "photoplot.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

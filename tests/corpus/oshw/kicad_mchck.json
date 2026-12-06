@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "id": "oshw/kicad_mchck",
+  "archive": "samples/eval-kits/oshw/tracespace.zip",
+  "nested_path": "tracespace-main/packages/fixtures/boards/mchck",
+  "status": "verified",
+  "eda_tool": "KiCad",
+  "notes": "2-layer KiCad 2013 board (MC HCK); KiCad layer naming with .pho Gerber extensions (*-F_Cu.pho, *-Edge_Cuts.pho) plus metric TZ Excellon drill file.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "mchck-F_Cu.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "mchck-B_Cu.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "mchck-F_Mask.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "mchck-B_Mask.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "mchck-F_SilkS.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "mchck-B_SilkS.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "mchck-Edge_Cuts.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "mchck.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "LICENSE",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "manifest.json",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

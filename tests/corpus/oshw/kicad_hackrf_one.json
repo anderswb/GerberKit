@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "id": "oshw/kicad_hackrf_one",
+  "archive": "samples/eval-kits/gsg_hackrf_hackrf-2026.01.3.zip",
+  "nested_path": "hackrf-2026.01.3/doc/hardware/hackrf-one-gerbers",
+  "status": "verified",
+  "eda_tool": "KiCad",
+  "notes": "4-layer KiCad 7.0.10 Gerber X2 board (HackRF One); explicit TF.FileFunction/TF.FilePolarity headers + README layer stackup (C1F/C2/C3/C4B), drill map Gerber, and MixedPlating Excellon drill file.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "hackrf-one-C1F.gtl",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "hackrf-one-C2.g2",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "hackrf-one-C3.g3",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "hackrf-one-C4B.gbl",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "hackrf-one-F_Mask.gts",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "hackrf-one-B_Mask.gbs",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "hackrf-one-F_Paste.gtp",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "hackrf-one-F_Silkscreen.gto",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "hackrf-one-Edge_Cuts.gm1",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "hackrf-one-drl_map.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "DrillMap"
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "hackrf-one.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "README",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

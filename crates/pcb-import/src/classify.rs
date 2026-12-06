@@ -32,7 +32,15 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     if basename.ends_with(".rou") {
         return DetectedFileKind::NcRout;
     }
-    if basename.ends_with(".drl") || basename.ends_with(".xln") || basename.ends_with(".xnc") {
+    if basename.ends_with(".drl")
+        || basename.ends_with(".xln")
+        || basename.ends_with(".xnc")
+        || basename.ends_with(".tap")
+    {
+        // Reject Altium binary `.DRL` drill databases (contain NUL bytes in header)
+        if basename.ends_with(".drl") && bytes.iter().take(256).any(|&b| b == 0) {
+            return DetectedFileKind::Unknown;
+        }
         // Distinguish XNC/Excellon rout files from drill files when header/name says rout
         if basename.contains("rout") {
             return DetectedFileKind::NcRout;
@@ -155,6 +163,18 @@ fn is_gerber_extension(basename: &str) -> bool {
             | "crs"
             | "dim"
             | "oln"
+            | "gml"
+            | "mil"
+            | "top"
+            | "bot"
+            | "smt"
+            | "smb"
+            | "sst"
+            | "ssb"
+            | "spt"
+            | "spb"
+            | "ast"
+            | "asb"
     ) {
         return true;
     }
@@ -247,7 +267,8 @@ pub fn classify_file(
     classify_filename(relative_path, kind)
 }
 
-/// Quick scan of the leading bytes of a Gerber file for `%TF.FileFunction` and `%TF.FilePolarity`.
+/// Quick scan of the leading bytes of a Gerber file for `%TF.FileFunction` / `%TF.FilePolarity`
+/// as well as KiCad's legacy `G04 #@! TF.FileFunction,...` comment-embedded X2 attributes.
 pub fn scan_gerber_x2_file_attrs(bytes: &[u8]) -> Option<(LayerRole, FilePolarity)> {
     let head = &bytes[..bytes.len().min(32_768)];
     let text = String::from_utf8_lossy(head);
@@ -265,6 +286,20 @@ pub fn scan_gerber_x2_file_attrs(bytes: &[u8]) -> Option<(LayerRole, FilePolarit
                 && pol.is_none()
             {
                 pol = parse_file_polarity_str(val);
+            } else if let Some(g04) = c.strip_prefix("G04").or_else(|| c.strip_prefix("g04")) {
+                let after = g04.trim_start();
+                if let Some(attr) = after.strip_prefix("#@!") {
+                    let attr = attr.trim();
+                    if let Some(val) = attr.strip_prefix("TF.FileFunction,") {
+                        if role.is_none() {
+                            role = parse_file_function_str(val);
+                        }
+                    } else if let Some(val) = attr.strip_prefix("TF.FilePolarity,")
+                        && pol.is_none()
+                    {
+                        pol = parse_file_polarity_str(val);
+                    }
+                }
             }
         }
     }
@@ -364,15 +399,22 @@ pub fn classify_filename(
         .unwrap_or((basename, ""));
 
     if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
-        let plated = !(basename.contains("npth")
-            || basename.contains("-np.")
-            || basename.contains("_np.")
-            || basename.contains("non_plated")
-            || basename.contains("non-plated"));
         let drill_kind = if kind == DetectedFileKind::NcRout || basename.contains("rout") {
             DrillLayerKind::Rout
         } else {
             DrillLayerKind::Drill
+        };
+        let explicitly_non_plated = basename.contains("npth")
+            || basename.contains("-np.")
+            || basename.contains("_np.")
+            || basename.contains("non_plated")
+            || basename.contains("non-plated");
+        let explicitly_plated = !explicitly_non_plated
+            && (basename.contains("pth") || basename.contains("plated"));
+        let plated = if drill_kind == DrillLayerKind::Rout {
+            explicitly_plated
+        } else {
+            !explicitly_non_plated
         };
         let span = parse_drill_span(stem).unwrap_or(LayerSpan::ThroughHole);
         return (
@@ -381,6 +423,15 @@ pub fn classify_filename(
                 span,
                 kind: drill_kind,
             },
+            FilePolarity::Positive,
+            DetectionSource::Filename,
+        );
+    }
+
+    // Gerber-format drill drawing (`.drd` when classified as Gerber rather than Excellon)
+    if ext == "drd" && kind == DetectedFileKind::Gerber {
+        return (
+            LayerRole::Drawing(DrawingKind::DrillMap),
             FilePolarity::Positive,
             DetectionSource::Filename,
         );
@@ -532,7 +583,7 @@ pub fn classify_filename(
     }
 
     // Copper Top
-    if matches!(ext, "gtl" | "cmp")
+    if matches!(ext, "gtl" | "cmp" | "top")
         || matches!(
             stem,
             "top"
@@ -558,6 +609,7 @@ pub fn classify_filename(
         || basename.contains("copper_top")
         || basename.contains("copper-top")
         || basename.contains("_01_top")
+        || basename.ends_with(".front.gbr")
         || basename.ends_with("_top.art")
         || basename.ends_with("_top.gbr")
         || basename.ends_with("_top.pho")
@@ -578,12 +630,13 @@ pub fn classify_filename(
     }
 
     // Copper Bottom
-    if matches!(ext, "gbl" | "sol")
+    if matches!(ext, "gbl" | "sol" | "bot")
         || matches!(stem, "bottom" | "bot" | "sold" | "solder" | "secondary")
         || basename.contains("b_cu")
         || basename.contains("b.cu")
         || basename.contains("copper_bot")
         || basename.contains("copper-bot")
+        || basename.ends_with(".back.gbr")
         || basename.contains("_bottom.art")
         || basename.contains("_bottom.gbr")
         || basename.contains("_bottom.pho")
@@ -617,7 +670,7 @@ pub fn classify_filename(
     }
 
     // Solder Mask
-    if matches!(ext, "gts" | "stc")
+    if matches!(ext, "gts" | "stc" | "smt")
         || matches!(
             stem,
             "tm" | "smtop"
@@ -660,7 +713,7 @@ pub fn classify_filename(
             DetectionSource::Filename,
         );
     }
-    if matches!(ext, "gbs" | "sts")
+    if matches!(ext, "gbs" | "sts" | "smb")
         || matches!(
             stem,
             "bm" | "smbot"
@@ -709,7 +762,7 @@ pub fn classify_filename(
     }
 
     // Silkscreen / Legend
-    if matches!(ext, "gto" | "plc")
+    if matches!(ext, "gto" | "plc" | "sst")
         || matches!(
             stem,
             "ts" | "sstop"
@@ -753,7 +806,7 @@ pub fn classify_filename(
             DetectionSource::Filename,
         );
     }
-    if matches!(ext, "gbo" | "pls")
+    if matches!(ext, "gbo" | "pls" | "ssb")
         || matches!(
             stem,
             "bs" | "ssbot"
@@ -803,7 +856,7 @@ pub fn classify_filename(
     }
 
     // Paste
-    if matches!(ext, "gtp" | "crc")
+    if matches!(ext, "gtp" | "crc" | "spt")
         || matches!(
             stem,
             "tp" | "pmtop"
@@ -843,7 +896,7 @@ pub fn classify_filename(
             DetectionSource::Filename,
         );
     }
-    if matches!(ext, "gbp" | "crs")
+    if matches!(ext, "gbp" | "crs" | "spb")
         || matches!(
             stem,
             "bp" | "pmbot"
@@ -888,7 +941,8 @@ pub fn classify_filename(
     }
 
     // Outline / Profile
-    if matches!(ext, "gko" | "gm1" | "dim" | "oln")
+    if matches!(ext, "gko" | "gm1" | "dim" | "oln" | "gml" | "mil")
+        || stem == "dimension"
         || basename.contains("outline")
         || basename.contains("edge_cuts")
         || basename.contains("edge.cuts")
@@ -903,7 +957,8 @@ pub fn classify_filename(
     }
 
     // Drawings (Assembly, Fabrication)
-    if basename.contains("assembly")
+    if matches!(ext, "ast" | "asb")
+        || basename.contains("assembly")
         || basename.contains("assy")
         || basename.contains("assm")
         || basename.contains("f_fab")
@@ -984,12 +1039,22 @@ fn parse_inner_copper_index(stem: &str, basename: &str, ext: &str) -> Option<(u1
         // Protel .g1 is inner layer 2 (L2), .gl2 is L2
         return Some((if ext.starts_with("gl") { n } else { n + 1 }, kind));
     }
-    if let Some(pos) = basename.find("in") {
+    if let Some(pos) = basename.find("in").or_else(|| basename.find("ln")) {
         let after = &basename[pos + 2..];
         let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
         if !digits.is_empty() && (basename.contains("_cu") || basename.contains(".cu")) {
             let n: u16 = digits.parse().ok()?;
             return Some((n + 1, None));
+        }
+    }
+    // gEDA PCB inner copper layers (`*.group1.gbr`, `*.group2.gbr`)
+    if let Some(pos) = stem.rfind(".group") {
+        let rest = &stem[pos + 6..];
+        if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
+            let n: u16 = rest.parse().ok()?;
+            if (1..=32).contains(&n) {
+                return Some((n + 1, None));
+            }
         }
     }
     // PADS / generic numbered copper stems: `l2`, `l02`, `lay2`, `layer2`, `layer_2`, `metal-02`, `art02`, `art002`, `lyr2`

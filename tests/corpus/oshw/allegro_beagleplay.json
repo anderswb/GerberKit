@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "id": "oshw/allegro_beagleplay",
+  "archive": "samples/eval-kits/agni_samples.zip",
+  "nested_path": "agni-samples-main/allegro/beagleplay/MFG/gerber_beagleplayv022_230215",
+  "status": "verified",
+  "eda_tool": "Allegro",
+  "notes": "8-layer Cadence Allegro 17.4 BeaglePlay v022 board (L1_top, L2_GND, L3, L4_PWR, L5_PWR, L6, L7_GND, L8_bottom), explicit outline.art, drill.art NCLEGEND DrillMap, Excellon .drl and .rou, plus companion param files.",
+  "board_summary": {
+    "copper_layers": 8,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "L1_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "L2_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "L3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "L4_PWR.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "L5_PWR.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "L6.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Inner",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "L7_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 7,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "L8_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 8,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "sold_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "sold_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "silk_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "silk_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "paste_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
+    },
+    {
+      "path": "paste_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
+    },
+    {
+      "path": "outline.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "drill.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "DrillMap"
+      }
+    },
+    {
+      "path": "beagleplayv022_10-1-8.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "beagleplayv022_10_1-8.rou",
+      "include": true,
+      "kind": "NcRout",
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Rout"
+        }
+      }
+    },
+    {
+      "path": "art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "nc_tools_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "ncroutebits_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

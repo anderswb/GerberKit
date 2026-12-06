@@ -205,3 +205,20 @@ Measured across **58 independent agent-labeled vendor EVMs** (`24 ADI`, `33 TI`,
 * **`loader.rs`:**
   * Promoted the highest-numbered `Inner` copper layer to `CopperSide::Bottom` when a board uses sequential numbering (`L1`..`LN`, `METAL-01`..`METAL-0N`) without an explicit bottom filename.
   * Refined through-hole drill spans from `<from>-<to>` filename suffixes once `copper_count` is known (`1..k` or `k..N` → `Blind`, `j..k` → `Buried`).
+
+
+### Multi-EDA Expansion (25 Additional OSHW Boards — Total 83 Boards, 1,489 Files)
+
+Added 25 independent agent-labeled boards from `tracespace`, `gerbv`, `pygerber`, Great Scott Gadgets (`HackRF One`, `Opera Cake`), Olimex (`STMP157-OLinuXino-LIME2`, `RT5350F-OLinuXino`), and `agni-samples` (`BeaglePlay`, `BeagleV-FIRE`, `BeagleBone AI`, `ADALM1000`, `RoyalBlue54L`) covering **KiCad (4–8 & X2), Eagle, OrCAD, gEDA PCB, Protel, Altium X2, and Allegro OSHW**:
+
+| Run (26 `oshw/` Boards) | Boards Passing (100%) | File Kind Match | Layer Role Match |
+| :--- | :---: | :---: | :---: |
+| **OSHW Multi-EDA Baseline** | 11 / 26 | 362 / 368 (98.4%) | 325 / 368 (88.3%) |
+| **Post Multi-EDA Fixes** | **21 / 26** | **363 / 368 (98.6%)** | **355 / 368 (96.5%)** |
+| **Full 83-Board Corpus Total** | **54 / 83** | **1,474 / 1,489 (99.0%)** | **1,412 / 1,489 (94.8%)** |
+
+Additional classifier improvements (`classify.rs` / `allegro.rs`):
+* **KiCad `G04 #@! TF.FileFunction` / `TF.FilePolarity`:** Extended `scan_gerber_x2_file_attrs` to parse comment-embedded X2 attributes (used by KiCad 5/6 exports like `operacake` and `ATMEGA328`).
+* **OrCAD classic extensions:** `.top`/`.bot` (Copper), `.smt`/`.smb` (SolderMask), `.sst`/`.ssb` (Silkscreen), `.spt`/`.spb` (Paste), `.ast`/`.asb` (Assembly), `.tap` (Excellon drill), and Gerber-format `.drd` (`DrillMap`).
+* **Eagle / gEDA / Olimex conventions:** `.gml`/`.mil`/`Dimension.gbr` (`Outline`), gEDA `*.front.gbr`/`*.back.gbr`/`*.group<N>.gbr`, Olimex `Ln<N>_Cu.gbr`.
+* **Allegro `OUTLINE` film disambiguation & `NcRout` non-plated default:** Recognized `Film Name: OUTLINE` over `MANUFACTURING/*`, rejected binary Altium `.DRL` databases (NUL bytes in header), and defaulted `NcRout` milling files to `plated: false` unless explicitly marked plated.

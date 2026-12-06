@@ -1,0 +1,297 @@
+{
+  "schema_version": 1,
+  "id": "oshw/allegro_beaglev_fire",
+  "archive": "samples/eval-kits/agni_samples.zip",
+  "nested_path": "agni-samples-main/allegro/beaglev-fire/design/gerbers",
+  "status": "verified",
+  "eda_tool": "Allegro",
+  "notes": "12-layer Cadence Allegro 17.4 BeagleV-Fire RevA board (TOP, L2_GND1, L3_SIG1, L4_GND2, L5_SIG2, L6_GND3, L7_PWR1, L8_PWR2, L9_GND4, L10_SIG3, L11_GND5, BOTTOM), OUTLINE.art, DRILL.art NCLEGEND DrillMap, Excellon .drl and .rou, plus companion param files.",
+  "board_summary": {
+    "copper_layers": 12,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "TOP.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "LAY2_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
+    },
+    {
+      "path": "LAY4_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY5.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
+    },
+    {
+      "path": "LAY6_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY7_PWR.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 7,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY8_PWR.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 8,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY9_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 9,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "LAY10.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 10,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
+    },
+    {
+      "path": "LAY11_GND.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 11,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
+    },
+    {
+      "path": "BOTTOM.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 12,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "MASK_TOP.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "MASK_BOT.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "SILK_TOP.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "SILK_BOT.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "PAST_TOP.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
+    },
+    {
+      "path": "PAST_BOT.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
+    },
+    {
+      "path": "OUTLINE.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "DRILL.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "DrillMap"
+      }
+    },
+    {
+      "path": "BeagleV-FIRE_REV-A_230911-1-12.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "BeagleV-FIRE_REV-A_230911_1-12.rou",
+      "include": true,
+      "kind": "NcRout",
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Rout"
+        }
+      }
+    },
+    {
+      "path": "art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "nc_tools_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "ncroutebits_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

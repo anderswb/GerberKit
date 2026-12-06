@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "id": "oshw/kicad_stmp157_lime2",
+  "archive": "samples/eval-kits/olimex_olinuxino.zip",
+  "nested_path": "OLINUXINO-master/HARDWARE/STMP157-OLinuXino-LIME2/1. Latest hardware revision/STMP157-OLinuXino-LIME2_Rev_B1/Gerbers",
+  "status": "agent_labeled",
+  "eda_tool": "KiCad",
+  "notes": "8-layer KiCad 5.1.6 Gerber X2 board (Olimex STMP157-OLinuXino-LIME2 Rev B1) with explicit TF.FileFunction/TF.FilePolarity headers, Ln1PWR/Ln3GND/Ln6GND inner planes, and X2-annotated PTH/NPTH Excellon drills.",
+  "board_summary": {
+    "copper_layers": 8,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-F_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-Ln1PWR_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-Ln2_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-Ln3GND_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-Ln4_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-Ln5_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Inner", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-Ln6GND_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-B_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 8, "side": "Bottom", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-F_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-B_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-F_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-B_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-F_SilkS.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-B_SilkS.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-Edge_Cuts.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } }
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-PTH.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "STMP157-OLinuXino-LIME2_Rev_B1-NPTH.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "id": "oshw/kicad_operacake",
+  "archive": "samples/eval-kits/gsg_hackrf_hackrf-2026.01.3.zip",
+  "nested_path": "hackrf-2026.01.3/doc/hardware/operacake-gerbers",
+  "status": "verified",
+  "eda_tool": "KiCad",
+  "notes": "4-layer KiCad 6.0.10 board (HackRF Opera Cake); G04 #@! TF.FileFunction/TF.FilePolarity comments (C1F/C2/C3/C4B copper, masks, top paste, top/bot silkscreen, edge cuts) plus MixedPlating Excellon drill.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "operacake-C1F.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "operacake-C2.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "operacake-C3.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "operacake-C4B.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "operacake-F_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "operacake-B_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "operacake-F_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "operacake-F_Silkscreen.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "operacake-B_Silkscreen.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "operacake-Edge_Cuts.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "operacake.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "README",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

@@ -47,6 +47,9 @@ Reference list of semiconductor vendors, maker shops, open-source hardware proje
 | **ODB++** | `FixturFab/ODB2kicad` / `nam20485/OdbDesign` | ODB++ parsers & test fixtures | [github.com/FixturFab/ODB2kicad](https://github.com/FixturFab/ODB2kicad), [github.com/nam20485/OdbDesign](https://github.com/nam20485/OdbDesign) | `downloaded` (`odb2kicad.zip` 24.2 MB, `odbdesign.zip` 9.6 MB) | `odb2kicad`: 1689 entries (ODB++ test trees); `odbdesign`: 605 entries (C++ source, `.proto:27`) |
 | **IPC-D-356** | `curtacircuitos/pcb-tools` | Gerber, Excellon, and IPC-D-356 test fixtures | [github.com/curtacircuitos/pcb-tools](https://github.com/curtacircuitos/pcb-tools) | `downloaded` (`pcb_tools.zip`, 954 KB) | 179 entries: `.gbx:28`, `.gbr:23`, `.exc:3`, Python source |
 | **IPC-D-356** | `Delta-Proto/delta-gerber` | Gerber RS-274X, Excellon, and `.ipc` / `.ipc356` reader | [github.com/Delta-Proto/delta-gerber](https://github.com/Delta-Proto/delta-gerber) | `downloaded` (`delta_gerber.zip`, 13.4 MB) | 606 entries: `.gbr:42`, `.ipc:4`, `.zip:4`, Java source |
+| **Multi-EDA Gerber** | `tracespace/tracespace` | `@tracespace/fixtures` (Eagle, KiCad, Particle Core, Arduino Uno, Bus Pirate) | [github.com/tracespace/tracespace](https://github.com/tracespace/tracespace) | `downloaded` (`oshw/tracespace.zip`, 3.9 MB) | 8 full multi-EDA boards + Gerber primitive test suites |
+| **Multi-EDA Gerber** | `gerbv/gerbv` | OrCAD, gEDA PCB, Protel + Pick-and-Place, Excellon examples | [github.com/gerbv/gerbv](https://github.com/gerbv/gerbv) | `downloaded` (`oshw/gerbv.zip`, 4.7 MB) | OrCAD `rs232_cm`, gEDA `hellboard`, Protel `SE_SG_IF_V2` |
+| **Gerber X2/X3** | `Argmaster/pygerber` | KiCad X2/X3, Altium X2, Olimex A64-OLinuXino, ATMEGA328 | [github.com/Argmaster/pygerber](https://github.com/Argmaster/pygerber) | `downloaded` (`oshw/pygerber.zip`, 11.9 MB) | 5 full Gerber X2/X3 boards |
 
 
 ---

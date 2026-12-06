@@ -1,0 +1,235 @@
+{
+  "schema_version": 1,
+  "id": "oshw/kicad_a64_olinuxino",
+  "archive": "samples/eval-kits/oshw/pygerber.zip",
+  "nested_path": "pygerber-main/test/assets/gerberx3/A64_OLinuXino_rev_G",
+  "status": "verified",
+  "eda_tool": "KiCad",
+  "notes": "6-layer KiCad 5.1.5 Gerber X2 board (Olimex A64-OLinuXino Rev G) with explicit TF.FileFunction/TF.FilePolarity headers, X2-annotated PTH/NPTH Excellon drills, .gbrjob, and reference .svg/.png files.",
+  "board_summary": {
+    "copper_layers": 6,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "A64-OlinuXino_Rev_G-F_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-In1_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-In2_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-In3_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-In4_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-B_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-F_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-B_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-F_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-B_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-F_SilkS.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-B_SilkS.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-Edge_Cuts.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-PTH.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-NPTH.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-job.gbrjob",
+      "include": false,
+      "kind": "GerberJob",
+      "role": "Unknown"
+    },
+    {
+      "path": "__init__.py",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "README.md",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-In4_Cu.png",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "A64-OlinuXino_Rev_G-F_Cu.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

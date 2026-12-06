@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "id": "oshw/kicad_x2_simple",
+  "archive": "samples/eval-kits/oshw/pygerber.zip",
+  "nested_path": "pygerber-main/test/assets/gerberx3/KicadGerberX2",
+  "status": "verified",
+  "eda_tool": "KiCad",
+  "notes": "2-layer KiCad 7.0.6 Gerber X2 fixture (simple_2layer) with explicit TF.FileFunction/TF.FilePolarity headers, simple_2layer-job.gbrjob, and reference .svg/.png renders (no drill file).",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": true,
+    "has_drill": false,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "simple_2layer-F_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "simple_2layer-B_Cu.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "simple_2layer-F_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "simple_2layer-B_Mask.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
+      "polarity": "Negative"
+    },
+    {
+      "path": "simple_2layer-F_Paste.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "simple_2layer-F_Silkscreen.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
+      "polarity": "Positive"
+    },
+    {
+      "path": "simple_2layer-Edge_Cuts.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
+    },
+    {
+      "path": "simple_2layer-job.gbrjob",
+      "include": false,
+      "kind": "GerberJob",
+      "role": "Unknown"
+    },
+    {
+      "path": "__init__.py",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "gerbviewer_render.png",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "simple_2layer.png",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "simple_2layer-F_Cu.gbr.svg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "id": "oshw/protel_se_sg_if",
+  "archive": "samples/eval-kits/oshw/gerbv.zip",
+  "nested_path": "gerbv-main/example/protel-pnp",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "2-layer Protel/Altium board (SE_SG_IF_V2); confirmed by SE_SG_IF_V2.LDP (gtl,gbl) and SE_SG_IF_V2.DRR. Includes GM1 outline, GM2 mechanical, GD1/GG1 drill maps, ASCII .TXT drill, binary EIA .DRL (excluded Unknown), Pick-and-Place CSV/TXT, and companion .apr/.DRR/.LDP/.REP/.RUL files.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "SE_SG_IF_V2.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "SE_SG_IF_V2.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "SE_SG_IF_V2.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "SE_SG_IF_V2.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "SE_SG_IF_V2.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "SE_SG_IF_V2.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "SE_SG_IF_V2.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "SE_SG_IF_V2.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "SE_SG_IF_V2.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } }
+    },
+    {
+      "path": "SE_SG_IF_V2.GM2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "SE_SG_IF_V2.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "SE_SG_IF_V2.DRL",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "SE_SG_IF_V2.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "SE_SG_IF_V2.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "SE_SG_IF_V2.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "SE_SG_IF_V2.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "SE_SG_IF_V2.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Pick_Place_for_SE_SG_IF_V2.csv",
+      "include": false,
+      "kind": "PickAndPlace",
+      "role": "Unknown"
+    },
+    {
+      "path": "Pick_Place_for_SE_SG_IF_V2.txt",
+      "include": false,
+      "kind": "PickAndPlace",
+      "role": "Unknown"
+    },
+    {
+      "path": "Assembly_Drawings.pdf",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "Final_Artwork_Prints.pdf",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "README.txt",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "Status_Report.txt",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

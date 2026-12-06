@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "oshw/geda_hellboard",
+  "archive": "samples/eval-kits/oshw/gerbv.zip",
+  "nested_path": "gerbv-main/example/hellboard",
+  "status": "agent_labeled",
+  "eda_tool": "Unknown",
+  "notes": "4-layer gEDA/PCB board (hellboard); stackup from G04 Title/page headers and hellboard.pcb Groups(\"1,c:2:3:4,s:...\"): front (Top), group1 (Inner ground Plane), group2 (Inner power Plane), back (Bottom), fab (Fabrication), plus plated-drill.cnc.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "hellboard.front.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "hellboard.group1.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "hellboard.group2.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "hellboard.back.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "hellboard.fab.gbr",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "hellboard.plated-drill.cnc",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "hellboard.pcb",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "README",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

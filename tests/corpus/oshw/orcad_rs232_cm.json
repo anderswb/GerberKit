@@ -1,0 +1,145 @@
+{
+  "schema_version": 1,
+  "id": "oshw/orcad_rs232_cm",
+  "archive": "samples/eval-kits/oshw/gerbv.zip",
+  "nested_path": "gerbv-main/example/orcad",
+  "status": "verified",
+  "eda_tool": "Unknown",
+  "notes": "2-layer OrCAD Layout board (RS232_CM); .top/.bot/.smt/.smb/.sst/.ssb/.ast/.asb Gerber layers, rs232_cm.drd is a Gerber RS-274X drill drawing (not Excellon), and thruhole.tap is the Excellon NC drill file.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "rs232_cm.top",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "rs232_cm.bot",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
+    },
+    {
+      "path": "rs232_cm.smt",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "rs232_cm.smb",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "rs232_cm.sst",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "rs232_cm.ssb",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
+    },
+    {
+      "path": "rs232_cm.ast",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "Assembly"
+      }
+    },
+    {
+      "path": "rs232_cm.asb",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "Assembly"
+      }
+    },
+    {
+      "path": "rs232_cm.drd",
+      "include": true,
+      "kind": "Gerber",
+      "role": {
+        "Drawing": "DrillMap"
+      }
+    },
+    {
+      "path": "thruhole.tap",
+      "include": true,
+      "kind": "NcDrill",
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
+    },
+    {
+      "path": "ast.ps",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "Makefile.am",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "README.txt",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}
