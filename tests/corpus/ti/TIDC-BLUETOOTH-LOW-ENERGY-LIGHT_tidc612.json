@@ -3,7 +3,7 @@
   "id": "ti/TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612",
   "archive": "samples/eval-kits/ti/TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612.zip",
   "nested_path": "CC2540T_BLE_Light_2_0_0/PCB",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "Allegro",
   "notes": "2-layer Cadence Allegro 16.6 export (BLElight.brd) under CC2540T_BLE_Light_2_0_0/PCB with Gerber/, plated and non-plated Drill/, and companion art_param.txt / nc_param.txt.",
   "board_summary": {
@@ -19,83 +19,141 @@
       "path": "Gerber/Top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "Gerber/Bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "Gerber/soldmask_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "Gerber/soldmask_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "Gerber/silk_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "Gerber/silk_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "Gerber/paste_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } },
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "Gerber/paste_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } },
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "Gerber/assembly_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" },
+      "role": {
+        "Drawing": "Assembly"
+      },
       "polarity": "Positive"
     },
     {
       "path": "Gerber/assembly_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" },
+      "role": {
+        "Drawing": "Assembly"
+      },
       "polarity": "Positive"
     },
     {
       "path": "Gerber/drill.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "Drill/drill-1-2.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "Drill/drill-1-2-np.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "Gerber/art_param.txt",

@@ -3,7 +3,7 @@
   "id": "ti/SK-TDA4VM_SPRR438",
   "archive": "samples/eval-kits/ti/SK-TDA4VM_SPRR438.zip",
   "nested_path": "sprr438b/PROC112B_RP/PROC112B_274xGBR.zip",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "Allegro",
   "notes": "12-layer SK-TDA4VM Starter Kit; selected latest revision PROC112B_RP (Sep 2022) over PROC112A_RP / PROC112A1_RP / PROC112E2_RP. Cadence Allegro 16.6-2015-S108 RS-274X Gerbers + Excellon drill; stackup from ReadMe.txt and G04 Layer comments (TOP, L2-GND..L11-GND, BOTTOM). IPC netlist sits outside this zip in PROC112B_RP/.",
   "board_summary": {
@@ -19,109 +19,209 @@
       "path": "PROC112B_274xGBR/COMP.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/GND1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/SIG1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/GND2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/SIG2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/PWR1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 6, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/PWR2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 7,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/SIG3.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 8, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 8,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/GND3.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 9, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 9,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/SIG4.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 10, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 10,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/GND4.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 11, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 11,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/SOLD.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 12, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 12,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/TMSK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/BMSK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/TSLK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/BSLK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/FAB.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
       "path": "PROC112B_274xGBR/PROC112B_BRD-1-12.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "PROC112B_274xGBR/art_param.txt",

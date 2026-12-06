@@ -3,7 +3,7 @@
   "id": "ti/LAUNCHXL-CC1352P_SWRC352",
   "archive": "samples/eval-kits/ti/LAUNCHXL-CC1352P_SWRC352.zip",
   "nested_path": null,
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "Allegro",
   "notes": "4-layer LAUNCHXL-CC1352P-4 (MCU039A); Cadence Allegro 17.2 RS-274X .art films (G04 Layer: headers identify ETCH/TOP, ETCH/L2, ETCH/L3, ETCH/BOTTOM, masks, silk, paste, assembly, drill drawing; outline embedded on films), metric 3:5 PTH and NPTH Excellon drills, and IPC-D-356A netlist.",
   "board_summary": {
@@ -19,91 +19,161 @@
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_Top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_Layer2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_Layer3.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_Bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_soldmask_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_soldmask_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_silk_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_silk_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_paste_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_paste_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_assembly_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_assembly_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
       "path": "GerberNCDrills/Gerbers/MCU039A_LAUNCHXL-CC1352P-4_drill.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "GerberNCDrills/Drill/MCU039A_LAUNCHXL-CC1352P-4-1-4.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "GerberNCDrills/Drill/MCU039A_LAUNCHXL-CC1352P-4-1-4-np.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "IPC/MCU039A_LAUNCHXL-CC1352P-4.ipc",

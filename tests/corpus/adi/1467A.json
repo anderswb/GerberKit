@@ -3,7 +3,7 @@
   "id": "adi/1467A",
   "archive": "samples/eval-kits/adi/1467A.zip",
   "nested_path": "DC1467A-gbr.zip",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "PADS",
   "notes": "6-layer PADS 9.0 board (top, lay2..lay5, bottom) with masks, paste, silk, fab drawing, and combined plated/NPTH drill inside DC1467A-gbr.zip.",
   "board_summary": {
@@ -19,87 +19,159 @@
       "path": "DC1467A PRODUCTION GERBER/top.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/lay2.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/lay3.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/lay4.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/lay5.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 5, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/bottom.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/smtop.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "DC1467A PRODUCTION GERBER/smbottom.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "DC1467A PRODUCTION GERBER/pmtop.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/pmbottom.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/sstop.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/ssbottom.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/fab.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/drl01.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "DC1467A PRODUCTION GERBER/drl01.rep",

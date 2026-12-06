@@ -3,7 +3,7 @@
   "id": "adi/DC2456A",
   "archive": "samples/eval-kits/adi/DC2456A.zip",
   "nested_path": "DC2456A-4_post/DC2456A-4-GBR.ZIP",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "PADS",
   "notes": "6-layer PADS VX.2.2 board (DC2456A-4); numeric PADS layer suffixes (art001..006, sm001021/sm006028, smd001023/smd006022, sst001026/ssb006029, dd001024), drl001.drl, plus PADS ASCII netlist 2456A-4.net.",
   "board_summary": {
@@ -19,85 +19,157 @@
       "path": "art001.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "art002.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "art003.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "art004.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "art005.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 5, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "art006.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "sm001021.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "sm006028.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "sst001026.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "ssb006029.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "smd001023.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "smd006022.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "dd001024.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "drl001.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "2456A-4.net",

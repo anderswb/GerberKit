@@ -259,15 +259,56 @@ pub fn stage_raw_files(
                 .count() as u16
         })
         .max(2);
+    let mut has_bottom_copper = false;
+    let mut max_inner_idx: u16 = 0;
     for file in &mut files {
-        if let LayerRole::Copper {
-            index,
-            side: pcb_ir::CopperSide::Bottom,
+        if let LayerRole::Copper { index, side, .. } = &mut file.role {
+            match side {
+                pcb_ir::CopperSide::Bottom => {
+                    has_bottom_copper = true;
+                    if *index == 99 {
+                        *index = copper_count;
+                    }
+                }
+                pcb_ir::CopperSide::Inner => {
+                    max_inner_idx = max_inner_idx.max(*index);
+                }
+                pcb_ir::CopperSide::Top => {}
+            }
+        }
+    }
+    // If numbered layers (e.g. L1..L4 or METAL-01..METAL-02) have no explicit Bottom layer,
+    // promote the highest-numbered inner layer to CopperSide::Bottom.
+    if !has_bottom_copper && max_inner_idx >= 2 && max_inner_idx == copper_count {
+        for file in &mut files {
+            if let LayerRole::Copper { index, side, .. } = &mut file.role
+                && *side == pcb_ir::CopperSide::Inner
+                && *index == max_inner_idx
+            {
+                *side = pcb_ir::CopperSide::Bottom;
+            }
+        }
+    }
+
+    // Refine through-hole drill spans from `<from>-<to>` filename suffixes (e.g. `ncdrill-1-4.drl`,
+    // `ncdrill-9-12.drl`) once total `copper_count` is known.
+    for file in &mut files {
+        if let LayerRole::Drill {
+            span: span @ pcb_ir::LayerSpan::ThroughHole,
             ..
         } = &mut file.role
-            && *index == 99
+            && let Some((from, to)) = extract_drill_layer_pair(&file.relative_path)
+            && from >= 1
+            && to > from
+            && to <= copper_count
         {
-            *index = copper_count;
+            if from == 1 && to == copper_count {
+                *span = pcb_ir::LayerSpan::ThroughHole;
+            } else if from == 1 || to == copper_count {
+                *span = pcb_ir::LayerSpan::Blind { from, to };
+            } else {
+                *span = pcb_ir::LayerSpan::Buried { from, to };
+            }
         }
     }
 
@@ -278,6 +319,32 @@ pub fn stage_raw_files(
         files,
         warnings,
     })
+}
+
+fn extract_drill_layer_pair(relative_path: &str) -> Option<(u16, u16)> {
+    let lower = relative_path.to_ascii_lowercase();
+    let basename = lower.rsplit('/').next().unwrap_or(&lower);
+    let stem = basename.rsplit_once('.').map(|(s, _)| s).unwrap_or(basename);
+    // Match trailing `-<from>-<to>` or `_<from>_<to>` or `_<from>-<to>`
+    let parts: Vec<&str> = stem.split(['-', '_']).collect();
+    if parts.len() >= 3 {
+        let to_s = parts[parts.len() - 1];
+        let from_s = parts[parts.len() - 2];
+        if !from_s.is_empty()
+            && !to_s.is_empty()
+            && from_s.len() <= 2
+            && to_s.len() <= 2
+            && from_s.bytes().all(|b| b.is_ascii_digit())
+            && to_s.bytes().all(|b| b.is_ascii_digit())
+        {
+            let from: u16 = from_s.parse().ok()?;
+            let to: u16 = to_s.parse().ok()?;
+            if from >= 1 && to > from && to <= 64 {
+                return Some((from, to));
+            }
+        }
+    }
+    None
 }
 
 fn is_zip(path: &Path) -> bool {

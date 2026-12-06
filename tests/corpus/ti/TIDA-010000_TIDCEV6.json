@@ -3,7 +3,7 @@
   "id": "ti/TIDA-010000_TIDCEV6",
   "archive": "samples/eval-kits/ti/TIDA-010000_TIDCEV6.zip",
   "nested_path": "GerberNCdrills",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "Altium",
   "notes": "2-layer Altium Designer export (TIDA-010000E2) from .EXTREP, .DRR, .LDP, and Layer_Physical_Order headers; GM1 is board outline, GM2/GM9/GM10/GM12 are mechanical/stackup drawings.",
   "board_summary": {
@@ -19,103 +19,171 @@
       "path": "TIDA-010000E2.GTL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GBL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GTS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GBS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GTO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GBO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GTP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GBP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GM1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Outline": { "edge_plated": false } }
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.GM2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
       "path": "TIDA-010000E2.GM9",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
       "path": "TIDA-010000E2.GM10",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
       "path": "TIDA-010000E2.GM12",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
       "path": "TIDA-010000E2.GD1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "TIDA-010000E2.GG1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "TIDA-010000E2-RoundHoles.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "TIDA-010000E2-SlotHoles.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "TIDA-010000E2.apr",

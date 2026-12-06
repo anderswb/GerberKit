@@ -3,7 +3,7 @@
   "id": "ti/TMDS64EVM_SPRR462C",
   "archive": "samples/eval-kits/ti/TMDS64EVM_SPRR462C.zip",
   "nested_path": "PROC101/1_PROC101D Design files/4_Gerber/274X/PROC101D_RS274GBR.zip",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "Allegro",
   "notes": "Picked latest Rev D full 10-layer RS-274X Gerber + Excellon package (PROC101D_RS274GBR.zip, Cadence Allegro 16.6-2015-S108) over Rev C ODB++/STNL and Rev D STNL assembly subset. Stackup L01..L10 confirmed from Allegro G04 Layer ETCH/* comments; IPC-D-356A netlist lives separately in 4_Gerber/IPC-D-356_NETLIST/PROC101D_BRD.ipc.",
   "board_summary": {
@@ -19,121 +19,221 @@
       "path": "PROC101D_RS274GBR/COMP.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/GND1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/SIG1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/GND2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/PWR1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/PWR2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 6, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/GND3.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 7,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/SIG2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 8, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 8,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/GND4.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 9, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 9,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/SOLD.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 10, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 10,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/TMSK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/BMSK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/TPST.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/BPST.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/TSLK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/BSLK.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/TASY.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
       "path": "PROC101D_RS274GBR/BASY.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
       "path": "PROC101D_RS274GBR/FAB.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
       "path": "PROC101D_RS274GBR/PROC101D_BRD-1-10.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "PROC101D_RS274GBR/art_aper.txt",

@@ -16,10 +16,7 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     let lower = relative_path.to_ascii_lowercase();
     let basename = lower.rsplit('/').next().unwrap_or(&lower);
 
-    if matches!(
-        basename,
-        "art_param.txt" | "nc_param.txt" | "nc_tools_auto.txt" | "ncroutebits_auto.txt"
-    ) {
+    if is_companion_param_file(basename) {
         return DetectedFileKind::CompanionParam;
     }
     if basename.ends_with(".gbrjob") {
@@ -42,13 +39,26 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
         }
         return DetectedFileKind::NcDrill;
     }
+    // Sniff M48 Excellon/Rout inside .pho or .txt files before extension fallback (e.g. ROUTE_NC.PHO)
+    let head = &bytes[..bytes.len().min(4096)];
+    let text = String::from_utf8_lossy(head);
+    if (basename.ends_with(".pho") || !is_gerber_extension(basename))
+        && text.lines().take(20).any(|l| {
+            let t = l.trim();
+            t == "M48" || t.starts_with("M48;") || t.starts_with("; #@! TF.FileFunction")
+        })
+    {
+        if basename.contains("rout") || text.contains("M15") {
+            return DetectedFileKind::NcRout;
+        }
+        return DetectedFileKind::NcDrill;
+    }
+
     if is_gerber_extension(basename) {
         return DetectedFileKind::Gerber;
     }
 
-    // Content sniffing fallback for `.txt`, `.pho`, `.ger`, or extensionless files
-    let head = &bytes[..bytes.len().min(4096)];
-    let text = String::from_utf8_lossy(head);
+    // Content sniffing fallback for `.txt`, `.ger`, or extensionless files
     if text.contains("%FSLA")
         || text.contains("%FSTA")
         || text.contains("%MOIN")
@@ -58,20 +68,17 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     {
         return DetectedFileKind::Gerber;
     }
-    if text.lines().take(20).any(|l| {
-        let t = l.trim();
-        t == "M48" || t.starts_with("M48;") || t.starts_with("; #@! TF.FileFunction")
-    }) {
-        if basename.contains("rout") || text.contains("M15") {
-            return DetectedFileKind::NcRout;
-        }
-        return DetectedFileKind::NcDrill;
-    }
 
-    // Pick-and-Place centroid tables (e.g. Allegro `pnp/*.txt`)
+    // Pick-and-Place centroid tables (e.g. Allegro `pnp/*.txt`, Altium `Pick Place for *.csv/*.txt`)
     let lower_text = text.to_ascii_lowercase();
-    if lower_text.contains("pick and place data")
+    if basename.starts_with("pick place")
+        || basename.starts_with("pick_place")
+        || basename.contains("pick_and_place")
+        || basename.contains("pick-and-place")
+        || lower_text.contains("pick and place data")
+        || lower_text.contains("altium designer pick and place")
         || (lower_text.contains("refdes") && lower_text.contains("footprint"))
+        || (lower_text.contains("designator") && lower_text.contains("mid x") && lower_text.contains("mid y"))
     {
         return DetectedFileKind::PickAndPlace;
     }
@@ -82,6 +89,35 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     }
 
     DetectedFileKind::Unknown
+}
+
+fn is_companion_param_file(basename: &str) -> bool {
+    if matches!(
+        basename,
+        "art_param.txt"
+            | "art_aper.txt"
+            | "nc_param.txt"
+            | "nc_tools_auto.txt"
+            | "ncroutebits_auto.txt"
+            | "photoplot.log"
+            | "ncdrill.log"
+            | "ncroute.log"
+    ) || basename.starts_with("art_param.txt")
+        || basename.starts_with("nc_param.txt")
+        || basename.ends_with("_art_param.txt")
+        || basename.ends_with("_nc_param.txt")
+        || basename.ends_with("-art_param.txt")
+        || basename.ends_with("-nc_param.txt")
+    {
+        return true;
+    }
+    let Some((_, ext)) = basename.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext,
+        "rep" | "lst" | "apr" | "apr_lib" | "drr" | "extrep" | "ldp" | "rul" | "log"
+    )
 }
 
 fn is_gerber_extension(basename: &str) -> bool {
@@ -122,9 +158,15 @@ fn is_gerber_extension(basename: &str) -> bool {
     ) {
         return true;
     }
-    // Altium/Protel inner copper layers `.g1`..`.g99`, `.gp1`..`.gp99`, `.gl1`..`.gl99`
-    if let Some(rest) = ext.strip_prefix("gp").or_else(|| ext.strip_prefix("gl")) {
-        return !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
+    // Altium/Protel inner copper (`.g1`..`.g99`, `.gp1`..`.gp99`, `.gl1`..`.gl99`),
+    // mechanical (`.gm1`..`.gm99`), drill drawing/guide (`.gd1`..`.gd9`, `.gg1`..`.gg9`)
+    for pfx in ["gp", "gl", "gm", "gd", "gg"] {
+        if let Some(rest) = ext.strip_prefix(pfx)
+            && !rest.is_empty()
+            && rest.bytes().all(|b| b.is_ascii_digit())
+        {
+            return true;
+        }
     }
     if let Some(rest) = ext.strip_prefix('g') {
         return !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
@@ -316,7 +358,10 @@ pub fn classify_filename(
 ) -> (LayerRole, FilePolarity, DetectionSource) {
     let lower = relative_path.to_ascii_lowercase();
     let basename = lower.rsplit('/').next().unwrap_or(&lower);
-    let ext = basename.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let (stem, ext) = basename
+        .rsplit_once('.')
+        .map(|(s, e)| (s, e))
+        .unwrap_or((basename, ""));
 
     if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
         let plated = !(basename.contains("npth")
@@ -329,12 +374,47 @@ pub fn classify_filename(
         } else {
             DrillLayerKind::Drill
         };
+        let span = parse_drill_span(stem).unwrap_or(LayerSpan::ThroughHole);
         return (
             LayerRole::Drill {
                 plated,
-                span: LayerSpan::ThroughHole,
+                span,
                 kind: drill_kind,
             },
+            FilePolarity::Positive,
+            DetectionSource::Filename,
+        );
+    }
+
+    // Altium drill drawings/guides (`.gd1`..`.gd9`, `.gg1`..`.gg9`, `.gdd`)
+    if ext == "gdd"
+        || (ext.starts_with("gd") && ext[2..].bytes().all(|b| b.is_ascii_digit()) && ext.len() > 2)
+        || (ext.starts_with("gg") && ext[2..].bytes().all(|b| b.is_ascii_digit()) && ext.len() > 2)
+    {
+        return (
+            LayerRole::Drawing(DrawingKind::DrillMap),
+            FilePolarity::Positive,
+            DetectionSource::Filename,
+        );
+    }
+
+    // Altium secondary mechanical layers (`.gm2`..`.gm32`)
+    if let Some(rest) = ext.strip_prefix("gm")
+        && !rest.is_empty()
+        && rest.bytes().all(|b| b.is_ascii_digit())
+        && rest != "1"
+    {
+        return (
+            LayerRole::Drawing(DrawingKind::Mechanical),
+            FilePolarity::Positive,
+            DetectionSource::Filename,
+        );
+    }
+
+    // Altium Pad Master layers (`.gpt`, `.gpb`)
+    if matches!(ext, "gpt" | "gpb") {
+        return (
+            LayerRole::Drawing(DrawingKind::Other),
             FilePolarity::Positive,
             DetectionSource::Filename,
         );
@@ -357,8 +437,122 @@ pub fn classify_filename(
         );
     }
 
+    // Drill map / drill drawing (must precede copper heuristics for e.g. `dd.pho`, `dd001024.pho`)
+    if stem == "dd"
+        || (stem.starts_with("dd") && stem.len() >= 4 && stem[2..].bytes().all(|b| b.is_ascii_digit()))
+        || basename.contains("nclegend")
+        || basename.contains("drillmap")
+        || basename.contains("drill_map")
+        || basename.contains("drilldrawing")
+        || basename.contains("drill_drawing")
+        || basename.contains("drill-drawing")
+        || basename.contains("drillchart")
+        || basename.contains("drill_chart")
+    {
+        return (
+            LayerRole::Drawing(DrawingKind::DrillMap),
+            FilePolarity::Positive,
+            DetectionSource::Filename,
+        );
+    }
+
+    // PADS default numeric photoplot layer codes:
+    // 21=SolderMask Top, 28=SolderMask Bottom, 26=Silkscreen Top, 29=Silkscreen Bottom,
+    // 23=Paste Top, 22=Paste Bottom (e.g. `sm001021.pho`, `sm0121.pho`, `sst001026.pho`, `smd001023.pho`)
+    if ext == "pho" {
+        if let Some(rest) = stem.strip_prefix("sm")
+            && rest.len() >= 4
+            && rest.bytes().all(|b| b.is_ascii_digit())
+        {
+            if rest.ends_with("21") {
+                return (
+                    LayerRole::SolderMask {
+                        side: Side::Top,
+                        index: 1,
+                    },
+                    FilePolarity::Negative,
+                    DetectionSource::Filename,
+                );
+            }
+            if rest.ends_with("28") {
+                return (
+                    LayerRole::SolderMask {
+                        side: Side::Bottom,
+                        index: 1,
+                    },
+                    FilePolarity::Negative,
+                    DetectionSource::Filename,
+                );
+            }
+        }
+        if let Some(rest) = stem.strip_prefix("smd")
+            && rest.len() >= 4
+            && rest.bytes().all(|b| b.is_ascii_digit())
+        {
+            if rest.ends_with("23") {
+                return (
+                    LayerRole::Paste { side: Side::Top },
+                    FilePolarity::Positive,
+                    DetectionSource::Filename,
+                );
+            }
+            if rest.ends_with("22") {
+                return (
+                    LayerRole::Paste { side: Side::Bottom },
+                    FilePolarity::Positive,
+                    DetectionSource::Filename,
+                );
+            }
+        }
+        if let Some(rest) = stem.strip_prefix("sst").or_else(|| stem.strip_prefix("ssb"))
+            && rest.len() >= 4
+            && rest.bytes().all(|b| b.is_ascii_digit())
+        {
+            if rest.ends_with("26") {
+                return (
+                    LayerRole::Silkscreen {
+                        side: Side::Top,
+                        index: 1,
+                    },
+                    FilePolarity::Positive,
+                    DetectionSource::Filename,
+                );
+            }
+            if rest.ends_with("29") {
+                return (
+                    LayerRole::Silkscreen {
+                        side: Side::Bottom,
+                        index: 1,
+                    },
+                    FilePolarity::Positive,
+                    DetectionSource::Filename,
+                );
+            }
+        }
+    }
+
     // Copper Top
     if matches!(ext, "gtl" | "cmp")
+        || matches!(
+            stem,
+            "top"
+                | "l1"
+                | "l01"
+                | "lay1"
+                | "lay01"
+                | "layer1"
+                | "layer01"
+                | "layer_1"
+                | "layer-1"
+                | "metal-01"
+                | "metal_01"
+                | "metal01"
+                | "metal1"
+                | "art01"
+                | "art001"
+                | "comp"
+                | "primary"
+        )
         || basename.contains("f_cu")
         || basename.contains("f.cu")
         || basename.contains("copper_top")
@@ -366,6 +560,11 @@ pub fn classify_filename(
         || basename.contains("_01_top")
         || basename.ends_with("_top.art")
         || basename.ends_with("_top.gbr")
+        || basename.ends_with("_top.pho")
+        || basename.ends_with("-top.pho")
+        || basename.ends_with("-l1.pho")
+        || basename.ends_with("_l1.pho")
+        || (ext == "pho" && stem.ends_with("-1") && !stem.contains("mask") && !stem.contains("silk") && !stem.contains("paste") && !stem.contains("stencil"))
     {
         return (
             LayerRole::Copper {
@@ -380,13 +579,18 @@ pub fn classify_filename(
 
     // Copper Bottom
     if matches!(ext, "gbl" | "sol")
+        || matches!(stem, "bottom" | "bot" | "sold" | "solder" | "secondary")
         || basename.contains("b_cu")
         || basename.contains("b.cu")
         || basename.contains("copper_bot")
         || basename.contains("copper-bot")
         || basename.contains("_bottom.art")
         || basename.contains("_bottom.gbr")
+        || basename.contains("_bottom.pho")
+        || basename.contains("-bottom.pho")
         || basename.contains("_bot.art")
+        || basename.contains("_bot.pho")
+        || basename.contains("-bot.pho")
     {
         return (
             LayerRole::Copper {
@@ -399,13 +603,13 @@ pub fn classify_filename(
         );
     }
 
-    // Inner Copper (.g1..gN, .gp1..gpN, .gl1..glN, in1_cu, etc.)
-    if let Some(idx) = parse_inner_copper_index(basename, ext) {
+    // Inner Copper (.g1..gN, .gp1..gpN, .gl1..glN, in1_cu, L2..LN, lay2..layN, layer2..N, metal-02..N, art02..N)
+    if let Some((idx, copper_kind)) = parse_inner_copper_index(stem, basename, ext) {
         return (
             LayerRole::Copper {
                 index: idx,
                 side: CopperSide::Inner,
-                kind: None,
+                kind: copper_kind,
             },
             FilePolarity::Positive,
             DetectionSource::Filename,
@@ -414,12 +618,38 @@ pub fn classify_filename(
 
     // Solder Mask
     if matches!(ext, "gts" | "stc")
+        || matches!(
+            stem,
+            "tm" | "smtop"
+                | "sm_top"
+                | "sm-top"
+                | "smt"
+                | "psm"
+                | "tsm"
+                | "sm1"
+                | "sm01"
+                | "sm001"
+                | "topmask"
+                | "top_mask"
+                | "top-mask"
+                | "soldermask-01"
+                | "soldermask_01"
+                | "soldermask1"
+                | "soldermask01"
+                | "sm-ns"
+                | "sm_ns"
+        )
         || basename.contains("soldermask_top")
         || basename.contains("soldermask-top")
+        || basename.contains("soldermasktop")
         || basename.contains("f_mask")
         || basename.contains("f.mask")
         || basename.contains("solder_mask_top")
         || basename.contains("mask_top")
+        || basename.contains("-smtop.")
+        || basename.contains("_smtop.")
+        || basename.ends_with("-tm.pho")
+        || basename.ends_with("_tm.pho")
     {
         return (
             LayerRole::SolderMask {
@@ -431,12 +661,42 @@ pub fn classify_filename(
         );
     }
     if matches!(ext, "gbs" | "sts")
+        || matches!(
+            stem,
+            "bm" | "smbot"
+                | "smbottom"
+                | "sm_bot"
+                | "sm-bot"
+                | "sm_bottom"
+                | "sm-bottom"
+                | "smb"
+                | "ssm"
+                | "bsm"
+                | "sm2"
+                | "sm02"
+                | "sm002"
+                | "botmask"
+                | "bot_mask"
+                | "bot-mask"
+                | "bottommask"
+                | "soldermask-02"
+                | "soldermask_02"
+                | "soldermask2"
+                | "soldermask02"
+                | "sm-fs"
+                | "sm_fs"
+        )
         || basename.contains("soldermask_bot")
         || basename.contains("soldermask-bot")
+        || basename.contains("soldermaskbot")
         || basename.contains("b_mask")
         || basename.contains("b.mask")
         || basename.contains("solder_mask_bot")
         || basename.contains("mask_bot")
+        || basename.contains("-smbot")
+        || basename.contains("_smbot")
+        || basename.ends_with("-bm.pho")
+        || basename.ends_with("_bm.pho")
     {
         return (
             LayerRole::SolderMask {
@@ -450,12 +710,39 @@ pub fn classify_filename(
 
     // Silkscreen / Legend
     if matches!(ext, "gto" | "plc")
+        || matches!(
+            stem,
+            "ts" | "sstop"
+                | "ss_top"
+                | "ss-top"
+                | "sst"
+                | "pss"
+                | "tss"
+                | "ss1"
+                | "ss01"
+                | "ss001"
+                | "topsilk"
+                | "top_silk"
+                | "top-silk"
+                | "silkscreen-01"
+                | "silkscreen_01"
+                | "silkscreen1"
+                | "silkscreen01"
+                | "slk-ns"
+                | "slk_ns"
+        )
         || basename.contains("silkscreen_top")
         || basename.contains("silkscreen-top")
+        || basename.contains("silkscreentop")
+        || basename.contains("silktop")
         || basename.contains("f_silks")
         || basename.contains("f.silks")
         || basename.contains("silk_top")
         || basename.contains("legend_top")
+        || basename.contains("-sstop.")
+        || basename.contains("_sstop.")
+        || basename.ends_with("-ts.pho")
+        || basename.ends_with("_ts.pho")
     {
         return (
             LayerRole::Silkscreen {
@@ -467,12 +754,43 @@ pub fn classify_filename(
         );
     }
     if matches!(ext, "gbo" | "pls")
+        || matches!(
+            stem,
+            "bs" | "ssbot"
+                | "ssbottom"
+                | "ss_bot"
+                | "ss-bot"
+                | "ss_bottom"
+                | "ss-bottom"
+                | "ssb"
+                | "sss"
+                | "bss"
+                | "ss2"
+                | "ss02"
+                | "ss002"
+                | "botsilk"
+                | "bot_silk"
+                | "bot-silk"
+                | "bottomsilk"
+                | "silkscreen-02"
+                | "silkscreen_02"
+                | "silkscreen2"
+                | "silkscreen02"
+                | "slk-fs"
+                | "slk_fs"
+        )
         || basename.contains("silkscreen_bot")
         || basename.contains("silkscreen-bot")
+        || basename.contains("silkscreenbot")
+        || basename.contains("silkbot")
         || basename.contains("b_silks")
         || basename.contains("b.silks")
         || basename.contains("silk_bot")
         || basename.contains("legend_bot")
+        || basename.contains("-ssbot")
+        || basename.contains("_ssbot")
+        || basename.ends_with("-bs.pho")
+        || basename.ends_with("_bs.pho")
     {
         return (
             LayerRole::Silkscreen {
@@ -486,11 +804,38 @@ pub fn classify_filename(
 
     // Paste
     if matches!(ext, "gtp" | "crc")
+        || matches!(
+            stem,
+            "tp" | "pmtop"
+                | "pm_top"
+                | "pm-top"
+                | "spt"
+                | "pst"
+                | "sp1"
+                | "sp01"
+                | "pm1"
+                | "pm01"
+                | "toppaste"
+                | "top_paste"
+                | "top-paste"
+                | "pastemask-01"
+                | "pastemask_01"
+                | "pastemask1"
+                | "pastemask01"
+                | "stencil-01"
+                | "stencil_01"
+                | "stencil1"
+        )
         || basename.contains("paste_top")
         || basename.contains("paste-top")
+        || basename.contains("pastemasktop")
         || basename.contains("f_paste")
         || basename.contains("f.paste")
         || basename.contains("solderpaste_top")
+        || basename.contains("-pmtop.")
+        || basename.contains("_pmtop.")
+        || basename.ends_with("-tp.pho")
+        || basename.ends_with("_tp.pho")
     {
         return (
             LayerRole::Paste { side: Side::Top },
@@ -499,11 +844,41 @@ pub fn classify_filename(
         );
     }
     if matches!(ext, "gbp" | "crs")
+        || matches!(
+            stem,
+            "bp" | "pmbot"
+                | "pmbottom"
+                | "pm_bot"
+                | "pm-bot"
+                | "pm_bottom"
+                | "pm-bottom"
+                | "spb"
+                | "sp2"
+                | "sp02"
+                | "pm2"
+                | "pm02"
+                | "botpaste"
+                | "bot_paste"
+                | "bot-paste"
+                | "bottompaste"
+                | "pastemask-02"
+                | "pastemask_02"
+                | "pastemask2"
+                | "pastemask02"
+                | "stencil-02"
+                | "stencil_02"
+                | "stencil2"
+        )
         || basename.contains("paste_bot")
         || basename.contains("paste-bot")
+        || basename.contains("pastemaskbot")
         || basename.contains("b_paste")
         || basename.contains("b.paste")
         || basename.contains("solderpaste_bot")
+        || basename.contains("-pmbot")
+        || basename.contains("_pmbot")
+        || basename.ends_with("-bp.pho")
+        || basename.ends_with("_bp.pho")
     {
         return (
             LayerRole::Paste { side: Side::Bottom },
@@ -527,18 +902,15 @@ pub fn classify_filename(
         );
     }
 
-    // Drawings (Assembly, DrillMap, Fabrication)
-    if basename.contains("assembly") || basename.contains("f_fab") || basename.contains("b_fab") {
-        return (
-            LayerRole::Drawing(DrawingKind::Assembly),
-            FilePolarity::Positive,
-            DetectionSource::Filename,
-        );
-    }
-    if basename.contains("nclegend") || basename.contains("drillmap") || basename.contains("drill_map")
+    // Drawings (Assembly, Fabrication)
+    if basename.contains("assembly")
+        || basename.contains("assy")
+        || basename.contains("assm")
+        || basename.contains("f_fab")
+        || basename.contains("b_fab")
     {
         return (
-            LayerRole::Drawing(DrawingKind::DrillMap),
+            LayerRole::Drawing(DrawingKind::Assembly),
             FilePolarity::Positive,
             DetectionSource::Filename,
         );
@@ -558,7 +930,44 @@ pub fn classify_filename(
     )
 }
 
-fn parse_inner_copper_index(basename: &str, ext: &str) -> Option<u16> {
+fn parse_drill_span(stem: &str) -> Option<LayerSpan> {
+    let is_blind = stem.contains("blind");
+    let is_buried = stem.contains("buried");
+    if !is_blind && !is_buried {
+        return None;
+    }
+    // Look for `<from>-<to>` or `<from>_<to>` pair of small layer numbers
+    let bytes = stem.as_bytes();
+    for i in 0..bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let mut j = i;
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            if j < bytes.len() && (bytes[j] == b'-' || bytes[j] == b'_') {
+                let k_start = j + 1;
+                let mut k = k_start;
+                while k < bytes.len() && bytes[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if k > k_start {
+                    let from: u16 = stem[i..j].parse().ok()?;
+                    let to: u16 = stem[k_start..k].parse().ok()?;
+                    if from >= 1 && to > from && to <= 64 {
+                        return Some(if is_blind {
+                            LayerSpan::Blind { from, to }
+                        } else {
+                            LayerSpan::Buried { from, to }
+                        });
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn parse_inner_copper_index(stem: &str, basename: &str, ext: &str) -> Option<(u16, Option<pcb_ir::CopperKind>)> {
     if let Some(rest) = ext
         .strip_prefix("gp")
         .or_else(|| ext.strip_prefix("gl"))
@@ -567,15 +976,56 @@ fn parse_inner_copper_index(basename: &str, ext: &str) -> Option<u16> {
         && rest.bytes().all(|b| b.is_ascii_digit())
     {
         let n: u16 = rest.parse().ok()?;
+        let kind = if ext.starts_with("gp") {
+            Some(pcb_ir::CopperKind::Plane)
+        } else {
+            None
+        };
         // Protel .g1 is inner layer 2 (L2), .gl2 is L2
-        return Some(if ext.starts_with("gl") { n } else { n + 1 });
+        return Some((if ext.starts_with("gl") { n } else { n + 1 }, kind));
     }
     if let Some(pos) = basename.find("in") {
         let after = &basename[pos + 2..];
         let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
         if !digits.is_empty() && (basename.contains("_cu") || basename.contains(".cu")) {
             let n: u16 = digits.parse().ok()?;
-            return Some(n + 1);
+            return Some((n + 1, None));
+        }
+    }
+    // PADS / generic numbered copper stems: `l2`, `l02`, `lay2`, `layer2`, `layer_2`, `metal-02`, `art02`, `art002`, `lyr2`
+    let tail = stem.rsplit(['-', '_']).next().unwrap_or(stem);
+    for candidate in [stem, tail] {
+        for pfx in ["layer-", "layer_", "layer", "metal-", "metal_", "metal", "lay", "lyr", "art", "l"] {
+            if let Some(rest) = candidate.strip_prefix(pfx)
+                && !rest.is_empty()
+                && rest.bytes().all(|b| b.is_ascii_digit())
+            {
+                let n: u16 = rest.parse().ok()?;
+                if (2..=64).contains(&n) {
+                    return Some((n, None));
+                }
+            }
+        }
+    }
+    // Linear Tech / PADS `<board>-2.pho` .. `<board>-16.pho` (e.g. `DC1900A3-2.PHO`)
+    if ext == "pho"
+        && let Some((prefix, num)) = stem.rsplit_once('-')
+        && !prefix.is_empty()
+        && !prefix.contains("mask")
+        && !prefix.contains("silk")
+        && !prefix.contains("paste")
+        && !prefix.contains("stencil")
+        && !prefix.contains("sm")
+        && !prefix.contains("ss")
+        && !prefix.contains("pm")
+        && !prefix.chars().all(|c| c.is_ascii_digit() || c == '-')
+        && !num.is_empty()
+        && num.len() <= 2
+        && num.bytes().all(|b| b.is_ascii_digit())
+    {
+        let n: u16 = num.parse().ok()?;
+        if (2..=32).contains(&n) {
+            return Some((n, None));
         }
     }
     None

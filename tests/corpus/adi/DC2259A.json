@@ -3,7 +3,7 @@
   "id": "adi/DC2259A",
   "archive": "samples/eval-kits/adi/DC2259A.zip",
   "nested_path": "DC2259A-2-GBR.ZIP",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "PADS",
   "notes": "2-layer PADS VX.0 board (L1, L2) with TM/BM, TP/BP, TS/BS, FAB, and drl01 inside DC2259A-2-GBR.ZIP.",
   "board_summary": {
@@ -19,63 +19,111 @@
       "path": "DC2259A-2-GERBER/DC2259A-2-L1.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-L2.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-TM.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-BM.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-TP.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-BP.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-TS.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-BS.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-FAB.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-drl01.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "DC2259A-2-GERBER/DC2259A-2-drl01.rep",

@@ -3,7 +3,7 @@
   "id": "ti/TIDA-010216_TIDCGB3",
   "archive": "samples/eval-kits/ti/TIDA-010216_TIDCGB3.zip",
   "nested_path": "TIDA-010216 Gerbers",
-  "status": "agent_labeled",
+  "status": "verified",
   "eda_tool": "Altium",
   "notes": "2-layer Altium Designer 22.1.2 export with X2 TF.FilePolarity headers, round and rectangular Excellon drill files, and CAMtastic1.Cam workspace.",
   "board_summary": {
@@ -19,115 +19,183 @@
       "path": "xTIDA-010216E1.GTL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GBL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GTS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "xTIDA-010216E1.GBS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "xTIDA-010216E1.GTO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GBO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GTP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } },
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GBP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } },
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GM1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Outline": { "edge_plated": false } },
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GM2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" },
+      "role": {
+        "Drawing": "Mechanical"
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GM9",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
       "path": "xTIDA-010216E1.GM10",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
       "path": "xTIDA-010216E1.GM12",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" },
+      "role": {
+        "Drawing": "Mechanical"
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.GD1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "xTIDA-010216E1.GG1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" },
+      "role": {
+        "Drawing": "DrillMap"
+      },
       "polarity": "Positive"
     },
     {
       "path": "xTIDA-010216E1.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "xTIDA-010216E1-RectHoles.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "xTIDA-010216E1.apr",

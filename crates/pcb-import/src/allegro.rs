@@ -327,11 +327,33 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
                     kind: None,
                 }
             } else {
-                let idx = extract_trailing_number(sub).unwrap_or(2);
+                let idx = extract_leading_layer_number(sub)
+                    .or_else(|| {
+                        hdr.film_name
+                            .as_deref()
+                            .map(|f| f.to_ascii_uppercase())
+                            .and_then(|u| extract_film_layer_number(&u))
+                    })
+                    .or_else(|| extract_trailing_number(sub))
+                    .unwrap_or(2);
+                let kind = if sub.contains("GND")
+                    || sub.contains("GROUND")
+                    || sub.contains("PWR")
+                    || sub.contains("POWER")
+                    || sub.contains("VCC")
+                    || sub.contains("VDD")
+                    || sub.contains("PLANE")
+                {
+                    Some(pcb_ir::CopperKind::Plane)
+                } else if sub.contains("SIG") || sub.contains("SIGNAL") {
+                    Some(pcb_ir::CopperKind::Signal)
+                } else {
+                    None
+                };
                 LayerRole::Copper {
                     index: idx,
                     side: CopperSide::Inner,
-                    kind: None,
+                    kind,
                 }
             };
             (1, role)
@@ -351,9 +373,9 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
                     index: 1,
                 },
             )
-        } else if upper.contains("PASTEMASK_TOP") {
+        } else if upper.contains("PASTEMASK_TOP") || upper.contains("PASTE_TOP") {
             (2, LayerRole::Paste { side: Side::Top })
-        } else if upper.contains("PASTEMASK_BOTTOM") {
+        } else if upper.contains("PASTEMASK_BOTTOM") || upper.contains("PASTE_BOT") {
             (2, LayerRole::Paste { side: Side::Bottom })
         } else if upper.contains("SILKSCREEN_TOP") {
             (
@@ -373,8 +395,10 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
             )
         } else if upper.contains("ASSEMBLY_TOP") || upper.contains("ASSEMBLY_BOTTOM") {
             (3, LayerRole::Drawing(DrawingKind::Assembly))
+        } else if upper.contains("FABRICATION") || upper.contains("FAB") {
+            (3, LayerRole::Drawing(DrawingKind::Fabrication))
         } else if upper.contains("NCLEGEND") || upper.contains("DRILL") {
-            (3, LayerRole::Drawing(DrawingKind::DrillMap))
+            (4, LayerRole::Drawing(DrawingKind::DrillMap))
         } else if upper.contains("Z-CTRL")
             || upper.contains("ZCTRL")
             || upper.contains("IMPEDANCE")
@@ -385,14 +409,12 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
             || upper.contains("DRAWING")
             || upper.starts_with("MANUFACTURING/")
         {
-            (3, LayerRole::Drawing(DrawingKind::Mechanical))
-        } else if upper.contains("FABRICATION") || upper.contains("FAB") {
-            (3, LayerRole::Drawing(DrawingKind::Fabrication))
+            (5, LayerRole::Drawing(DrawingKind::Mechanical))
         } else if upper.contains("DESIGN_OUTLINE")
             || upper.contains("BOARD GEOMETRY/OUTLINE")
             || upper.contains("BOARD GEOMETRY/CUTOUT")
         {
-            (4, LayerRole::Outline { edge_plated: false })
+            (6, LayerRole::Outline { edge_plated: false })
         } else {
             continue;
         };
@@ -403,17 +425,33 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
         }
     }
 
-    // If only a generic outline was matched, check Film Name for factory/mechanical info drawings.
+    // Refine drawing vs outline using Film Name when no physical imaging layer (rank <= 2) matched.
     if best_rank >= 4
         && let Some(film) = &hdr.film_name
     {
         let u = film.to_ascii_uppercase();
-        if u.contains("MASTERDRAWING")
-            || u.contains("Z-CTRL")
-            || u.contains("ZCTRL")
-            || u.contains("IMPEDANCE")
-            || u.contains("MECH")
-            || u.contains("DRAWING")
+        if u.contains("PASTE_TOP") || u.contains("PASTEMASK_TOP") {
+            best_role = Some(LayerRole::Paste { side: Side::Top });
+        } else if u.contains("PASTE_BOT") || u.contains("PASTEMASK_BOT") {
+            best_role = Some(LayerRole::Paste { side: Side::Bottom });
+        } else if u.contains("PANEL") {
+            best_role = Some(LayerRole::Drawing(DrawingKind::Array));
+        } else if u.starts_with("FAB")
+            || u.ends_with("_FAB")
+            || u.ends_with("-FAB")
+            || u.contains("FABDWG")
+            || u.contains("FABRICATION")
+        {
+            best_role = Some(LayerRole::Drawing(DrawingKind::Fabrication));
+        } else if u.starts_with("ASSY") || u.contains("ASSEMBLY") {
+            best_role = Some(LayerRole::Drawing(DrawingKind::Assembly));
+        } else if best_rank >= 6
+            && (u.contains("MASTERDRAWING")
+                || u.contains("Z-CTRL")
+                || u.contains("ZCTRL")
+                || u.contains("IMPEDANCE")
+                || u.contains("MECH")
+                || u.contains("DRAWING"))
         {
             best_role = Some(LayerRole::Drawing(DrawingKind::Mechanical));
         }
@@ -455,6 +493,36 @@ pub fn parse_ipc356_copper_count(bytes: &[u8]) -> Option<u16> {
         }
     }
     (max_layer > 0).then_some(max_layer)
+}
+
+/// Extract leading layer number from Allegro `ETCH/` sublayer names like `L2_GROUND`,
+/// `L10_SIGNAL`, `LAYER3`, `LYR4_PWR`.
+fn extract_leading_layer_number(s: &str) -> Option<u16> {
+    for pfx in ["LAYER_", "LAYER-", "LAYER", "LYR_", "LYR-", "LYR", "L_", "L-", "L"] {
+        if let Some(rest) = s.strip_prefix(pfx) {
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !digits.is_empty()
+                && let Ok(n) = digits.parse::<u16>()
+                && (1..=64).contains(&n)
+            {
+                return Some(n);
+            }
+        }
+    }
+    None
+}
+
+/// Extract layer number from Allegro `Film Name:` such as `L3-POWER`, `MAINB_L4`, `05_PWR`.
+fn extract_film_layer_number(film_upper: &str) -> Option<u16> {
+    if let Some(n) = extract_leading_layer_number(film_upper) {
+        return Some(n);
+    }
+    for tok in film_upper.split(['_', '-', ' ']) {
+        if let Some(n) = extract_leading_layer_number(tok) {
+            return Some(n);
+        }
+    }
+    None
 }
 
 fn extract_trailing_number(s: &str) -> Option<u16> {

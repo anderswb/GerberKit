@@ -174,3 +174,34 @@ All enum variants (`DetectedFileKind`, `LayerRole`, `FilePolarity`, `DetectionSo
   * `--filter <substr>` (runs only boards whose `id` matches `<substr>`)
 * **Cargo Integration Test (`crates/pcb-import/tests/corpus.rs`):**
   * Automatically discovers all `tests/corpus/**/*.json` with `"status": "verified"`, skips missing local archives gracefully, and fails on any regression.
+
+
+---
+
+## 6. Corpus Benchmark & Classifier Improvements Log
+
+Measured across **58 independent agent-labeled vendor EVMs** (`24 ADI`, `33 TI`, `1 BeagleBone Black` — **1,142 files**, **0 import errors / 0 panics**):
+
+| Run | Boards Passing (100%) | File Kind Match | Layer Role Match | Summary Copper Mismatches |
+| :--- | :---: | :---: | :---: | :---: |
+| **Baseline (pre-fix)** | 0 / 58 | 934 / 1,142 (81.8%) | 697 / 1,142 (61.0%) | 21 |
+| **Iteration 1** (PADS `.pho`, Altium `.gd`/`.gg`/`.gm`, CompanionParam, PnP, Allegro ranks) | 15 / 58 | 1,123 / 1,142 (98.3%) | 967 / 1,142 (84.7%) | 4 |
+| **Iteration 2** (Allegro leading `L<N>_*` & `GROUND`, PADS `21/22/23/26/28/29`, `<board>-1..N.pho`, M48-in-`.pho`, `<from>-<to>` drill spans) | 29 / 58 | 1,132 / 1,142 (99.1%) | 1,063 / 1,142 (93.1%) | 0 |
+| **Iteration 3** (`PastemaskTop`/`Bottom`, `.gp*` Plane, `-NS`/`-FS` Near/Far Side, Allegro `Film Name` layer/PANEL/FAB fallback) | **32 / 58** | **1,132 / 1,142 (99.1%)** | **1,075 / 1,142 (94.1%)** | **0** |
+
+### Classifier Improvements Implemented (`crates/pcb-import`)
+* **`classify.rs`:**
+  * Added **PADS `.pho`** naming conventions: `top`/`bottom`/`lay<N>`/`layer<N>`/`L<N>`/`METAL-01..N`/`<board>-1..N.pho`, `TM`/`BM`/`SMTOP`/`SMBOT`/`PSM`/`SSM`, `TS`/`BS`/`SSTOP`/`SSBOT`/`SILKTOP`/`SILKBOTTOM`/`PSS`/`SSS`, `TP`/`BP`/`PMTOP`/`PMBOT`/`PASTEMASKTOP`/`PASTEMASKBOTTOM`/`PST`/`STENCIL-01..02`, `DD`/`DD001*`/`DRILLDRAWING`, and Mentor Graphics PADS numeric codes (`21`=SM Top, `22`=Paste Bot, `23`=Paste Top, `26`=Silk Top, `28`=SM Bot, `29`=Silk Bot).
+  * Added RF Near/Far Side conventions (`SM-NS`/`SM-FS`, `SLK-NS`/`SLK-FS`).
+  * Added **Altium** `.gd1`–`.gd9` / `.gg1`–`.gg9` (`Drawing(DrillMap)`), `.gm2`–`.gm32` (`Drawing(Mechanical)`), `.gpt`/`.gpb` (`Drawing(Other)`), and `.gp<N>` (`CopperKind::Plane`).
+  * Added **EDA companion report/log detection** (`DetectedFileKind::CompanionParam` with `include: false`) for `.rep`, `.lst`, `.apr`, `.apr_lib`, `.drr`, `.extrep`, `.ldp`, `.rul`, `.log`, `art_aper.txt`, `*_art_param.txt`, `*_nc_param.txt`, and `photoplot.log`/`ncdrill.log`.
+  * Added **Altium Pick-and-Place** detection (`Pick Place for *.csv/*.txt`, `*_pick_and_place.txt`).
+  * Added **M48 Excellon content sniffing inside `.pho` files** (e.g., `ROUTE_NC.PHO` → `NcRout`).
+  * Added `blind`/`buried` `<from>-<to>` drill span parsing.
+* **`allegro.rs`:**
+  * Extracted leading layer indices from `ETCH/L<N>_*` (e.g., `L2_GROUND`, `L9_POWER_DVDD1`, `L10_SIGNAL`) and `Film Name:` (`L3-POWER`, `*_L4`) before falling back to trailing digits.
+  * Inferred `CopperKind::Plane` (`GND`/`GROUND`/`PWR`/`POWER`/`VCC`/`VDD`/`PLANE`) and `CopperKind::Signal` (`SIG`/`SIGNAL`).
+  * Refined drawing rank priority (`Assembly`/`Fabrication` > `DrillMap` > `Mechanical` > `Outline`) and added `Film Name` disambiguation for `PASTE_TOP`/`PASTE_BOT`, `PANEL` (`Drawing(Array)`), `FAB`, and `ASSY`.
+* **`loader.rs`:**
+  * Promoted the highest-numbered `Inner` copper layer to `CopperSide::Bottom` when a board uses sequential numbering (`L1`..`LN`, `METAL-01`..`METAL-0N`) without an explicit bottom filename.
+  * Refined through-hole drill spans from `<from>-<to>` filename suffixes once `copper_count` is known (`1..k` or `k..N` → `Blind`, `j..k` → `Buried`).
