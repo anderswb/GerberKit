@@ -1,0 +1,429 @@
+//! Layers panel: quick visibility presets, solo mode, color swatches, polarity/NC format badges, and reordering.
+
+use egui::Color32;
+use pcb_import::{ExcellonFormat, Units, ZeroSuppression};
+use pcb_ir::{
+    Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, Layer, LayerDisplay, LayerRole,
+    Side,
+};
+
+use crate::icons::{Icon, tinted_icon_button};
+use crate::import_dialog::role_short_label;
+
+/// Actions emitted by the Layers panel back to [`GerberKitApp`].
+#[derive(Debug)]
+pub enum LayerPanelAction {
+    Reorder { from: usize, to: usize },
+    OverrideExcellon { layer_idx: usize, format: ExcellonFormat },
+    Solo(usize),
+    Preset(LayerPreset),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerPreset {
+    Top,
+    Bottom,
+    Copper,
+    Drills,
+    All,
+    Off,
+}
+
+/// Cached per-layer Excellon source metadata enabling live format re-parsing without full board reload.
+#[derive(Debug, Clone)]
+pub struct NcLayerSource {
+    pub bytes: Vec<u8>,
+    pub format: ExcellonFormat,
+}
+
+/// Draw the compact collapsible Layers panel with quick presets, solo, color swatch,
+/// `NEG` / `Film` / NC format override badges, reorder controls, and click-to-expand details.
+#[allow(clippy::too_many_arguments)]
+pub fn show_layers_panel(
+    ui: &mut egui::Ui,
+    board: &Board,
+    layer_displays: &mut [LayerDisplay],
+    expanded_layers: &mut Vec<bool>,
+    solo_layer: Option<usize>,
+    nc_sources: &mut [Option<NcLayerSource>],
+    format_popover_layer: &mut Option<usize>,
+) -> Vec<LayerPanelAction> {
+    let mut actions = Vec::new();
+    expanded_layers.resize(board.layers.len(), false);
+
+    ui.strong("Layers");
+    ui.horizontal_wrapped(|ui| {
+        for (label, preset) in [
+            ("Top", LayerPreset::Top),
+            ("Bot", LayerPreset::Bottom),
+            ("Copper", LayerPreset::Copper),
+            ("Drills", LayerPreset::Drills),
+            ("All", LayerPreset::All),
+            ("Off", LayerPreset::Off),
+        ] {
+            if ui.small_button(label).clicked() {
+                actions.push(LayerPanelAction::Preset(preset));
+            }
+        }
+    });
+    ui.separator();
+
+    let layer_count = board.layers.len();
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for idx in 0..layer_count {
+            if idx > 0
+                && layer_group_id(board.layers[idx].role)
+                    != layer_group_id(board.layers[idx - 1].role)
+            {
+                ui.separator();
+            }
+
+            let layer = &board.layers[idx];
+            let disp = &mut layer_displays[idx];
+            let is_solo = solo_layer == Some(idx);
+            let is_neg_copper = matches!(layer.role, LayerRole::Copper { .. })
+                && layer.file_polarity == FilePolarity::Negative;
+            let is_neg_mask = matches!(layer.role, LayerRole::SolderMask { .. })
+                && layer.file_polarity == FilePolarity::Negative;
+            let has_nc_src = nc_sources.get(idx).and_then(|s| s.as_ref()).is_some();
+
+            ui.horizontal(|ui| {
+                // Disclosure chevron icon
+                let chev_icon = if expanded_layers[idx] {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                };
+                if tinted_icon_button(ui, chev_icon, 13.0, ui.visuals().weak_text_color(), false)
+                    .on_hover_text("Expand layer details")
+                    .clicked()
+                {
+                    expanded_layers[idx] = !expanded_layers[idx];
+                }
+
+                // Visibility eye toggle
+                let (vis_icon, vis_tint) = if disp.visible {
+                    (Icon::Eye, ui.visuals().text_color())
+                } else {
+                    (Icon::EyeOff, ui.visuals().weak_text_color().gamma_multiply(0.55))
+                };
+                if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false)
+                    .on_hover_text(if disp.visible { "Hide layer" } else { "Show layer" })
+                    .clicked()
+                {
+                    disp.visible = !disp.visible;
+                }
+
+                // Solo toggle ('S' button or Alt+Click on row)
+                let solo_btn = ui
+                    .selectable_label(is_solo, "S")
+                    .on_hover_text("Solo layer (Alt+Click)");
+                if solo_btn.clicked() {
+                    actions.push(LayerPanelAction::Solo(idx));
+                }
+
+                // Color picker swatch: edit directly in Hsva with `Alpha::OnlyBlend` so dragging
+                // opacity never premultiplies/quantizes RGB or causes the HSV handle to jump.
+                let base_hsva = egui::ecolor::Hsva::from_srgb(disp.color_rgb);
+                let mut hsva = egui::ecolor::Hsva {
+                    a: disp.opacity.clamp(0.0, 1.0),
+                    ..base_hsva
+                };
+                // Compact color swatch (~1/3 default egui width)
+                ui.scope(|ui| {
+                    ui.spacing_mut().interact_size.x = 14.0;
+                    if egui::color_picker::color_edit_button_hsva(
+                        ui,
+                        &mut hsva,
+                        egui::color_picker::Alpha::OnlyBlend,
+                    )
+                    .changed()
+                    {
+                        if (hsva.h, hsva.s, hsva.v) != (base_hsva.h, base_hsva.s, base_hsva.v) {
+                            disp.color_rgb = hsva.to_srgb();
+                        }
+                        disp.opacity = hsva.a.clamp(0.0, 1.0);
+                    }
+                });
+
+                // Fixed-width layer type indicator badge (e.g. `GBR CU L1`, `NC PTH`, `GBR DRL`)
+                let type_badge = layer_type_badge(layer);
+                ui.label(
+                    egui::RichText::new(format!("{type_badge:<9}"))
+                        .monospace()
+                        .small()
+                        .color(Color32::from_rgb(175, 185, 200)),
+                )
+                .on_hover_text(role_short_label(layer.role));
+
+                // Layer name (click expands, Alt+Click solos)
+                let name_resp = ui
+                    .add(
+                        egui::Label::new(egui::RichText::new(&layer.name).strong())
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                    )
+                    .on_hover_text(&layer.source_filename);
+                if name_resp.clicked() {
+                    if ui.input(|i| i.modifiers.alt) {
+                        actions.push(LayerPanelAction::Solo(idx));
+                    } else {
+                        expanded_layers[idx] = !expanded_layers[idx];
+                    }
+                }
+
+                // Compact badges
+                if is_neg_copper {
+                    ui.label(
+                        egui::RichText::new("NEG")
+                            .small()
+                            .color(Color32::from_rgb(255, 170, 70)),
+                    )
+                    .on_hover_text("Semantic negative copper plane");
+                }
+                if is_neg_mask
+                    && ui
+                        .selectable_label(disp.render_mask_film, "Film")
+                        .on_hover_text("Toggle solder mask resist film inversion")
+                        .clicked()
+                {
+                    disp.render_mask_film = !disp.render_mask_film;
+                }
+                if has_nc_src {
+                    let active = *format_popover_layer == Some(idx);
+                    if tinted_icon_button(
+                        ui,
+                        Icon::SlidersHorizontal,
+                        13.0,
+                        if active {
+                            ui.visuals().strong_text_color()
+                        } else {
+                            ui.visuals().text_color()
+                        },
+                        active,
+                    )
+                    .on_hover_text("Live Excellon format override")
+                    .clicked()
+                    {
+                        *format_popover_layer = if active { None } else { Some(idx) };
+                    }
+                }
+            });
+
+            // Live Excellon format override inline popover
+            if *format_popover_layer == Some(idx)
+                && let Some(Some(src)) = nc_sources.get_mut(idx)
+            {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.small("NC Format:");
+                        let mut changed = false;
+                        if ui
+                            .small_button(match src.format.units {
+                                Units::Millimeters => "MM",
+                                Units::Inches => "IN",
+                            })
+                            .clicked()
+                        {
+                            src.format.units = match src.format.units {
+                                Units::Millimeters => Units::Inches,
+                                Units::Inches => Units::Millimeters,
+                            };
+                            changed = true;
+                        }
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut src.format.integer_digits)
+                                    .range(1..=6)
+                                    .speed(0.1),
+                            )
+                            .changed();
+                        ui.label(":");
+                        changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut src.format.decimal_digits)
+                                    .range(1..=6)
+                                    .speed(0.1),
+                            )
+                            .changed();
+                        if ui
+                            .small_button(match src.format.zero_suppression {
+                                ZeroSuppression::None => "None",
+                                ZeroSuppression::Leading => "LZ",
+                                ZeroSuppression::Trailing => "TZ",
+                            })
+                            .clicked()
+                        {
+                            src.format.zero_suppression = match src.format.zero_suppression {
+                                ZeroSuppression::None => ZeroSuppression::Leading,
+                                ZeroSuppression::Leading => ZeroSuppression::Trailing,
+                                ZeroSuppression::Trailing => ZeroSuppression::None,
+                            };
+                            changed = true;
+                        }
+                        if changed {
+                            actions.push(LayerPanelAction::OverrideExcellon {
+                                layer_idx: idx,
+                                format: src.format,
+                            });
+                        }
+                    });
+                });
+            }
+
+            // Click-to-expand inline layer details
+            if expanded_layers[idx] {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.small(format!("Role: {}", role_short_label(layer.role)));
+                    ui.small(format!("File: {}", layer.source_filename));
+                    ui.small(format!(
+                        "Primitives: {} | Polarity: {:?}",
+                        layer.primitives.len(),
+                        layer.file_polarity
+                    ));
+                    ui.horizontal(|ui| {
+                        ui.small("Opacity:");
+                        ui.add(egui::Slider::new(&mut disp.opacity, 0.0..=1.0).show_value(true));
+                    });
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(idx > 0, egui::Button::new("Move Up").small())
+                            .clicked()
+                        {
+                            actions.push(LayerPanelAction::Reorder {
+                                from: idx,
+                                to: idx - 1,
+                            });
+                        }
+                        if ui
+                            .add_enabled(idx + 1 < layer_count, egui::Button::new("Move Down").small())
+                            .clicked()
+                        {
+                            actions.push(LayerPanelAction::Reorder {
+                                from: idx,
+                                to: idx + 1,
+                            });
+                        }
+                    });
+                });
+            }
+        }
+    });
+
+    actions
+}
+
+/// Apply a quick visibility preset to `layer_displays`.
+pub fn apply_layer_preset(board: &Board, layer_displays: &mut [LayerDisplay], preset: LayerPreset) {
+    for (layer, disp) in board.layers.iter().zip(layer_displays.iter_mut()) {
+        disp.visible = match preset {
+            LayerPreset::All => true,
+            LayerPreset::Off => false,
+            LayerPreset::Top => matches!(
+                layer.role,
+                LayerRole::Copper { side: CopperSide::Top, .. }
+                    | LayerRole::SolderMask { side: Side::Top, .. }
+                    | LayerRole::Silkscreen { side: Side::Top, .. }
+                    | LayerRole::Paste { side: Side::Top }
+                    | LayerRole::Component { side: Side::Top, .. }
+                    | LayerRole::Outline { .. }
+                    | LayerRole::Drill { .. }
+            ),
+            LayerPreset::Bottom => matches!(
+                layer.role,
+                LayerRole::Copper { side: CopperSide::Bottom, .. }
+                    | LayerRole::SolderMask { side: Side::Bottom, .. }
+                    | LayerRole::Silkscreen { side: Side::Bottom, .. }
+                    | LayerRole::Paste { side: Side::Bottom }
+                    | LayerRole::Component { side: Side::Bottom, .. }
+                    | LayerRole::Outline { .. }
+                    | LayerRole::Drill { .. }
+            ),
+            LayerPreset::Copper => matches!(
+                layer.role,
+                LayerRole::Copper { .. } | LayerRole::Outline { .. }
+            ),
+            LayerPreset::Drills => matches!(
+                layer.role,
+                LayerRole::Drill { .. } | LayerRole::Outline { .. }
+            ),
+        };
+    }
+}
+
+fn layer_type_badge(layer: &Layer) -> String {
+    match layer.role {
+        LayerRole::Copper { index, .. } => format!("GBR CU L{index}"),
+        LayerRole::Outline { .. } => "GBR OL".into(),
+        LayerRole::Silkscreen { side: Side::Top, .. } => "GBR SS T".into(),
+        LayerRole::Silkscreen {
+            side: Side::Bottom, ..
+        } => "GBR SS B".into(),
+        LayerRole::SolderMask { side: Side::Top, .. } => "GBR SM T".into(),
+        LayerRole::SolderMask {
+            side: Side::Bottom, ..
+        } => "GBR SM B".into(),
+        LayerRole::Paste { side: Side::Top } => "GBR SP T".into(),
+        LayerRole::Paste { side: Side::Bottom } => "GBR SP B".into(),
+        LayerRole::VScore { .. } => "GBR VS".into(),
+        LayerRole::Drawing(DrawingKind::DrillMap) => "GBR DRL".into(),
+        LayerRole::Drawing(DrawingKind::Assembly) => "GBR ASM".into(),
+        LayerRole::Drawing(DrawingKind::Fabrication) => "GBR FAB".into(),
+        LayerRole::Drawing(DrawingKind::Mechanical) => "GBR MECH".into(),
+        LayerRole::Drawing(_) => "GBR DRW".into(),
+        LayerRole::Component { side: Side::Top, .. } => "PNP T".into(),
+        LayerRole::Component {
+            side: Side::Bottom, ..
+        } => "PNP B".into(),
+        LayerRole::Drill {
+            plated,
+            mixed_plating,
+            kind,
+            ..
+        } => {
+            let lower = layer.source_filename.to_ascii_lowercase();
+            let is_gerber_drill = lower.ends_with(".gbr") || lower.ends_with(".art");
+            if is_gerber_drill {
+                match kind {
+                    DrillLayerKind::Rout => "GBR ROU".into(),
+                    _ => "GBR DRL".into(),
+                }
+            } else {
+                match kind {
+                    DrillLayerKind::Rout => "NC ROU".into(),
+                    _ if mixed_plating => "NC MIX".into(),
+                    _ if plated => "NC PTH".into(),
+                    _ => "NC NPTH".into(),
+                }
+            }
+        }
+        LayerRole::Unknown => "?".into(),
+    }
+}
+
+fn layer_group_id(role: LayerRole) -> u8 {
+    match role {
+        LayerRole::Drill { .. } => 0,
+        LayerRole::Outline { .. } => 1,
+        LayerRole::Component { side: Side::Top, .. } => 2,
+        LayerRole::Silkscreen { side: Side::Top, .. } => 3,
+        LayerRole::Paste { side: Side::Top } => 4,
+        LayerRole::SolderMask { side: Side::Top, .. } => 5,
+        LayerRole::Copper { .. } => 6,
+        LayerRole::SolderMask {
+            side: Side::Bottom, ..
+        } => 7,
+        LayerRole::Paste { side: Side::Bottom } => 8,
+        LayerRole::Silkscreen {
+            side: Side::Bottom, ..
+        } => 9,
+        LayerRole::Component {
+            side: Side::Bottom, ..
+        } => 10,
+        LayerRole::VScore { .. } => 11,
+        LayerRole::Drawing(DrawingKind::Assembly) => 12,
+        LayerRole::Drawing(DrawingKind::DrillMap) => 13,
+        LayerRole::Drawing(_) => 14,
+        LayerRole::Unknown => 15,
+    }
+}
