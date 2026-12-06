@@ -775,10 +775,10 @@ fn recompute_drill_bbox(layer: &Layer) -> Option<BBoxNm> {
 }
 
 fn layer_display_name(relative_path: &str) -> String {
-    let basename = relative_path.rsplit('/').next().unwrap_or(relative_path);
-    basename
-        .rsplit_once('.')
-        .map_or(basename, |(stem, _)| stem)
+    relative_path
+        .rsplit('/')
+        .next()
+        .unwrap_or(relative_path)
         .to_owned()
 }
 
@@ -924,7 +924,7 @@ mod tests {
         assert_eq!(rep_append.overwritten_indices, Vec::<usize>::new());
         assert_eq!(rep_append.appended_indices, vec![1]);
         assert_eq!(board.layers.len(), 2);
-        assert_eq!(board.layers[1].name, "top (2)");
+        assert_eq!(board.layers[1].name, "top.gtl (2)");
         let meta1 = board.meta.get(board.layers[1].primitives[0].meta_id);
         match &meta1.nets {
             NetRef::Nets(syms) => {

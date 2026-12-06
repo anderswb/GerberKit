@@ -134,14 +134,18 @@ pub fn show_layers_panel(
                     disp.color_rgb[1],
                     disp.color_rgb[2],
                 );
-                if ui.color_edit_button_srgba(&mut col).changed() {
-                    disp.color_rgb = [col.r(), col.g(), col.b()];
-                }
+                // Compact color swatch (~1/3 default egui width)
+                ui.scope(|ui| {
+                    ui.spacing_mut().interact_size.x = 14.0;
+                    if ui.color_edit_button_srgba(&mut col).changed() {
+                        disp.color_rgb = [col.r(), col.g(), col.b()];
+                    }
+                });
 
-                // Fixed-width layer type indicator badge
+                // Fixed-width layer type indicator badge (e.g. `GBR CU L1`, `NC PTH`, `GBR DRL`)
                 let type_badge = layer_type_badge(layer);
                 ui.label(
-                    egui::RichText::new(format!("{type_badge:<3}"))
+                    egui::RichText::new(format!("{type_badge:<9}"))
                         .monospace()
                         .small()
                         .color(Color32::from_rgb(175, 185, 200)),
@@ -1649,31 +1653,53 @@ pub fn show_command_palette(
     action
 }
 
-fn layer_type_badge(layer: &Layer) -> &'static str {
+fn layer_type_badge(layer: &Layer) -> String {
     match layer.role {
-        LayerRole::Outline { .. } => "OL",
-        LayerRole::Silkscreen { .. } => "SS",
-        LayerRole::SolderMask { .. } => "SM",
-        LayerRole::Component { .. } => "PNP",
-        LayerRole::Copper { .. } => "CU",
-        LayerRole::Paste { .. } => "SP",
-        LayerRole::Drawing(DrawingKind::Assembly) => "ASM",
-        LayerRole::Drawing(DrawingKind::DrillMap) => "NC",
-        LayerRole::Drawing(_) => "M",
+        LayerRole::Copper { index, .. } => format!("GBR CU L{index}"),
+        LayerRole::Outline { .. } => "GBR OL".into(),
+        LayerRole::Silkscreen { side: Side::Top, .. } => "GBR SS T".into(),
+        LayerRole::Silkscreen {
+            side: Side::Bottom, ..
+        } => "GBR SS B".into(),
+        LayerRole::SolderMask { side: Side::Top, .. } => "GBR SM T".into(),
+        LayerRole::SolderMask {
+            side: Side::Bottom, ..
+        } => "GBR SM B".into(),
+        LayerRole::Paste { side: Side::Top } => "GBR SP T".into(),
+        LayerRole::Paste { side: Side::Bottom } => "GBR SP B".into(),
+        LayerRole::VScore { .. } => "GBR VS".into(),
+        LayerRole::Drawing(DrawingKind::DrillMap) => "GBR DRL".into(),
+        LayerRole::Drawing(DrawingKind::Assembly) => "GBR ASM".into(),
+        LayerRole::Drawing(DrawingKind::Fabrication) => "GBR FAB".into(),
+        LayerRole::Drawing(DrawingKind::Mechanical) => "GBR MECH".into(),
+        LayerRole::Drawing(_) => "GBR DRW".into(),
+        LayerRole::Component { side: Side::Top, .. } => "PNP T".into(),
+        LayerRole::Component {
+            side: Side::Bottom, ..
+        } => "PNP B".into(),
         LayerRole::Drill {
-            kind: DrillLayerKind::Rout,
+            plated,
+            mixed_plating,
+            kind,
             ..
-        } => "ROU",
-        LayerRole::Drill { .. } => {
+        } => {
             let lower = layer.source_filename.to_ascii_lowercase();
-            if lower.ends_with(".gbr") || lower.ends_with(".art") {
-                "NC"
+            let is_gerber_drill = lower.ends_with(".gbr") || lower.ends_with(".art");
+            if is_gerber_drill {
+                match kind {
+                    DrillLayerKind::Rout => "GBR ROU".into(),
+                    _ => "GBR DRL".into(),
+                }
             } else {
-                "DRL"
+                match kind {
+                    DrillLayerKind::Rout => "NC ROU".into(),
+                    _ if mixed_plating => "NC MIX".into(),
+                    _ if plated => "NC PTH".into(),
+                    _ => "NC NPTH".into(),
+                }
             }
         }
-        LayerRole::VScore { .. } => "VS",
-        LayerRole::Unknown => "?",
+        LayerRole::Unknown => "?".into(),
     }
 }
 

@@ -1,13 +1,18 @@
 //! Board profile (`BoardProfile`) contour reconstruction from `Outline` layer geometry.
 
-use pcb_geom::{DRC_ARC_TOL_NM, linearize_contour, ring_signed_area2_i128};
+use pcb_geom::{DRC_ARC_TOL_NM, linearize_contour, point_in_ring, ring_signed_area2_i128};
 use pcb_ir::{
     ApertureTransform, BoardProfile, Contour, ContourSegment, Layer, ParseWarning, PointNm,
     Primitive, PrimitiveKind, WarningCategory, WarningSeverity,
 };
 
-/// Maximum endpoint snap tolerance when chaining `D01` outline strokes (`5 µm`).
+/// Primary endpoint snap tolerance when chaining `D01` outline strokes (`5 µm`).
 const PROFILE_SNAP_TOL_NM: i64 = 5_000;
+/// Fallback snap tolerance (`50 µm`) when rounding between metric/imperial leaves tiny gaps.
+const PROFILE_FALLBACK_SNAP_TOL_NM: i64 = 50_000;
+/// Minimum enclosed area (`1 mm²` in `2*area` units = `2 * 10^12 nm²`) so stray vector text
+/// letters like `'o'` or `'O'` on an outline layer are never mistaken for the board profile.
+const MIN_OUTER_AREA2_NM2: i128 = 2_000_000_000_000;
 
 /// Reconstruct a closed outer profile + internal cutouts from an `Outline` layer.
 pub fn reconstruct_board_profile(
@@ -35,9 +40,26 @@ pub fn reconstruct_board_profile(
 
     let mut open_chains = 0usize;
     if !loose_segments.is_empty() {
-        let (chained_closed, open_count) = chain_segments_into_loops(loose_segments);
-        closed_loops.extend(chained_closed);
-        open_chains = open_count;
+        let (chained_closed, open_count) =
+            chain_segments_into_loops(loose_segments.clone(), PROFILE_SNAP_TOL_NM);
+        if chained_closed
+            .iter()
+            .any(|c| contour_abs_area(c) >= MIN_OUTER_AREA2_NM2)
+        {
+            closed_loops.extend(chained_closed);
+            open_chains = open_count;
+        } else {
+            // Retry with a slightly looser 50 µm snap tolerance for imperial/metric rounding gaps
+            let (fallback_closed, fallback_open) =
+                chain_segments_into_loops(loose_segments, PROFILE_FALLBACK_SNAP_TOL_NM);
+            if !fallback_closed.is_empty() {
+                closed_loops.extend(fallback_closed);
+                open_chains = fallback_open;
+            } else {
+                closed_loops.extend(chained_closed);
+                open_chains = open_count;
+            }
+        }
     }
 
     if closed_loops.is_empty() {
@@ -63,19 +85,37 @@ pub fn reconstruct_board_profile(
         area_b.cmp(&area_a)
     });
 
+    // Reject if even the largest closed loop is tiny (e.g. only vector text letters like 'O')
+    if contour_abs_area(&closed_loops[0]) < MIN_OUTER_AREA2_NM2 {
+        return None;
+    }
+
     let mut iter = closed_loops.into_iter();
     let outer = iter.next().unwrap();
-    let cutouts: Vec<Contour> = iter.collect();
-    let is_closed = open_chains == 0;
+    let outer_ring = linearize_contour(&outer, DRC_ARC_TOL_NM);
 
-    if !is_closed {
+    // Only keep secondary closed loops that actually lie INSIDE `outer` as board cutouts.
+    // This filters out closed vector text letters (e.g. 'o'/'O' in "M1 Board Outline" below the board)
+    // and title-block frames outside the board.
+    let cutouts: Vec<Contour> = iter
+        .filter(|c| {
+            let ring = linearize_contour(c, DRC_ARC_TOL_NM);
+            ring.first().is_some_and(|&pt| point_in_ring(pt, &outer_ring))
+        })
+        .collect();
+
+    // `outer` itself is watertight closed even if the outline layer also contains stray open
+    // annotations (e.g. "M1 Board Outline" vector text or dimension lines).
+    let is_closed = true;
+
+    if open_chains > 0 {
         warnings.push(ParseWarning {
             file: outline_layer.source_filename.clone(),
             line: None,
-            severity: WarningSeverity::Warning,
+            severity: WarningSeverity::Info,
             category: WarningCategory::ProfileGap,
             message: format!(
-                "Board outline contains {open_chains} unclosed gap(s) outside the reconstructed profile"
+                "Reconstructed closed board outline; ignored {open_chains} non-closed stroke chain(s) on outline layer"
             ),
             location_nm: None,
         });
@@ -183,8 +223,8 @@ fn collect_outline_geometry(
     }
 }
 
-fn chain_segments_into_loops(mut segs: Vec<ContourSegment>) -> (Vec<Contour>, usize) {
-    let tol_sq = i128::from(PROFILE_SNAP_TOL_NM) * i128::from(PROFILE_SNAP_TOL_NM);
+fn chain_segments_into_loops(mut segs: Vec<ContourSegment>, snap_tol_nm: i64) -> (Vec<Contour>, usize) {
+    let tol_sq = i128::from(snap_tol_nm) * i128::from(snap_tol_nm);
     let mut used = vec![false; segs.len()];
     let mut closed = Vec::new();
     let mut open_count = 0usize;
@@ -342,5 +382,71 @@ mod tests {
         assert!(warnings.is_empty());
         assert_eq!(prof.outer.segments.len(), 4);
         assert_eq!(prof.cutouts.len(), 1);
+    }
+
+    #[test]
+    fn ignores_exterior_vector_text_and_open_annotations_on_outline() {
+        let mut layer = Layer::new(
+            LayerId(0),
+            "MCU103A.GM1".into(),
+            "MCU103A.GM1".into(),
+            LayerRole::Outline { edge_plated: false },
+        );
+        let segs = [
+            // Closed 60x40 mm board outline
+            (PointNm::new(0, 0), PointNm::new(60 * MM_NM, 0)),
+            (PointNm::new(60 * MM_NM, 0), PointNm::new(60 * MM_NM, 40 * MM_NM)),
+            (PointNm::new(60 * MM_NM, 40 * MM_NM), PointNm::new(0, 40 * MM_NM)),
+            (PointNm::new(0, 40 * MM_NM), PointNm::new(0, 0)),
+            // Closed 2x2 mm letter 'O' below the board (outside outer)
+            (PointNm::new(5 * MM_NM, -10 * MM_NM), PointNm::new(7 * MM_NM, -10 * MM_NM)),
+            (PointNm::new(7 * MM_NM, -10 * MM_NM), PointNm::new(7 * MM_NM, -8 * MM_NM)),
+            (PointNm::new(7 * MM_NM, -8 * MM_NM), PointNm::new(5 * MM_NM, -8 * MM_NM)),
+            (PointNm::new(5 * MM_NM, -8 * MM_NM), PointNm::new(5 * MM_NM, -10 * MM_NM)),
+            // Open vector text strokes below the board (letter 'L')
+            (PointNm::new(10 * MM_NM, -8 * MM_NM), PointNm::new(10 * MM_NM, -10 * MM_NM)),
+            (PointNm::new(10 * MM_NM, -10 * MM_NM), PointNm::new(12 * MM_NM, -10 * MM_NM)),
+        ];
+        for (i, (s, e)) in segs.into_iter().enumerate() {
+            layer.primitives.push(Primitive {
+                polarity: Polarity::Dark,
+                draw_order: i as u32,
+                meta_id: MetaId::NONE,
+                kind: PrimitiveKind::TraceSegment {
+                    start: s,
+                    end: e,
+                    width_nm: 100_000,
+                    cap_style: CapStyle::Round,
+                },
+            });
+        }
+        let mut warnings = Vec::new();
+        let prof = reconstruct_board_profile(&layer, &mut warnings).expect("profile");
+        assert!(prof.is_closed, "valid outer loop must stay closed despite open text strokes");
+        assert_eq!(prof.outer.segments.len(), 4);
+        assert!(prof.cutouts.is_empty(), "exterior closed letter 'O' must not become a cutout");
+        assert!(
+            warnings.iter().all(|w| w.severity == WarningSeverity::Info),
+            "stray open annotation strokes should be downgraded to Info: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn mcu103a_gm1_reconstructs_closed_outline_without_text_cutouts() {
+        let zip_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../reference/samples/packages/TI_ALTIUM_GERBER_NCDRILL_LAUNCHXL-F280039C_SPRR445.zip");
+        if !zip_path.exists() {
+            return;
+        }
+        let plan = crate::stage_paths(&[zip_path]).expect("stage MCU103A package");
+        let board = crate::import_plan(&plan).expect("import MCU103A package");
+        let prof = board.profile.as_ref().expect("MCU103A board profile");
+        assert!(prof.is_closed, "MCU103A.GM1 outer profile must be closed");
+        assert_eq!(prof.outer.segments.len(), 20, "MCU103A USB-notched outline has 20 segments");
+        assert!(prof.cutouts.is_empty(), "vector text letters outside MCU103A must not be cutouts");
+        assert!(
+            board.layers.iter().any(|l| l.name == "MCU103A.GM1"),
+            "layer display name should include extension"
+        );
     }
 }
