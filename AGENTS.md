@@ -5,6 +5,7 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
 
 ## 1. Repository & Git Rules
 - **Author/Committer:** Repo-local Git config is set to `Anders Brandt <anderswb@gmail.com>` on branch `main`.
+- **License:** Project is licensed under **AGPL-3.0** (`license = "AGPL-3.0-only"` in `Cargo.toml`, reflected in `README.md` and `pcb-ui`'s Welcome/About modals; keep third-party Lucide Icons ISC/MIT attribution in `crates/pcb-ui/assets/icons/LICENSE` and the About modal intact).
 - **Never commit `reference/`:** `/reference/` is intentionally gitignored (`reference/samples/` contains private board data; `reference/ucamco/` contains Ucamco-copyrighted specs and test archives). Use them locally for testing/verification, and make integration tests reading `reference/` skip gracefully when the directory is absent.
 - **Keep `Cargo.lock` tracked** (this is an end-user desktop + CLI application workspace).
 - **Preserve CAM fixture bytes:** `.gitattributes` marks `.gbr`, `.art`, `.drl`, `.rou`, `.xnc`, `.ipc`, `.gbrjob`, `.zip`, `.pdf`, `.png` as binary/`-text`.
@@ -26,6 +27,7 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
 
 ## 3. Architecture & Hard Invariants
 - **Strict Layering:** `pcb-import` parsers never touch `wgpu`; everything normalizes into `pcb-ir`. Shared 2D geometry (`i128` predicates, `i_overlay` normalization, `rstar` R-trees, polarity-aware hit-testing, magnetic snapping, pairwise minimum edge-to-edge gap) lives in `pcb-geom` so `pcb-ui`, `pcb-render`, `pcb-diff`, `pcb-drc`, and `pcb-cli` share one source of truth.
+- **Module & Docs Hygiene:** Keep library `src/lib.rs` files as thin module-index/re-export facades (`pcb-import` orchestration lives in `plan.rs`), decompose large multi-concern modules into cohesive submodule directories (`pcb-ui/src/panels/`, `pcb-ui/src/app/`, `pcb-import/src/ipc356/`, `pcb-render/src/pipeline/`), tag unimplemented specs with `**Status:** Planned` banners and separate them in `README.md`, and keep `tests/README.md` and `scripts/README.md` aligned with the corpus workflow.
 - **Spec & IR Design Hygiene:**
   - Keep `docs/*_SPEC.md` organized as **vertical feature or external-format specs** (e.g. `IPC356_SPEC.md`, `PREFLIGHT_SPEC.md`, `DIFF_SPEC.md`, future `ODBPP_SPEC.md`) rather than per-crate mirrors that drift from Rust code.
   - Keep `pcb-ir` core structs **format-agnostic** across Gerber, Excellon, IPC-D-356, ODB++, and IPC-2581; isolate format-specific wire metadata inside an optional lossless sidecar enum (e.g. `NetlistExtras::Ipc356(Box<Ipc356Extras>)`) so downstream crates never depend on one format's quirks.

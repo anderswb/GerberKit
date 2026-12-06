@@ -36,9 +36,9 @@ use crate::panels::{
 };
 use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
 use crate::viewport::{
-    BoardViewportCallback, canvas_bg_is_dark, init_gpu_resource, paint_canvas_background,
-    paint_edge_gap_ruler, paint_feature_highlights, paint_grid, paint_netlist_overlay,
-    paint_p2p_ruler, paint_snap_indicator, screen_to_world,
+    BoardViewportCallback, canvas_bg_is_dark, clear_viewport_overlay_caches, init_gpu_resource,
+    paint_canvas_background, paint_edge_gap_ruler, paint_feature_highlights, paint_grid,
+    paint_netlist_overlay, paint_p2p_ruler, paint_snap_indicator, screen_to_world,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,6 +344,7 @@ impl GerberKitApp {
 
     fn close_board(&mut self) {
         self.board = None;
+        clear_viewport_overlay_caches();
         self.board_gen = self.board_gen.wrapping_add(1);
         self.layer_revs.clear();
         self.layer_displays.clear();
@@ -1661,8 +1662,7 @@ impl eframe::App for GerberKitApp {
     }
 }
 
-/// Match a human-readable keybinding string from `config.toml` (e.g. `"Ctrl+K"`, `"Shift+M"`, `"F"`).
-
+/// Open a file or directory using the OS default handler (Explorer / Finder / xdg-open).
 fn open_path_in_os(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(target_os = "windows")]
     {

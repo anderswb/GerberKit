@@ -79,11 +79,7 @@ pub fn reconstruct_board_profile(
     }
 
     // Sort loops by descending absolute enclosed area so the largest loop is `outer`
-    closed_loops.sort_by(|a, b| {
-        let area_a = contour_abs_area(a);
-        let area_b = contour_abs_area(b);
-        area_b.cmp(&area_a)
-    });
+    closed_loops.sort_by_cached_key(|c| std::cmp::Reverse(contour_abs_area(c)));
 
     // Reject if even the largest closed loop is tiny (e.g. only vector text letters like 'O')
     if contour_abs_area(&closed_loops[0]) < MIN_OUTER_AREA2_NM2 {

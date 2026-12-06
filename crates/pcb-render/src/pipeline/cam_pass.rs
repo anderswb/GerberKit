@@ -479,6 +479,7 @@ impl BoardRenderer {
 
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn collect_block_ops(
     data: &LayerGpuData,
     block_idx: Option<usize>,

@@ -207,7 +207,6 @@ pub struct BoardRenderer {
     realistic_mat_buffer: wgpu::Buffer,
     realistic_mat_bind_group: wgpu::BindGroup,
     last_render_mode: RenderMode,
-    last_realistic_has_mask: bool,
 
     // Dynamic uniform buffer for DrawTransformUniform
     block_tf_buffer: wgpu::Buffer,
@@ -748,7 +747,6 @@ impl BoardRenderer {
             realistic_mat_buffer,
             realistic_mat_bind_group,
             last_render_mode: RenderMode::CamXRay,
-            last_realistic_has_mask: false,
             block_tf_buffer,
             block_tf_capacity,
             block_tf_bind_group,

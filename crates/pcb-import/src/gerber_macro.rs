@@ -126,10 +126,18 @@ pub fn evaluate_macro(
             // 4: Outline (exposure, n_verts, x0, y0, ..., xn, yn, rotation)
             4 if vals.len() >= 5 => {
                 let exposure = vals[0].abs() >= 0.5;
-                let n = vals[1].round().max(0.0) as usize;
+                if !vals[1].is_finite() || vals[1] < 0.0 {
+                    continue;
+                }
+                let n = vals[1].round() as usize;
                 // Total coordinates = (n + 1) pairs, followed by rotation
-                let coord_count = (n + 1) * 2;
-                if vals.len() >= 2 + coord_count {
+                let Some(coord_count) = n.checked_add(1).and_then(|v| v.checked_mul(2)) else {
+                    continue;
+                };
+                if 2usize
+                    .checked_add(coord_count)
+                    .is_some_and(|need| vals.len() >= need)
+                {
                     let rot_deg = vals.get(2 + coord_count).copied().unwrap_or(0.0);
                     let mut ring = Vec::with_capacity(n + 1);
                     for i in 0..=n {
@@ -172,14 +180,14 @@ pub fn evaluate_macro(
                 let outer_dia = vals[2];
                 let ring_thick = vals[3];
                 let ring_gap = vals[4];
-                let max_rings = vals[5].round().max(0.0) as usize;
+                let max_rings = (vals[5].round().max(0.0) as usize).min(256);
                 let cross_thick = vals[6];
                 let cross_len = vals[7];
                 let rot_deg = vals[8];
 
                 let mut cur_dia = outer_dia;
                 for _ in 0..max_rings {
-                    if cur_dia <= 0.0 || ring_thick <= 0.0 {
+                    if !cur_dia.is_finite() || cur_dia <= 0.0 || ring_thick <= 0.0 {
                         break;
                     }
                     let outer_ring = circle_ring(cx, cy, cur_dia * 0.5, rot_deg, units);
@@ -193,7 +201,11 @@ pub fn evaluate_macro(
                         }
                     }
                     acc = boolean_union_polygons(&acc, &ring_polys).unwrap_or(acc);
-                    cur_dia = inner_dia - 2.0 * ring_gap;
+                    let next_dia = inner_dia - 2.0 * ring_gap;
+                    if next_dia >= cur_dia - 1e-9 {
+                        break;
+                    }
+                    cur_dia = next_dia;
                 }
                 if cross_thick > 0.0 && cross_len > 0.0 {
                     let hbar = rect_ring(
@@ -362,9 +374,12 @@ fn vector_line_ring(
 // Recursive-descent arithmetic expression evaluator (`+`, `-`, `x`/`X`/`*`, `/`, `(...)`, `$n`)
 // ============================================================================
 
+const MAX_EXPR_DEPTH: u8 = 64;
+
 struct ExprParser<'a> {
     bytes: &'a [u8],
     pos: usize,
+    depth: u8,
     vars: &'a HashMap<usize, f64>,
 }
 
@@ -372,6 +387,7 @@ pub fn eval_expr(expr: &str, vars: &HashMap<usize, f64>) -> f64 {
     let mut p = ExprParser {
         bytes: expr.as_bytes(),
         pos: 0,
+        depth: 0,
         vars,
     };
     p.parse_add_sub()
@@ -431,24 +447,38 @@ impl<'a> ExprParser<'a> {
     }
 
     fn parse_unary(&mut self) -> f64 {
+        if self.depth >= MAX_EXPR_DEPTH {
+            return 0.0;
+        }
         match self.peek() {
             Some(b'+') => {
                 self.pos += 1;
-                self.parse_unary()
+                self.depth += 1;
+                let v = self.parse_unary();
+                self.depth -= 1;
+                v
             }
             Some(b'-') => {
                 self.pos += 1;
-                -self.parse_unary()
+                self.depth += 1;
+                let v = -self.parse_unary();
+                self.depth -= 1;
+                v
             }
             _ => self.parse_primary(),
         }
     }
 
     fn parse_primary(&mut self) -> f64 {
+        if self.depth >= MAX_EXPR_DEPTH {
+            return 0.0;
+        }
         match self.peek() {
             Some(b'(') => {
                 self.pos += 1;
+                self.depth += 1;
                 let v = self.parse_add_sub();
+                self.depth -= 1;
                 if self.peek() == Some(b')') {
                     self.pos += 1;
                 }
@@ -537,5 +567,23 @@ mod tests {
             PointNm::new(5 * MM_NM, 0),
             &geom.polygons[0]
         ));
+    }
+
+    #[test]
+    fn untrusted_macro_outline_and_deep_expr_do_not_panic() {
+        let mut interner = SymbolInterner::new();
+        let sym = interner.intern("MALFORMED");
+        // Huge vertex count on Outline primitive 4 and negative ring_gap on Moire primitive 6
+        let tmpl = MacroTemplate {
+            name: "MALFORMED".into(),
+            statements: vec![
+                "4,1,1e20,0,0,1,0,0,0,0".into(),
+                "6,0,0,10,1,-5,99999,0.5,5,0".into(),
+            ],
+        };
+        let _ = evaluate_macro(&tmpl, sym, &[], Units::Millimeters);
+
+        let deep = format!("{}1{}", "(".repeat(256), ")".repeat(256));
+        assert_eq!(eval_expr(&deep, &HashMap::new()), 0.0);
     }
 }

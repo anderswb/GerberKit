@@ -311,11 +311,11 @@ fn try_parse_level2(
     let mut span: Option<(u16, u16)> = None;
 
     let mut tail = rest_after_y.trim_start();
-    if let Some(r) = tail.strip_prefix(['X', 'x']) {
-        if let Some((v, _, next)) = consume_unsigned_size(r, units) {
-            pad_x = Some(v);
-            tail = next.trim_start();
-        }
+    if let Some(r) = tail.strip_prefix(['X', 'x'])
+        && let Some((v, _, next)) = consume_unsigned_size(r, units)
+    {
+        pad_x = Some(v);
+        tail = next.trim_start();
     }
     if let Some(r) = tail.strip_prefix(['Y', 'y']) {
         if let Some((v, _, next)) = consume_unsigned_size(r, units) {
@@ -325,18 +325,18 @@ fn try_parse_level2(
             tail = r.trim_start();
         }
     }
-    if let Some(r) = tail.strip_prefix(['R', 'r']) {
-        if let Some((deg, next)) = consume_uint(r, 3) {
-            rotation_udeg = Some(decode_rotation_udeg(deg, units, line_no, diag));
-            tail = next.trim_start();
-        }
+    if let Some(r) = tail.strip_prefix(['R', 'r'])
+        && let Some((deg, next)) = consume_uint(r, 3)
+    {
+        rotation_udeg = Some(decode_rotation_udeg(deg, units, line_no, diag));
+        tail = next.trim_start();
     }
-    if let Some(r) = tail.strip_prefix(['S', 's']) {
-        if let Some(ch) = r.chars().next() {
-            solder_mask = parse_mask_char(ch);
-            if solder_mask.is_some() {
-                tail = r[1..].trim_start();
-            }
+    if let Some(r) = tail.strip_prefix(['S', 's'])
+        && let Some(ch) = r.chars().next()
+    {
+        solder_mask = parse_mask_char(ch);
+        if solder_mask.is_some() {
+            tail = r[1..].trim_start();
         }
     }
     if opcode == 307 {
@@ -672,7 +672,12 @@ pub(super) fn decode_lines(bytes: &[u8]) -> Vec<String> {
     // Unterminated 80-byte card-image heritage (§3)
     let has_line_break = slice.iter().any(|&b| b == b'\n' || b == b'\r');
     if !has_line_break && slice.len() >= 80 && slice.len().is_multiple_of(80) {
-        return slice.chunks_exact(80).map(decode_line_bytes).collect();
+        return slice
+            .as_chunks::<80>()
+            .0
+            .iter()
+            .map(|chunk| decode_line_bytes(chunk))
+            .collect();
     }
 
     let mut out = Vec::new();
@@ -740,8 +745,12 @@ pub(super) fn slice_from(line: &str, start_1: usize) -> &str {
 }
 
 pub(super) fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        Some(&s[prefix.len()..])
+    let n = prefix.len();
+    if s.len() >= n
+        && s.is_char_boundary(n)
+        && s.as_bytes()[..n].eq_ignore_ascii_case(prefix.as_bytes())
+    {
+        Some(&s[n..])
     } else {
         None
     }
@@ -761,8 +770,8 @@ fn parse_coord_field(s: &str, units: UnitsMode) -> Option<(i64, bool)> {
         return Some((nm, false));
     }
     let v: i64 = compact.parse().ok()?;
-    let clamped = v.abs() == 999_999;
-    Some((v * units.nm_per_count(), clamped))
+    let clamped = v == 999_999 || v == -999_999;
+    Some((v.saturating_mul(units.nm_per_count()), clamped))
 }
 
 fn parse_size_field(s: &str, units: UnitsMode) -> Option<(i64, bool)> {
@@ -780,7 +789,7 @@ fn parse_size_field(s: &str, units: UnitsMode) -> Option<(i64, bool)> {
     }
     let v: i64 = compact.parse().ok()?;
     let clamped = v == 9_999;
-    Some((v * units.nm_per_count(), clamped))
+    Some((v.saturating_mul(units.nm_per_count()), clamped))
 }
 
 fn consume_coord(s: &str, units: UnitsMode) -> Option<(i64, bool, &str)> {
@@ -884,11 +893,8 @@ fn parse_layer_span(s: &str) -> Option<(u16, u16)> {
     }
     // Format `L01L02` or `L01-02` or `L01-L02`
     let after_first = t.strip_prefix(['L', 'l'])?;
-    let (a_str, rest) = if let Some(idx) = after_first.find(['L', 'l', '-']) {
-        (&after_first[..idx], &after_first[idx + 1..])
-    } else {
-        return None;
-    };
+    let idx = after_first.find(['L', 'l', '-'])?;
+    let (a_str, rest) = (&after_first[..idx], &after_first[idx + 1..]);
     let b_str = rest.trim_start_matches(['L', 'l', '-']);
     let a: u16 = a_str.trim().parse().ok()?;
     let b: u16 = b_str.trim().chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()?;

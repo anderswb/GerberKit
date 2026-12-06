@@ -171,7 +171,7 @@ impl NetlistRegistration {
         self.offset_nm.x == 0
             && self.offset_nm.y == 0
             && !self.mirror_y
-            && self.rotation_cw_deg % 360 == 0
+            && self.rotation_cw_deg.is_multiple_of(360)
             && self.scale_num == self.scale_den
     }
 

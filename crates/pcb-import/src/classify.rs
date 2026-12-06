@@ -395,10 +395,7 @@ pub fn classify_filename(
 ) -> (LayerRole, FilePolarity, DetectionSource) {
     let lower = relative_path.to_ascii_lowercase();
     let basename = lower.rsplit('/').next().unwrap_or(&lower);
-    let (stem, ext) = basename
-        .rsplit_once('.')
-        .map(|(s, e)| (s, e))
-        .unwrap_or((basename, ""));
+    let (stem, ext) = basename.rsplit_once('.').unwrap_or((basename, ""));
 
     if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
         let drill_kind = if kind == DetectedFileKind::NcRout || basename.contains("rout") {

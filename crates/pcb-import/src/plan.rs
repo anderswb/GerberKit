@@ -440,6 +440,8 @@ pub struct MergeReport {
     pub overwritten_indices: Vec<usize>,
     /// Newly appended layer indices.
     pub appended_indices: Vec<usize>,
+    /// Destination index in `target.layers` for each layer in `incoming.layers`, in order.
+    pub incoming_destinations: Vec<usize>,
 }
 
 /// Merge an `incoming` [`Board`] into `target` according to `mode`, remapping all
@@ -451,6 +453,7 @@ pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> Mer
         let count = incoming.layers.len();
         *target = incoming;
         report.appended_indices = (0..count).collect();
+        report.incoming_destinations = (0..count).collect();
         return report;
     }
 
@@ -481,6 +484,7 @@ pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> Mer
             layer.display = prev_display;
             target.layers[idx] = layer;
             report.overwritten_indices.push(idx);
+            report.incoming_destinations.push(idx);
         } else {
             // Disambiguate duplicate layer names when appending (e.g. for revision comparison)
             if target
@@ -507,6 +511,7 @@ pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> Mer
             layer.id = LayerId(new_idx as u32);
             target.layers.push(layer);
             report.appended_indices.push(new_idx);
+            report.incoming_destinations.push(new_idx);
         }
     }
 
@@ -621,25 +626,67 @@ fn find_matching_layer_index(existing: &[Layer], incoming: &Layer) -> Option<usi
         .next()
         .unwrap_or(&incoming.source_filename);
 
-    // 1. Exact relative source_filename match
-    if let Some(idx) = existing
-        .iter()
-        .position(|l| l.source_filename.eq_ignore_ascii_case(&incoming.source_filename))
-    {
+    // 1. Exact (source_filename, name) match — preserves split mixed-plating drill sub-layers
+    //    (e.g. `board.drl (PTH)` vs `board.drl (NPTH)`) that share one `source_filename`.
+    if let Some(idx) = existing.iter().position(|l| {
+        l.source_filename
+            .eq_ignore_ascii_case(&incoming.source_filename)
+            && l.name.eq_ignore_ascii_case(&incoming.name)
+    }) {
         return Some(idx);
     }
-    // 2. Basename match
+    // 2. Exact (basename, name) match (handles re-importing a single file from a different folder)
     if let Some(idx) = existing.iter().position(|l| {
         let base = l
             .source_filename
             .rsplit('/')
             .next()
             .unwrap_or(&l.source_filename);
-        base.eq_ignore_ascii_case(inc_base)
+        base.eq_ignore_ascii_case(inc_base) && l.name.eq_ignore_ascii_case(&incoming.name)
     }) {
         return Some(idx);
     }
-    // 3. Layer display name match
+    // 3. Exact relative source_filename match (only when unambiguous — single layer for that file)
+    let same_file_count = existing
+        .iter()
+        .filter(|l| {
+            l.source_filename
+                .eq_ignore_ascii_case(&incoming.source_filename)
+        })
+        .count();
+    if same_file_count == 1
+        && let Some(idx) = existing.iter().position(|l| {
+            l.source_filename
+                .eq_ignore_ascii_case(&incoming.source_filename)
+        })
+    {
+        return Some(idx);
+    }
+    // 4. Basename match (only when unambiguous)
+    let same_base_count = existing
+        .iter()
+        .filter(|l| {
+            let base = l
+                .source_filename
+                .rsplit('/')
+                .next()
+                .unwrap_or(&l.source_filename);
+            base.eq_ignore_ascii_case(inc_base)
+        })
+        .count();
+    if same_base_count == 1
+        && let Some(idx) = existing.iter().position(|l| {
+            let base = l
+                .source_filename
+                .rsplit('/')
+                .next()
+                .unwrap_or(&l.source_filename);
+            base.eq_ignore_ascii_case(inc_base)
+        })
+    {
+        return Some(idx);
+    }
+    // 5. Layer display name match
     existing
         .iter()
         .position(|l| l.name.eq_ignore_ascii_case(&incoming.name))
@@ -696,7 +743,7 @@ fn split_mixed_drill_layer(mut layer: Layer) -> Vec<Layer> {
         kind,
     };
     pth_layer.primitives = pth_prims;
-    pth_layer.bbox = recompute_drill_bbox(&pth_layer);
+    pth_layer.bbox = pcb_geom::compute_layer_bbox(&pth_layer);
 
     let mut npth_layer = layer;
     npth_layer.name = format!("{base_name} (NPTH)");
@@ -707,53 +754,9 @@ fn split_mixed_drill_layer(mut layer: Layer) -> Vec<Layer> {
         kind,
     };
     npth_layer.primitives = npth_prims;
-    npth_layer.bbox = recompute_drill_bbox(&npth_layer);
+    npth_layer.bbox = pcb_geom::compute_layer_bbox(&npth_layer);
 
     vec![pth_layer, npth_layer]
-}
-
-fn recompute_drill_bbox(layer: &Layer) -> Option<BBoxNm> {
-    let mut bb: Option<BBoxNm> = None;
-    for p in &layer.primitives {
-        let p_bb = match &p.kind {
-            pcb_ir::PrimitiveKind::DrillHit {
-                center,
-                finished_diameter_nm,
-                ..
-            } => {
-                let r = *finished_diameter_nm / 2;
-                Some(BBoxNm::from_point(pcb_ir::PointNm::new(center.x - r, center.y - r))
-                    .union(BBoxNm::from_point(pcb_ir::PointNm::new(center.x + r, center.y + r))))
-            }
-            pcb_ir::PrimitiveKind::DrillSlot { path, width_nm, .. } => {
-                let r = *width_nm / 2;
-                let mut sbb: Option<BBoxNm> = None;
-                for seg in path {
-                    let (s, e) = match *seg {
-                        ContourSegment::Line { start, end } => (start, end),
-                        ContourSegment::Arc { start, end, .. } => (start, end),
-                    };
-                    let seg_bb = BBoxNm::from_point(pcb_ir::PointNm::new(s.x - r, s.y - r))
-                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(s.x + r, s.y + r)))
-                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(e.x - r, e.y - r)))
-                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(e.x + r, e.y + r)));
-                    sbb = Some(match sbb {
-                        Some(cur) => cur.union(seg_bb),
-                        None => seg_bb,
-                    });
-                }
-                sbb
-            }
-            _ => None,
-        };
-        if let Some(pb) = p_bb {
-            bb = Some(match bb {
-                Some(cur) => cur.union(pb),
-                None => pb,
-            });
-        }
-    }
-    bb
 }
 
 fn layer_display_name(relative_path: &str) -> String {
@@ -937,5 +940,38 @@ mod tests {
             }
             other => panic!("expected remapped NET_3, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn overwrite_matching_preserves_split_mixed_drill_sublayers() {
+        let mixed_drl = b"M48\nMETRIC,TZ\n; #@! TA.AperFunction,ComponentDrill\nT01C0.8\n; #@! TA.AperFunction,MechanicalDrill\nT02C3.0\n%\nT01\nX001000Y001000\nT02\nX005000Y005000\nM30\n";
+        let plan_a = stage_raw_files(
+            "mixed_a".into(),
+            vec![RawSourceFile {
+                relative_path: "board.drl".into(),
+                bytes: mixed_drl.to_vec(),
+            }],
+        )
+        .unwrap();
+        let mut board = import_plan(&plan_a).unwrap();
+        assert_eq!(board.layers.len(), 2);
+        assert!(board.layers.iter().any(|l| l.name == "board.drl (PTH)"));
+        assert!(board.layers.iter().any(|l| l.name == "board.drl (NPTH)"));
+
+        let plan_b = stage_raw_files(
+            "mixed_b".into(),
+            vec![RawSourceFile {
+                relative_path: "board.drl".into(),
+                bytes: mixed_drl.to_vec(),
+            }],
+        )
+        .unwrap();
+        let inc_b = import_plan(&plan_b).unwrap();
+        let rep = merge_board(&mut board, inc_b, ImportMode::OverwriteMatching);
+        assert_eq!(rep.overwritten_indices.len(), 2);
+        assert!(rep.appended_indices.is_empty());
+        assert_eq!(board.layers.len(), 2);
+        assert!(board.layers.iter().any(|l| l.name == "board.drl (PTH)"));
+        assert!(board.layers.iter().any(|l| l.name == "board.drl (NPTH)"));
     }
 }

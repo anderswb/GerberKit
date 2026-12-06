@@ -56,6 +56,8 @@ pub fn detect_excellon_format(
         } else if let Some(rest) = upper.strip_prefix(";FILE_FORMAT=")
             && let Some((i, d)) = rest.trim().split_once(':')
             && let (Ok(iv), Ok(dv)) = (i.parse::<u8>(), d.parse::<u8>())
+            && iv <= 12
+            && dv <= 12
         {
             explicit_digits = Some((iv, dv));
         } else if !line.starts_with(';')
@@ -177,7 +179,10 @@ fn parse_unit_line_flags(
             "TZ" => *zs = Some(ZeroSuppression::Trailing),
             "LZ" => *zs = Some(ZeroSuppression::Leading),
             _ if p.contains('.') && p.bytes().all(|b| b == b'0' || b == b'.') => {
-                if let Some((i, d)) = p.split_once('.') {
+                if let Some((i, d)) = p.split_once('.')
+                    && i.len() <= 12
+                    && d.len() <= 12
+                {
                     *digits = Some((i.len() as u8, d.len() as u8));
                 }
             }
@@ -365,7 +370,7 @@ pub fn parse_excellon_with_companion(
         _ => LayerSpan::ThroughHole,
     };
 
-    for raw_line in text.lines() {
+    for (line_idx, raw_line) in text.lines().enumerate() {
         let line = raw_line.trim();
         if line.is_empty() {
             continue;
@@ -660,8 +665,24 @@ pub fn parse_excellon_with_companion(
                 .is_some_and(u8::is_ascii_digit)
         {
             if let Some(count_str) = extract_word(&upper, 'R')
-                && let Ok(count) = count_str.parse::<usize>()
+                && let Ok(raw_count) = count_str.parse::<usize>()
             {
+                const MAX_REPEAT_HITS: usize = 100_000;
+                let count = if raw_count > MAX_REPEAT_HITS {
+                    warnings.push(ParseWarning {
+                        file: source_filename.clone(),
+                        line: Some((line_idx + 1) as u32),
+                        severity: WarningSeverity::Warning,
+                        category: WarningCategory::Syntax,
+                        message: format!(
+                            "Repeat drill count R{raw_count} exceeds safety limit ({MAX_REPEAT_HITS}); truncating"
+                        ),
+                        location_nm: None,
+                    });
+                    MAX_REPEAT_HITS
+                } else {
+                    raw_count
+                };
                 let dx = extract_word(&upper, 'X')
                     .map_or(0, |s| parse_excellon_coord(s, fmt));
                 let dy = extract_word(&upper, 'Y')
@@ -988,9 +1009,13 @@ pub fn parse_excellon_coord(raw: &str, fmt: ExcellonFormat) -> i64 {
         Units::Millimeters => 1_000_000,
         Units::Inches => 25_400_000,
     };
-    let divisor: i128 = 10_i128.pow(u32::from(fmt.decimal_digits));
-    let nm = (value_i128 * scale_unit + divisor / 2) / divisor;
-    if neg { -(nm as i64) } else { nm as i64 }
+    let divisor: i128 = 10_i128.pow(u32::from(fmt.decimal_digits.min(18)));
+    let nm = (value_i128
+        .saturating_mul(scale_unit)
+        .saturating_add(divisor / 2))
+        / divisor;
+    let signed = if neg { nm.saturating_neg() } else { nm };
+    signed.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
 }
 
 /// Compute arc center from `start`, `end`, and unsigned radius `r_nm` spanning `<= 180 deg` (XNC §3.13-3.14).

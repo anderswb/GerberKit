@@ -118,7 +118,6 @@ impl BoardRenderer {
 
         // Always update the lightweight material uniform so changing mask/finish/silk colors
         // takes effect instantaneously even on a cached geometry frame.
-        self.last_realistic_has_mask = has_mask_layer;
         let mat_uniform = RealisticMaterialUniform::from_style(
             &realistic_style,
             board.specs.as_ref(),

@@ -160,3 +160,11 @@ fn rejects_gerber_and_excellon_files_in_sniffer() {
     assert!(!is_ipc356_content(b"%FSLAX35Y35*MOMM*%\nG04 test*\nM02*\n"));
     assert!(!is_ipc356_content(b"M48\nMETRIC,TZ\nT01C0.3\n%\nM30\n"));
 }
+
+#[test]
+fn handles_non_ascii_comments_and_parameters_without_panicking() {
+    // Multi-byte UTF-8 characters straddling byte indices 2..6 in P/C lines
+    let sample = "P  UNITS CUST\nP  1234é\nC  123é\n317GND           U1    -1       D0040PA00X+001000Y+001000X0060Y0060R000 S0\n999\n";
+    let (nl, _, _) = parse_str(sample);
+    assert_eq!(nl.padstacks.len(), 1);
+}

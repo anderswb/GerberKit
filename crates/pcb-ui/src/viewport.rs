@@ -537,20 +537,24 @@ fn paint_primitive_highlight(
         }
 
         PrimitiveKind::Region { contours } => {
-            let tol_nm = (camera.nm_per_pixel * 0.75).clamp(1_000.0, 50_000.0).round() as i64;
-            let polys: Vec<PolygonNm> = match normalize_region_contours(contours, tol_nm) {
-                Ok(p) if !p.is_empty() => p,
-                _ => contours
-                    .iter()
-                    .filter_map(|c| {
-                        let ring = linearize_contour(c, tol_nm);
-                        (ring.len() >= 3).then_some(PolygonNm {
-                            outer: ring,
-                            holes: Vec::new(),
+            let raw_tol = (camera.nm_per_pixel * 0.75).clamp(1_000.0, 50_000.0) as u64;
+            let tol_nm = raw_tol.next_power_of_two().clamp(1_024, 65_536) as i64;
+            let cache_key = (contours.as_ptr() as usize, contours.len(), tol_nm);
+            let polys: Vec<PolygonNm> = cached_region_polys(cache_key, || {
+                match normalize_region_contours(contours, tol_nm) {
+                    Ok(p) if !p.is_empty() => p,
+                    _ => contours
+                        .iter()
+                        .filter_map(|c| {
+                            let ring = linearize_contour(c, tol_nm);
+                            (ring.len() >= 3).then_some(PolygonNm {
+                                outer: ring,
+                                holes: Vec::new(),
+                            })
                         })
-                    })
-                    .collect(),
-            };
+                        .collect(),
+                }
+            });
             for poly in &polys {
                 let outer_screen: Vec<Pos2> = poly.outer.iter().copied().map(xform_pt).collect();
                 let holes_screen: Vec<Vec<Pos2>> = poly
@@ -1372,7 +1376,19 @@ pub fn paint_netlist_overlay(
             .collect();
 
         if show_ratsnest && pts_world.len() >= 2 {
-            let edges = compute_net_mst(&pts_world);
+            let reg = nl.registration;
+            let mst_key = MstCacheKey {
+                netlist_ptr: nl as *const pcb_ir::LogicalNetlist as usize,
+                net_idx,
+                point_count: pts_world.len(),
+                offset_x: reg.offset_nm.x,
+                offset_y: reg.offset_nm.y,
+                rotation_cw_deg: reg.rotation_cw_deg,
+                mirror_y: reg.mirror_y,
+                scale_num: reg.scale_num,
+                scale_den: reg.scale_den,
+            };
+            let edges = cached_net_mst(mst_key, || compute_net_mst(&pts_world));
             let fly_stroke = Stroke::new(1.4, Color32::from_rgba_unmultiplied(255, 225, 70, 185));
             for (a, b) in edges {
                 painter.line_segment([pts_screen[a], pts_screen[b]], fly_stroke);
@@ -1397,4 +1413,70 @@ fn paint_hud_pill(painter: &Painter, center: Pos2, text: &str, border: Color32) 
     painter.rect_filled(pill_rect, 4.0, Color32::from_rgba_unmultiplied(15, 18, 24, 225));
     painter.rect_stroke(pill_rect, 4.0, Stroke::new(1.0, border), egui::StrokeKind::Outside);
     painter.galley(pill_rect.min + egui::vec2(6.0, 3.0), galley, Color32::WHITE);
+}
+
+type RegionCacheKey = (usize, usize, i64);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct MstCacheKey {
+    netlist_ptr: usize,
+    net_idx: u32,
+    point_count: usize,
+    offset_x: i64,
+    offset_y: i64,
+    rotation_cw_deg: u16,
+    mirror_y: bool,
+    scale_num: i64,
+    scale_den: i64,
+}
+
+type MstCacheEntry = (MstCacheKey, Vec<(usize, usize)>);
+
+thread_local! {
+    static REGION_HIGHLIGHT_CACHE: std::cell::RefCell<Vec<(RegionCacheKey, Vec<PolygonNm>)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static NET_MST_CACHE: std::cell::RefCell<Option<MstCacheEntry>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Clear cached normalized region highlight polygons and net MST flylines
+/// (call on board close, reload, or merge to avoid stale pointer-keyed entries and free memory).
+pub fn clear_viewport_overlay_caches() {
+    REGION_HIGHLIGHT_CACHE.with(|cell| cell.borrow_mut().clear());
+    NET_MST_CACHE.with(|cell| *cell.borrow_mut() = None);
+}
+
+fn cached_region_polys(
+    key: RegionCacheKey,
+    compute: impl FnOnce() -> Vec<PolygonNm>,
+) -> Vec<PolygonNm> {
+    REGION_HIGHLIGHT_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some((_, polys)) = cache.iter().find(|(k, _)| *k == key) {
+            return polys.clone();
+        }
+        let polys = compute();
+        if cache.len() >= 16 {
+            cache.remove(0);
+        }
+        cache.push((key, polys.clone()));
+        polys
+    })
+}
+
+fn cached_net_mst(
+    key: MstCacheKey,
+    compute: impl FnOnce() -> Vec<(usize, usize)>,
+) -> Vec<(usize, usize)> {
+    NET_MST_CACHE.with(|cell| {
+        let mut cache = cell.borrow_mut();
+        if let Some((k, edges)) = cache.as_ref()
+            && *k == key
+        {
+            return edges.clone();
+        }
+        let edges = compute();
+        *cache = Some((key, edges.clone()));
+        edges
+    })
 }

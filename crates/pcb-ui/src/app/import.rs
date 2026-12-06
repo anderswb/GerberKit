@@ -3,17 +3,18 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::mpsc;
+use std::sync::mpsc::{self, TryRecvError};
 
 use pcb_geom::{LayerSpatialIndex, NetlistSpatialIndex};
 use pcb_import::excellon::parse_excellon_with_companion;
 use pcb_import::{
     DetectedFileKind, ImportMode, ImportPlan, import_plan, merge_board, stage_paths,
 };
-use pcb_ir::{LayerDisplay, ParseWarning, WarningCategory, WarningSeverity};
+use pcb_ir::{LayerDisplay, LayerRole, ParseWarning, PrimitiveKind, WarningCategory, WarningSeverity};
 use rayon::prelude::*;
 
 use crate::panels::{LayerPanelAction, NcLayerSource, apply_layer_preset};
+use crate::viewport::clear_viewport_overlay_caches;
 
 use super::{CompletedImport, GerberKitApp};
 
@@ -113,8 +114,24 @@ impl GerberKitApp {
         let Some(rx) = &self.pending_import else {
             return;
         };
-        let Ok(result) = rx.try_recv() else {
-            return;
+        let result = match rx.try_recv() {
+            Ok(res) => res,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.pending_import = None;
+                self.pending_import_name = None;
+                self.pending_import_paths.clear();
+                self.startup_warnings.push(ParseWarning {
+                    file: "Import".into(),
+                    line: None,
+                    severity: WarningSeverity::Error,
+                    category: WarningCategory::Syntax,
+                    message: "Background import worker terminated unexpectedly".into(),
+                    location_nm: None,
+                });
+                self.diagnostics_open = true;
+                return;
+            }
         };
         self.pending_import = None;
         self.pending_import_name = None;
@@ -134,6 +151,7 @@ impl GerberKitApp {
                         done.board.layers.iter().map(|l| l.display).collect();
                     let n = done.board.layers.len();
                     self.board = Some(Arc::new(done.board));
+                    clear_viewport_overlay_caches();
                     self.board_gen = self.board_gen.wrapping_add(1);
                     self.layer_revs = vec![1; n];
                     self.layer_displays = layer_displays;
@@ -154,14 +172,8 @@ impl GerberKitApp {
                     }
                 } else if let Some(board_arc) = &mut self.board {
                     // Incremental Append or OverwriteMatching: preserve camera, colors, and visibility.
-                    let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
-                    for (layer, nc) in done.board.layers.iter().zip(done.nc_sources) {
-                        if let Some(src) = nc {
-                            nc_by_file.insert(layer.source_filename.clone(), src);
-                        }
-                    }
-
                     let board = Arc::make_mut(board_arc);
+                    let existing_len = board.layers.len();
                     let report = merge_board(board, done.board, done.mode);
 
                     // Update companion metadata if the incoming package supplied any
@@ -174,35 +186,43 @@ impl GerberKitApp {
                     self.companion.drill_tools.extend(done.companion.drill_tools);
                     self.companion.rout_tools.extend(done.companion.rout_tools);
 
-                    for &idx in &report.overwritten_indices {
-                        if let Some(layer) = board.layers.get(idx) {
-                            if let Some(si) = self.spatial_indices.get_mut(idx) {
-                                *si = LayerSpatialIndex::from_layer(layer);
+                    // Reuse worker-built spatial indices and NC sources aligned by incoming_destinations
+                    // (symbol/meta remapping does not change geometry or bboxes).
+                    for ((dest_idx, si), nc) in report
+                        .incoming_destinations
+                        .iter()
+                        .copied()
+                        .zip(done.spatial_indices)
+                        .zip(done.nc_sources)
+                    {
+                        if dest_idx < existing_len {
+                            if let Some(slot) = self.spatial_indices.get_mut(dest_idx) {
+                                *slot = si;
                             }
-                            if let Some(nc_slot) = self.nc_sources.get_mut(idx) {
-                                *nc_slot = nc_by_file.get(&layer.source_filename).cloned();
+                            if let Some(nc_slot) = self.nc_sources.get_mut(dest_idx) {
+                                *nc_slot = nc;
                             }
-                            if let Some(rev) = self.layer_revs.get_mut(idx) {
+                            if let Some(rev) = self.layer_revs.get_mut(dest_idx) {
                                 *rev = rev.wrapping_add(1);
                             }
-                        }
-                    }
-                    for &idx in &report.appended_indices {
-                        if let Some(layer) = board.layers.get(idx) {
-                            self.spatial_indices
-                                .push(LayerSpatialIndex::from_layer(layer));
+                        } else if let Some(layer) = board.layers.get(dest_idx) {
+                            self.spatial_indices.push(si);
                             self.layer_displays.push(layer.display);
-                            self.nc_sources
-                                .push(nc_by_file.get(&layer.source_filename).cloned());
+                            self.nc_sources.push(nc);
                             self.expanded_layers.push(false);
                             self.layer_revs.push(1);
                         }
                     }
+                    clear_viewport_overlay_caches();
                     self.board_gen = self.board_gen.wrapping_add(1);
                     self.netlist_index = board
                         .netlist
                         .as_ref()
                         .map(NetlistSpatialIndex::from_netlist);
+                    if !report.overwritten_indices.is_empty() {
+                        self.clear_selection_and_tools();
+                        self.format_popover_layer = None;
+                    }
                     self.selected_net = None;
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
@@ -280,6 +300,21 @@ impl GerberKitApp {
                             self.nc_sources.swap(from, to);
                             self.expanded_layers.swap(from, to);
                             self.layer_revs.swap(from, to);
+                            if from < self.pre_solo_visibility.len()
+                                && to < self.pre_solo_visibility.len()
+                            {
+                                self.pre_solo_visibility.swap(from, to);
+                            }
+                            let remap_opt = |slot: &mut Option<usize>| {
+                                if *slot == Some(from) {
+                                    *slot = Some(to);
+                                } else if *slot == Some(to) {
+                                    *slot = Some(from);
+                                }
+                            };
+                            remap_opt(&mut self.solo_layer);
+                            remap_opt(&mut self.format_popover_layer);
+                            self.clear_selection_and_tools();
                             self.board_gen = self.board_gen.wrapping_add(1);
                         }
                     }
@@ -330,8 +365,8 @@ impl GerberKitApp {
                             let mut reparsed = parse_excellon_with_companion(
                                 &src.bytes,
                                 id,
-                                name,
-                                filename,
+                                name.clone(),
+                                filename.clone(),
                                 role,
                                 Some(format),
                                 Some(&self.companion),
@@ -339,16 +374,36 @@ impl GerberKitApp {
                                 &mut board.meta,
                                 &mut new_warnings,
                             );
+                            // If this layer is a split `(PTH)` or `(NPTH)` sub-layer of a mixed drill file,
+                            // retain only primitives matching this sub-layer's plating flag.
+                            if let LayerRole::Drill {
+                                plated: want_plated,
+                                mixed_plating: false,
+                                ..
+                            } = role
+                                && (name.ends_with(" (PTH)") || name.ends_with(" (NPTH)"))
+                            {
+                                reparsed.primitives.retain(|p| match p.kind {
+                                    PrimitiveKind::DrillHit { plated, .. }
+                                    | PrimitiveKind::DrillSlot { plated, .. } => {
+                                        plated == want_plated
+                                    }
+                                    _ => true,
+                                });
+                                reparsed.bbox = pcb_geom::compute_layer_bbox(&reparsed);
+                            }
                             reparsed.display = display;
                             let new_spatial = LayerSpatialIndex::from_layer(&reparsed);
                             board.layers[layer_idx] = reparsed;
                             board.warnings.extend(new_warnings);
+                            board.recompute_bounds();
                             if let Some(si) = self.spatial_indices.get_mut(layer_idx) {
                                 *si = new_spatial;
                             }
                             if let Some(rev) = self.layer_revs.get_mut(layer_idx) {
                                 *rev = rev.wrapping_add(1);
                             }
+                            self.clear_selection_and_tools();
                         }
                     }
                 }

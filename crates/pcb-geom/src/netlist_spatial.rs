@@ -290,7 +290,7 @@ pub fn auto_register_netlist_to_drills(
     }
 
     let mut top_bins: Vec<(usize, PointNm)> = hist.into_values().collect();
-    top_bins.sort_by(|a, b| b.0.cmp(&a.0));
+    top_bins.sort_by_key(|a| std::cmp::Reverse(a.0));
 
     let mut best: Option<(PointNm, usize)> = None;
     let mut second_score = 0usize;

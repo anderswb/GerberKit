@@ -170,9 +170,8 @@ pub(super) fn run_pass1(
             }
 
             // NNAME alias handling (all 5 conventions + multi-line continuation)
-            if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("NNAME") {
+            if let Some(rest) = strip_prefix_ci(trimmed, "NNAME") {
                 has_rev_a_construct = true;
-                let rest = &trimmed[5..];
                 if let Some((full_key, bare_key, val)) = parse_nname_fields(rest, last_nname_key.as_ref()) {
                     if let Some(prev) = aliases_full.get_mut(&full_key) {
                         if let Some((ref lk_full, _)) = last_nname_key
@@ -207,8 +206,8 @@ pub(super) fn run_pass1(
             last_nname_key = None;
 
             // Optional vendor CNAME / PNAME
-            if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("CNAME") {
-                if let Some((fk, bk, val)) = parse_nname_fields(&trimmed[5..], None) {
+            if let Some(rest) = strip_prefix_ci(trimmed, "CNAME") {
+                if let Some((fk, bk, val)) = parse_nname_fields(rest, None) {
                     cname_aliases.insert(fk, val.clone());
                     if !bk.is_empty() {
                         cname_aliases.insert(bk, val);
@@ -216,8 +215,8 @@ pub(super) fn run_pass1(
                 }
                 continue;
             }
-            if trimmed.len() >= 5 && trimmed[..5].eq_ignore_ascii_case("PNAME") {
-                if let Some((fk, bk, val)) = parse_nname_fields(&trimmed[5..], None) {
+            if let Some(rest) = strip_prefix_ci(trimmed, "PNAME") {
+                if let Some((fk, bk, val)) = parse_nname_fields(rest, None) {
                     pname_aliases.insert(fk, val.clone());
                     if !bk.is_empty() {
                         pname_aliases.insert(bk, val);

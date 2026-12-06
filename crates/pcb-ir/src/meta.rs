@@ -144,7 +144,23 @@ impl MetaTable {
         }
     }
 
+    /// Rebuild the deduplication index after deserialization (ensuring `MetaId::NONE` exists at index 0).
+    pub fn rebuild_index(&mut self) {
+        if self.entries.is_empty() {
+            self.entries.push(FeatureMeta::default());
+        }
+        self.lookup.clear();
+        for (i, entry) in self.entries.iter().enumerate() {
+            if let Ok(idx) = u32::try_from(i) {
+                self.lookup.entry(entry.clone()).or_insert(MetaId(idx));
+            }
+        }
+    }
+
     pub fn insert(&mut self, meta: FeatureMeta) -> MetaId {
+        if self.entries.is_empty() {
+            self.rebuild_index();
+        }
         if let Some(&id) = self.lookup.get(&meta) {
             return id;
         }

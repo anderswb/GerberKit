@@ -425,7 +425,7 @@ fn collect_zip(path: &Path, out: &mut Vec<RawSourceFile>) -> Result<(), ImportEr
         {
             continue;
         }
-        let mut bytes = Vec::with_capacity(entry.size() as usize);
+        let mut bytes = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
         entry.read_to_end(&mut bytes).map_err(|source| ImportError::Io {
             path: path.to_path_buf(),
             source,
