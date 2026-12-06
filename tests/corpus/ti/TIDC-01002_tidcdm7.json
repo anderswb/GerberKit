@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/TIDC-01002_tidcdm7",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_TIDC-01002_tidcdm7.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_TIDC-01002_tidcdm7.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

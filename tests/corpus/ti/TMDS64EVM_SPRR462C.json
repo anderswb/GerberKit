@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/TMDS64EVM_SPRR462C",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_TMDS64EVM_SPRR462C.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_TMDS64EVM_SPRR462C.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

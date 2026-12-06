@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/BOOSTXL-DRV8305EVM_SLVC626",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_BOOSTXL-DRV8305EVM_SLVC626.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_BOOSTXL-DRV8305EVM_SLVC626.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

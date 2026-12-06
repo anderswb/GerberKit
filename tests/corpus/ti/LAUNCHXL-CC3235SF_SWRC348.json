@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-CC3235SF_SWRC348",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_LAUNCHXL-CC3235SF_SWRC348.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_LAUNCHXL-CC3235SF_SWRC348.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

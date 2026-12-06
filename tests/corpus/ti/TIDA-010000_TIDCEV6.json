@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/TIDA-010000_TIDCEV6",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_TIDA-010000_TIDCEV6.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_TIDA-010000_TIDCEV6.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Altium",

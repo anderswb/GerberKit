@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-CC26X2R1_SWRC346",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_LAUNCHXL-CC26X2R1_SWRC346.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_IPC356_LAUNCHXL-CC26X2R1_SWRC346.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

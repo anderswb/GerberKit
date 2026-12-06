@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/allegro_beaglebone_ai",
-  "archive": "samples/packages/OSHW_GERBER_allegro_beaglebone_ai.zip",
+  "archive": "samples/packages/OSHW_ALLEGRO_GERBER_beaglebone_ai.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_clockblock",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_kicad_clockblock.zip",
+  "archive": "samples/packages/OSHW_KICAD_GERBER_NCDRILL_clockblock.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "KiCad",

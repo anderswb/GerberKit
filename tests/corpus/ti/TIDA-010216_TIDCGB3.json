@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/TIDA-010216_TIDCGB3",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_TIDA-010216_TIDCGB3.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_TIDA-010216_TIDCGB3.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Altium",

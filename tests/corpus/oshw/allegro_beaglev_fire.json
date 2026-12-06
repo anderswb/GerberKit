@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/allegro_beaglev_fire",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_allegro_beaglev_fire.zip",
+  "archive": "samples/packages/OSHW_ALLEGRO_GERBER_NCDRILL_beaglev_fire.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/HMC7044_EVAL_Layout",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_HMC7044_EVAL_Layout.zip",
+  "archive": "samples/packages/ADI_PADS_GERBER_NCDRILL_IPC356_HMC7044_EVAL_Layout.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "PADS",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/600-01061-00-2-Gerber",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_600-01061-00-2-Gerber.zip",
+  "archive": "samples/packages/ADI_PADS_GERBER_NCDRILL_IPC356_600-01061-00-2-Gerber.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",

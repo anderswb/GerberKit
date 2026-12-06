@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-CC1310_SWRC319",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_LAUNCHXL-CC1310_SWRC319.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_LAUNCHXL-CC1310_SWRC319.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/ev-adf4371sd2z_gerbers",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_ev-adf4371sd2z_gerbers.zip",
+  "archive": "samples/packages/ADI_ALLEGRO_GERBER_NCDRILL_ev-adf4371sd2z_gerbers.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

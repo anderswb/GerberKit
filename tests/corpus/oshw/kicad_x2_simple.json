@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_x2_simple",
-  "archive": "samples/packages/OSHW_GERBER_kicad_x2_simple.zip",
+  "archive": "samples/packages/OSHW_KICAD_GERBER_x2_simple.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "KiCad",

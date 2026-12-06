@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/sprr102c",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_sprr102c.zip",
+  "archive": "samples/packages/TI_PADS_GERBER_NCDRILL_IPC356_sprr102c.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "PADS",

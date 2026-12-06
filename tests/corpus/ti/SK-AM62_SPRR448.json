@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/SK-AM62_SPRR448",
-  "archive": "samples/packages/TI_GERBER_SK-AM62_SPRR448.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_SK-AM62_SPRR448.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

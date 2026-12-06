@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/DRV8218EVM_SLVMF23",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_DRV8218EVM_SLVMF23.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_DRV8218EVM_SLVMF23.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

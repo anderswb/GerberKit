@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/DRV8702-Q1EVM_SLVC674",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_DRV8702-Q1EVM_SLVC674.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_DRV8702-Q1EVM_SLVC674.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

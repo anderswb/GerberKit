@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/protel_se_sg_if",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_protel_se_sg_if.zip",
+  "archive": "samples/packages/OSHW_ALTIUM_GERBER_NCDRILL_protel_se_sg_if.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

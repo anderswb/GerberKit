@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/eagle_freeduino",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_eagle_freeduino.zip",
+  "archive": "samples/packages/OSHW_EAGLE_GERBER_NCDRILL_freeduino.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",

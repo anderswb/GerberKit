@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "id": "oshw/geda_hellboard",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_geda_hellboard.zip",
+  "archive": "samples/packages/OSHW_GEDA_GERBER_NCDRILL_hellboard.zip",
   "nested_path": null,
   "status": "agent_labeled",
-  "eda_tool": "Unknown",
+  "eda_tool": "gEDA",
   "notes": "4-layer gEDA/PCB board (hellboard); stackup from G04 Title/page headers and hellboard.pcb Groups(\"1,c:2:3:4,s:...\"): front (Top), group1 (Inner ground Plane), group2 (Inner power Plane), back (Bottom), fab (Fabrication), plus plated-drill.cnc.",
   "board_summary": {
     "copper_layers": 4,

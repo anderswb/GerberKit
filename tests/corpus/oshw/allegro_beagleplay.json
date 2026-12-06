@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/allegro_beagleplay",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_allegro_beagleplay.zip",
+  "archive": "samples/packages/OSHW_ALLEGRO_GERBER_NCDRILL_beagleplay.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

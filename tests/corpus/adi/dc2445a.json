@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/dc2445a",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_dc2445a.zip",
+  "archive": "samples/packages/ADI_PADS_GERBER_NCDRILL_IPC356_dc2445a.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",

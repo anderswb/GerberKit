@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LP-MSPM0G3507_SLAR172",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_LP-MSPM0G3507_SLAR172.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_LP-MSPM0G3507_SLAR172.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

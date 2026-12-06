@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/DC2259A",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2259A.zip",
+  "archive": "samples/packages/ADI_PADS_GERBER_NCDRILL_DC2259A.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",

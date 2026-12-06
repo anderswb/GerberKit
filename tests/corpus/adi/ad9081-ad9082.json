@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/ad9081-ad9082",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_ad9081-ad9082.zip",
+  "archive": "samples/packages/ADI_ALLEGRO_GERBER_NCDRILL_IPC356_ad9081-ad9082.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Allegro",

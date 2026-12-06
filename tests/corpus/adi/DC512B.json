@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/DC512B",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC512B.zip",
+  "archive": "samples/packages/ADI_PADS_GERBER_NCDRILL_DC512B.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",

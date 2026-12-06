@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/TIDA-01571_TIDCEC4",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_TIDA-01571_TIDCEC4.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_IPC356_TIDA-01571_TIDCEC4.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

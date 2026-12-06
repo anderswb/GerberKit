@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/SK-TDA4VM_SPRR438",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_SK-TDA4VM_SPRR438.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_SK-TDA4VM_SPRR438.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

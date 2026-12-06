@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LP-CC2652RB_SWRC357",
-  "archive": "samples/packages/TI_GERBER_IPC356_LP-CC2652RB_SWRC357.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_IPC356_LP-CC2652RB_SWRC357.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Allegro",

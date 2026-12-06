@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/tracespace_core",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_tracespace_core.zip",
+  "archive": "samples/packages/OSHW_EAGLE_GERBER_NCDRILL_tracespace_core.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",

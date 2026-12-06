@@ -163,8 +163,14 @@ def repackage_corpus_boards(update_manifests: bool):
         board_id = manifest["id"]
         vendor, board_name = board_id.split("/", 1) if "/" in board_id else ("misc", board_id)
         vendor_upper = vendor.upper()
+        eda = manifest.get("eda_tool") or "Unknown"
+        eda_tag = re.sub(r"[^A-Za-z0-9]", "", eda).upper()
+        for pfx in [eda.lower() + "_", eda_tag.lower() + "_"]:
+            if board_name.lower().startswith(pfx):
+                board_name = board_name[len(pfx):]
+                break
         tags = format_tags_from_manifest(manifest)
-        clean_name = f"{vendor_upper}_{'_'.join(tags)}_{board_name}.zip"
+        clean_name = f"{vendor_upper}_{eda_tag}_{'_'.join(tags)}_{board_name}.zip"
         clean_name = re.sub(r"[^A-Za-z0-9._-]", "_", clean_name)
 
         src_archive = REF_DIR / manifest["archive"]

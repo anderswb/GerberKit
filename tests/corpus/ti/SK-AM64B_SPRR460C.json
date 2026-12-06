@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/SK-AM64B_SPRR460C",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_SK-AM64B_SPRR460C.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_IPC356_SK-AM64B_SPRR460C.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Allegro",

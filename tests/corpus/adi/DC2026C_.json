@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/DC2026C_",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2026C_.zip",
+  "archive": "samples/packages/ADI_PADS_GERBER_NCDRILL_DC2026C_.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",

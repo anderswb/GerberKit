@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/allegro_adalm1000",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_IPC356_allegro_adalm1000.zip",
+  "archive": "samples/packages/OSHW_ALLEGRO_GERBER_NCDRILL_IPC356_adalm1000.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "id": "adi/dc2792b-design-files",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_dc2792b-design-files.zip",
+  "archive": "samples/packages/ADI_PROTEUS_GERBER_NCDRILL_IPC356_dc2792b-design-files.zip",
   "nested_path": null,
   "status": "agent_labeled",
-  "eda_tool": "Unknown",
+  "eda_tool": "Proteus",
   "notes": "2-layer Labcenter Proteus 8.9 Gerber X2 export with explicit %TF.FileFunction/%TF.FilePolarity headers, Gerber-format PTH/NPTH drill layers, and IPC-D-356A netlist.",
   "board_summary": {
     "copper_layers": 2,

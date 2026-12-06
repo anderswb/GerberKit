@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/SK-AM62B_SPRM860A",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_SK-AM62B_SPRM860A.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_IPC356_SK-AM62B_SPRM860A.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Allegro",

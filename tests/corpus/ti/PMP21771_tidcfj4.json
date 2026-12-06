@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/PMP21771_tidcfj4",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_PMP21771_tidcfj4.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_PMP21771_tidcfj4.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Altium",

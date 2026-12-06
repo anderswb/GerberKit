@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/IWRL6432BOOST_SWRR181B",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_IWRL6432BOOST_SWRR181B.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_IWRL6432BOOST_SWRR181B.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

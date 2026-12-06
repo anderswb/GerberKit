@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_NCDRILL_TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

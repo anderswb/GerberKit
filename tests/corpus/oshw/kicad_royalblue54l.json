@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_royalblue54l",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_kicad_royalblue54l.zip",
+  "archive": "samples/packages/OSHW_KICAD_GERBER_NCDRILL_royalblue54l.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "KiCad",

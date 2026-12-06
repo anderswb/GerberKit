@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/olimex_rt5350f",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_olimex_rt5350f.zip",
+  "archive": "samples/packages/OSHW_EAGLE_GERBER_NCDRILL_olimex_rt5350f.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",

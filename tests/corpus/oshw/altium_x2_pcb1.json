@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/altium_x2_pcb1",
-  "archive": "samples/packages/OSHW_GERBER_altium_x2_pcb1.zip",
+  "archive": "samples/packages/OSHW_ALTIUM_GERBER_x2_pcb1.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Altium",

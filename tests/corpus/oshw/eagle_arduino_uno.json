@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/eagle_arduino_uno",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_eagle_arduino_uno.zip",
+  "archive": "samples/packages/OSHW_EAGLE_GERBER_NCDRILL_arduino_uno.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",

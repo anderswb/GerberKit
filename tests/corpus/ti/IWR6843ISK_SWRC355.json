@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/IWR6843ISK_SWRC355",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_IWR6843ISK_SWRC355.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_IPC356_IWR6843ISK_SWRC355.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/TMDS243EVM_SPRR465",
-  "archive": "samples/packages/TI_GERBER_TMDS243EVM_SPRR465.zip",
+  "archive": "samples/packages/TI_ALLEGRO_GERBER_TMDS243EVM_SPRR465.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

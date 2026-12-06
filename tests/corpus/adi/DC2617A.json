@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/DC2617A",
-  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2617A.zip",
+  "archive": "samples/packages/ADI_PADS_GERBER_NCDRILL_DC2617A.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",

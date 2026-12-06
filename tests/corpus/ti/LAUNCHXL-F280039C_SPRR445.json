@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-F280039C_SPRR445",
-  "archive": "samples/packages/TI_GERBER_NCDRILL_LAUNCHXL-F280039C_SPRR445.zip",
+  "archive": "samples/packages/TI_ALTIUM_GERBER_NCDRILL_LAUNCHXL-F280039C_SPRR445.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",

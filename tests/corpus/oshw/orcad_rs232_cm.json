@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "id": "oshw/orcad_rs232_cm",
-  "archive": "samples/packages/OSHW_GERBER_NCDRILL_orcad_rs232_cm.zip",
+  "archive": "samples/packages/OSHW_ORCAD_GERBER_NCDRILL_rs232_cm.zip",
   "nested_path": null,
   "status": "verified",
-  "eda_tool": "Unknown",
+  "eda_tool": "OrCAD",
   "notes": "2-layer OrCAD Layout board (RS232_CM); .top/.bot/.smt/.smb/.sst/.ssb/.ast/.asb Gerber layers, rs232_cm.drd is a Gerber RS-274X drill drawing (not Excellon), and thruhole.tap is the Excellon NC drill file.",
   "board_summary": {
     "copper_layers": 2,
