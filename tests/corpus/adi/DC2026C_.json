@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC2026C_",
-  "archive": "samples/eval-kits/adi/DC2026C_.zip",
-  "nested_path": "DC2026C1-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2026C_.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "4-layer PADS board (DC2026C1-1..4) with TM/BM, TP/BP, TS/BS, FAB, and drl01 inside DC2026C1-GBR.ZIP.",

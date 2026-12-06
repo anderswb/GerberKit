@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LP-CC2652RB_SWRC357",
-  "archive": "samples/eval-kits/ti/LP-CC2652RB_SWRC357.zip",
+  "archive": "samples/packages/TI_GERBER_IPC356_LP-CC2652RB_SWRC357.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Allegro",
@@ -19,79 +19,137 @@
       "path": "GerberNCdrills/MCU067B_Top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_Layer2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_Layer3.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_Bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_soldmask_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_soldmask_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_silk_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_silk_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_paste_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_paste_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_assembly_top.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_assembly_bottom.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
       "path": "GerberNCdrills/MCU067B_drill.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "IPC/MCU067B.ipc",

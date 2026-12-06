@@ -373,6 +373,7 @@ fn scan_excellon_header_role(bytes: &[u8], kind: DetectedFileKind) -> Option<Lay
         return None;
     }
 
+    let mixed_plating = saw_plated && saw_non_plated;
     let plated = !(saw_non_plated && !saw_plated);
     let drill_kind = if kind == DetectedFileKind::NcRout {
         DrillLayerKind::Rout
@@ -381,6 +382,7 @@ fn scan_excellon_header_role(bytes: &[u8], kind: DetectedFileKind) -> Option<Lay
     };
     Some(LayerRole::Drill {
         plated,
+        mixed_plating,
         span: LayerSpan::ThroughHole,
         kind: drill_kind,
     })
@@ -420,6 +422,7 @@ pub fn classify_filename(
         return (
             LayerRole::Drill {
                 plated,
+                mixed_plating: false,
                 span,
                 kind: drill_kind,
             },

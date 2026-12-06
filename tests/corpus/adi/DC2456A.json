@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC2456A",
-  "archive": "samples/eval-kits/adi/DC2456A.zip",
-  "nested_path": "DC2456A-4_post/DC2456A-4-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2456A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "6-layer PADS VX.2.2 board (DC2456A-4); numeric PADS layer suffixes (art001..006, sm001021/sm006028, smd001023/smd006022, sst001026/ssb006029, dd001024), drl001.drl, plus PADS ASCII netlist 2456A-4.net.",

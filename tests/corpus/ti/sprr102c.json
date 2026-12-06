@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/sprr102c",
-  "archive": "samples/eval-kits/ti/sprr102c.zip",
-  "nested_path": "CC2833xHWdevPkg/F28335controlCARD HWDevPkg ZJZ [R2.2]/TMDSCNCD28335 ZJZ r2_2.ZIP::TEX25FAB.zip",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_sprr102c.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "PADS",
   "notes": "Picked latest revision R2.2 ZJZ (TEX25FAB.zip) over R1.0 PGF and R1.2 ZJZ. 6-layer PADS Layout Gerber + Excellon + IPC-D-356A set documented in Readme.txt and TEX25asy.ZIP::Readme.txt.",
@@ -19,85 +19,157 @@
       "path": "L1.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "L2.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "L3.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "L4.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "L5.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 5, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "L6.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "PSM.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SSM.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PSS.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SSS.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PST.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "SST.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "DD.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "NC_Drill.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "ipcd356a.net",

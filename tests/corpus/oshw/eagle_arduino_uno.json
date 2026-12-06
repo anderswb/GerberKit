@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/eagle_arduino_uno",
-  "archive": "samples/eval-kits/oshw/tracespace.zip",
-  "nested_path": "tracespace-main/packages/fixtures/boards/arduino-uno",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_eagle_arduino_uno.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",
   "notes": "2-layer Eagle board (Arduino Uno); standard Eagle extensions (.cmp/.sol/.stc/.sts/.plc/.drd) plus .gko outline, confirmed by %AMOC8* macro and manifest.json.",

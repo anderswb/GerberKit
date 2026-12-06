@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_carte_test",
-  "archive": "samples/eval-kits/oshw/pygerber.zip",
-  "nested_path": "pygerber-main/src/pygerber/examples",
+  "archive": "samples/packages/OSHW_GERBER_kicad_carte_test.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "KiCad",
   "notes": "2-layer KiCad 8.0.5 Gerber X2 board (carte_test) with explicit TF.FileFunction/TF.FilePolarity headers and carte_test-job.gbrjob (no drill file). Note: nested_path is PyGerber's shared examples folder and also contains unrelated example Gerbers (fc_poly_b_cu.grb, shape_flashes.grb, simple_2layer-*, ucamco_2_11_2.grb).",
@@ -19,66 +19,90 @@
       "path": "carte_test-F_Cu.gbr",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "carte_test-B_Cu.gbr",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "carte_test-F_Mask.gbr",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "carte_test-B_Mask.gbr",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "carte_test-F_Silkscreen.gbr",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "carte_test-B_Silkscreen.gbr",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "carte_test-Edge_Cuts.gbr",
       "include": true,
       "kind": "Gerber",
-      "role": { "Outline": { "edge_plated": false } }
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
     },
     {
       "path": "carte_test-job.gbrjob",
       "include": false,
       "kind": "GerberJob",
-      "role": "Unknown"
-    },
-    {
-      "path": "__init__.py",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
-    },
-    {
-      "path": "carte_test.md",
-      "include": false,
-      "kind": "Unknown",
       "role": "Unknown"
     },
     {

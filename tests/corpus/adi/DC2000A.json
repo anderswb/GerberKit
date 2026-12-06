@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC2000A",
-  "archive": "samples/eval-kits/adi/DC2000A.zip",
-  "nested_path": "DC2000A-2-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2000A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "6-layer PADS 9.5 board (L1..L6) with TM/BM, TP/BP, TS/BS, FAB, and drl001 inside DC2000A-2-GBR.ZIP.",

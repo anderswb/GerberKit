@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/hmc8193-hmc1042-gerber",
-  "archive": "samples/eval-kits/adi/hmc8193-hmc1042-gerber.zip",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_hmc8193-hmc1042-gerber.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Unknown",

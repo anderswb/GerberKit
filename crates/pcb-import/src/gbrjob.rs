@@ -378,8 +378,9 @@ pub fn parse_file_function_str(s: &str) -> Option<LayerRole> {
             let side = parse_side(fields.get(1).copied());
             Some(LayerRole::VScore { side })
         }
-        "plated" | "nonplated" => {
-            let plated = head == "plated";
+        "plated" | "nonplated" | "mixedplating" => {
+            let plated = head != "nonplated";
+            let mixed_plating = head == "mixedplating";
             let from = fields
                 .get(1)
                 .and_then(|f| f.parse::<u16>().ok())
@@ -407,7 +408,12 @@ pub fn parse_file_function_str(s: &str) -> Option<LayerRole> {
                 "mixed" => DrillLayerKind::Mixed,
                 _ => DrillLayerKind::Drill,
             };
-            Some(LayerRole::Drill { plated, span, kind })
+            Some(LayerRole::Drill {
+                plated,
+                mixed_plating,
+                span,
+                kind,
+            })
         }
         "drillmap" => Some(LayerRole::Drawing(DrawingKind::DrillMap)),
         "fabricationdrawing" => Some(LayerRole::Drawing(DrawingKind::Fabrication)),
@@ -465,6 +471,7 @@ mod tests {
             parse_file_function_str("Plated,2,9,Buried,Drill"),
             Some(LayerRole::Drill {
                 plated: true,
+                mixed_plating: false,
                 span: LayerSpan::Buried { from: 2, to: 9 },
                 kind: DrillLayerKind::Drill,
             })

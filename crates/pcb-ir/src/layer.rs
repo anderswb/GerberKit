@@ -87,6 +87,8 @@ pub enum LayerRole {
     },
     Drill {
         plated: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        mixed_plating: bool,
         span: LayerSpan,
         kind: DrillLayerKind,
     },

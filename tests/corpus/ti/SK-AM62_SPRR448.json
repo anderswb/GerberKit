@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/SK-AM62_SPRR448",
-  "archive": "samples/eval-kits/ti/SK-AM62_SPRR448.zip",
-  "nested_path": "SK-AM62 Design files/E2 revision/Assembly Files/PROC114E2_STNL.zip",
+  "archive": "samples/packages/TI_GERBER_SK-AM62_SPRR448.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "Cadence Allegro 16.6-2015-S108. Full 10-layer fab packages in E1/E2 are ODB++ .tgz archives (PROC114E1_odbgbr.tgz, PROC114E2_ODBGBR.tgz), and E3 Assembly/PROC114E3_STL omits COMP.art; selected E2 PROC114E2_STNL.zip as the primary standalone Gerber set (outer copper COMP/SOLD, solder masks, silkscreens, paste masks; no inner layers or drill).",

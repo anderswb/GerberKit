@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/eagle_freeduino",
-  "archive": "samples/eval-kits/oshw/tracespace.zip",
-  "nested_path": "tracespace-main/packages/fixtures/boards/freeduino",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_eagle_freeduino.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",
   "notes": "2-layer Eagle board (Freeduino); .cmp/.sol/.stc/.sts/.plc/.drd with %AMOC8* macro and no separate outline file.",
@@ -83,12 +83,6 @@
           "kind": "Drill"
         }
       }
-    },
-    {
-      "path": "LICENSE.md",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
     },
     {
       "path": "manifest.json",

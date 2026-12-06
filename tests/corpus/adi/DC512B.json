@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC512B",
-  "archive": "samples/eval-kits/adi/DC512B.zip",
-  "nested_path": "dc512b-1gbx.zip",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC512B.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "4-layer PADS 9.4.1 board (512b-1); numeric PADS layer suffixes (art01..04, sm0121/sm0428, smd0123/smd0422, sst0126/sst0429, dd0124) and drl01.drl.",

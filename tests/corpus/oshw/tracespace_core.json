@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/tracespace_core",
-  "archive": "samples/eval-kits/oshw/tracespace.zip",
-  "nested_path": "tracespace-main/packages/fixtures/boards/core",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_tracespace_core.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",
   "notes": "2-layer Eagle board (Particle Core) with .GTL/.GBL/.GTS/.GBS/.GTO/.GBO/.GTP/.GBP/.MIL/.TXT extensions; %AMOC8* macro confirms Eagle and .MIL provides board outline/milling.",

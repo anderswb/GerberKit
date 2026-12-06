@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_atmega328",
-  "archive": "samples/eval-kits/oshw/pygerber.zip",
-  "nested_path": "pygerber-main/test/assets/gerberx3/ATMEGA328",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_kicad_atmega328.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "KiCad",
   "notes": "2-layer KiCad 4.1.0-alpha board (ATMEGA328 Motor Board); Protel-style extensions with G04 #@! TF.FileFunction comments (Copper L1/L2 Signal, Soldermask, Paste, Legend, Profile) plus metric TZ Excellon drill.",
@@ -124,24 +124,6 @@
           "kind": "Drill"
         }
       }
-    },
-    {
-      "path": "__init__.py",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
-    },
-    {
-      "path": "README.md",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
-    },
-    {
-      "path": "ATMEGA328_Motor_Board-F.Cu.gtl.svg",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
     }
   ],
   "warnings": {

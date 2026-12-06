@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC2617A",
-  "archive": "samples/eval-kits/adi/DC2617A.zip",
-  "nested_path": "DC2617A/DC2617A-4-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2617A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "4-layer PADS VX.2.2 board (DC2617A-4); LAYER1..LAYER4 copper, TM/BM mask, TS/BS silk, TP/BP paste, DRILL&FAB.pho drawing, and NCD.drl.",

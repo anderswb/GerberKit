@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/eagle_8bit_mixtape",
-  "archive": "samples/eval-kits/oshw/tracespace.zip",
-  "nested_path": "tracespace-main/packages/fixtures/boards/8bit-mixtape",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_eagle_8bit_mixtape.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Eagle",
   "notes": "2-layer Eagle board (8bit-mixtape) exported with .gtl/.gbl/.gts/.gbs/.gto/.gbo/.gtp/.gbp/.gml/.txt extensions; %AMOC8* macro confirms Eagle and .gml provides board outline/milling.",

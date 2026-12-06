@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_clockblock",
-  "archive": "samples/eval-kits/oshw/tracespace.zip",
-  "nested_path": "tracespace-main/packages/fixtures/boards/clockblock",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_kicad_clockblock.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "KiCad",
   "notes": "2-layer KiCad 2013 board (clockblock); legacy KiCad filenames (*-F_Cu.gbr, *-B_Cu.gbr, *-Edge_Cuts.gbr) plus PTH and NPTH Excellon drill files and tracespace manifest.json.",

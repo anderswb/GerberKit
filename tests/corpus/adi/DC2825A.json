@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC2825A",
-  "archive": "samples/eval-kits/adi/DC2825A.zip",
-  "nested_path": "DC2825A_post/610-DC2825A_REV02_GERBER.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2825A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "4-layer PADS VX.0 board (DC2825A Rev02); L1..L4 copper, TM/BM mask, TS/BS silk, TP/BP paste, FAB.pho drawing, and DRILL.drl.",

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/HMC7044_USB_module_Layout",
-  "archive": "samples/eval-kits/adi/HMC7044_USB_module_Layout.zip",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_HMC7044_USB_module_Layout.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "PADS",
@@ -19,49 +19,88 @@
       "path": "METAL-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "METAL-02.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "SOLDERMASK-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SOLDERMASK-02.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SILKSCREEN-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "STENCIL-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "128534.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
       "path": "NCDRILL.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "128534-1.ipc",
@@ -85,12 +124,6 @@
       "path": "NCDRILL.rep",
       "include": false,
       "kind": "CompanionParam",
-      "role": "Unknown"
-    },
-    {
-      "path": "128534-1.asc",
-      "include": false,
-      "kind": "Unknown",
       "role": "Unknown"
     },
     {

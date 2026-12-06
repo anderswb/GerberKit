@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/1467A",
-  "archive": "samples/eval-kits/adi/1467A.zip",
-  "nested_path": "DC1467A-gbr.zip",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_1467A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "6-layer PADS 9.0 board (top, lay2..lay5, bottom) with masks, paste, silk, fab drawing, and combined plated/NPTH drill inside DC1467A-gbr.zip.",
@@ -16,7 +16,7 @@
   "files_match_mode": "subset",
   "files": [
     {
-      "path": "DC1467A PRODUCTION GERBER/top.pho",
+      "path": "top.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -28,7 +28,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/lay2.pho",
+      "path": "lay2.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -40,7 +40,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/lay3.pho",
+      "path": "lay3.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -52,7 +52,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/lay4.pho",
+      "path": "lay4.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -64,7 +64,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/lay5.pho",
+      "path": "lay5.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -76,7 +76,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/bottom.pho",
+      "path": "bottom.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -88,7 +88,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/smtop.pho",
+      "path": "smtop.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -100,7 +100,7 @@
       "polarity": "Negative"
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/smbottom.pho",
+      "path": "smbottom.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -112,7 +112,7 @@
       "polarity": "Negative"
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/pmtop.pho",
+      "path": "pmtop.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -122,7 +122,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/pmbottom.pho",
+      "path": "pmbottom.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -132,7 +132,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/sstop.pho",
+      "path": "sstop.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -143,7 +143,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/ssbottom.pho",
+      "path": "ssbottom.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -154,7 +154,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/fab.pho",
+      "path": "fab.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -162,7 +162,7 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/drl01.drl",
+      "path": "drl01.drl",
       "include": true,
       "kind": "NcDrill",
       "role": {
@@ -174,13 +174,13 @@
       }
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/drl01.rep",
+      "path": "drl01.rep",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "DC1467A PRODUCTION GERBER/drl01.lst",
+      "path": "drl01.lst",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"

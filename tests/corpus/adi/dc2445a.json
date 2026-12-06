@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/dc2445a",
-  "archive": "samples/eval-kits/adi/dc2445a.zip",
-  "nested_path": "DC2445A_post/DC2445A-1-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_dc2445a.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "4-layer PADS VX.1.1 board (DC2445A-1); Layer1..Layer4 copper, named mask/silk/paste/assembly/fab .pho, Drill.drl, and IPC-D-356 netlist.",

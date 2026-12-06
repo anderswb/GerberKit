@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-CC1352P_SWRC349",
-  "archive": "samples/eval-kits/ti/LAUNCHXL-CC1352P_SWRC349.zip",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_LAUNCHXL-CC1352P_SWRC349.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",

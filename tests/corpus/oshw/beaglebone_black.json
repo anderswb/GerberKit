@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "oshw/beaglebone_black",
-  "archive": "samples/eval-kits/beaglebone_black.zip",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_beaglebone_black.zip",
   "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
@@ -16,7 +16,7 @@
   "files_match_mode": "subset",
   "files": [
     {
-      "path": "beaglebone-black-master/MFG/lyr1.art",
+      "path": "lyr1.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -28,7 +28,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/lyr2.art",
+      "path": "lyr2.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -40,7 +40,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/lyr3.art",
+      "path": "lyr3.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -52,7 +52,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/lyr4.art",
+      "path": "lyr4.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -64,7 +64,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/lyr5.art",
+      "path": "lyr5.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -76,7 +76,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/lyr6.art",
+      "path": "lyr6.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -88,7 +88,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/smc.art",
+      "path": "smc.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -99,7 +99,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/sms.art",
+      "path": "sms.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -110,7 +110,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/tslk.art",
+      "path": "tslk.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -121,7 +121,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/bslk.art",
+      "path": "bslk.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -132,7 +132,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/spc.art",
+      "path": "spc.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -142,7 +142,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/sps.art",
+      "path": "sps.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -152,7 +152,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/fab.art",
+      "path": "fab.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -160,7 +160,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/BeagleBone Black_PCB_RevC_no_logo_210401-1-6.drl",
+      "path": "BeagleBone Black_PCB_RevC_no_logo_210401-1-6.drl",
       "include": true,
       "kind": "NcDrill",
       "role": {
@@ -172,7 +172,7 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/BeagleBone Black_PCB_RevC_no_logo_210401_1-6.rou",
+      "path": "BeagleBone Black_PCB_RevC_no_logo_210401_1-6.rou",
       "include": true,
       "kind": "NcRout",
       "role": {
@@ -184,37 +184,37 @@
       }
     },
     {
-      "path": "beaglebone-black-master/MFG/art_param.txt",
+      "path": "art_param.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "beaglebone-black-master/MFG/art_param.txt,1",
+      "path": "art_param.txt,1",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "beaglebone-black-master/MFG/nc_param.txt",
+      "path": "nc_param.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "beaglebone-black-master/MFG/nc_param.txt,1",
+      "path": "nc_param.txt,1",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "beaglebone-black-master/MFG/nc_tools_auto.txt",
+      "path": "nc_tools_auto.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "beaglebone-black-master/MFG/ncroutebits_auto.txt",
+      "path": "ncroutebits_auto.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"

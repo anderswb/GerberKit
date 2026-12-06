@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/eagle_usbvil",
-  "archive": "samples/eval-kits/oshw/tracespace.zip",
-  "nested_path": "tracespace-main/packages/fixtures/boards/usbvil",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_eagle_usbvil.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Altium",
   "notes": "2-layer board (pic18f14k50) with Altium/Protel headers (G04 Layer_Physical_Order, G04 Layer_Color, INCH,LZ, ;TYPE=PLATED/NON_PLATED) and .gtl/.gbl/.gts/.gbs/.gto/.gbo/.gko/.txt extensions.",

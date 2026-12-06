@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC2135A",
-  "archive": "samples/eval-kits/adi/DC2135A.zip",
-  "nested_path": "DC2135A1-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2135A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "4-layer PADS board (DC2135A1-1..4) with TM/BM, TP/BP, TS/BS, FAB, and drl01 inside DC2135A1-GBR.ZIP.",

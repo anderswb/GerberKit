@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/DRV8218EVM_SLVMF23",
-  "archive": "samples/eval-kits/ti/DRV8218EVM_SLVMF23.zip",
-  "nested_path": "2_Revision_E2 - Hardware Files/Project Outputs for MD110_E2/Gerber_NCdrills_IPC",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_DRV8218EVM_SLVMF23.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",
   "notes": "4-layer DRV8218EVM Rev E2 (MD110E2); Altium Designer 23.1.1 Gerber X2 TF.FilePolarity headers (Positive copper/silk/paste/mechanical, Negative GTS/GBS solder masks), metric 4:4 PTH drill, and IPC-D-356A netlist.",
@@ -19,123 +19,197 @@
       "path": "MD110E2.GTL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.G1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Signal" } },
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.G2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } },
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GBL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GTS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "MD110E2.GBS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "MD110E2.GTO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GBO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GTP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } },
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GBP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } },
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GM1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Outline": { "edge_plated": false } },
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GM2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" },
+      "role": {
+        "Drawing": "Mechanical"
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GM9",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Other" }
+      "role": {
+        "Drawing": "Other"
+      }
     },
     {
       "path": "MD110E2.GM10",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
       "path": "MD110E2.GM12",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" },
+      "role": {
+        "Drawing": "Fabrication"
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.GD1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "MD110E2.GG1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" },
+      "role": {
+        "Drawing": "DrillMap"
+      },
       "polarity": "Positive"
     },
     {
       "path": "MD110E2.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "MD110E2.ipc",

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-CC3235SF_SWRC348",
-  "archive": "samples/eval-kits/ti/LAUNCHXL-CC3235SF_SWRC348.zip",
-  "nested_path": "SWRC348 - CC3235 Design Files/SWRC348.zip::LAUNCHXL-CC3235x Hardware Design Files/Hardware/GerberNCdrills.zip",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_LAUNCHXL-CC3235SF_SWRC348.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",
   "notes": "4-layer LAUNCHXL-CC3235x (MCU014B) inside doubly-nested GerberNCdrills.zip; Altium 18.1.9 Gerbers (EXTREP + Layer_Physical_Order 1..4: TOP, GND plane, PWR plane, BOTTOM), PTH round/slot 2:5 inch Excellon drills, and IPC-D-356A netlist.",
@@ -16,169 +16,249 @@
   "files_match_mode": "subset",
   "files": [
     {
-      "path": "GerberNCdrills/MCU014B.GTL",
+      "path": "MCU014B.GTL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.G1",
+      "path": "MCU014B.G1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.G2",
+      "path": "MCU014B.G2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GBL",
+      "path": "MCU014B.GBL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GTS",
+      "path": "MCU014B.GTS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GBS",
+      "path": "MCU014B.GBS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GTO",
+      "path": "MCU014B.GTO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GBO",
+      "path": "MCU014B.GBO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GTP",
+      "path": "MCU014B.GTP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GBP",
+      "path": "MCU014B.GBP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GM1",
+      "path": "MCU014B.GM1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Outline": { "edge_plated": false } }
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GM2",
+      "path": "MCU014B.GM2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GM9",
+      "path": "MCU014B.GM9",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Other" }
+      "role": {
+        "Drawing": "Other"
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GM10",
+      "path": "MCU014B.GM10",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GM12",
+      "path": "MCU014B.GM12",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GD1",
+      "path": "MCU014B.GD1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B.GG1",
+      "path": "MCU014B.GG1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B-RoundHoles.TXT",
+      "path": "MCU014B-RoundHoles.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B-SlotHoles.TXT",
+      "path": "MCU014B-SlotHoles.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
-      "path": "GerberNCdrills/MCU014B_IPC-D-356A Netlist.ipc",
+      "path": "MCU014B_IPC-D-356A Netlist.ipc",
       "include": true,
       "kind": "NetlistIpc356",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B-macro.APR_LIB",
+      "path": "MCU014B-macro.APR_LIB",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B.apr",
+      "path": "MCU014B.apr",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B.DRR",
+      "path": "MCU014B.DRR",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B.EXTREP",
+      "path": "MCU014B.EXTREP",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B.LDP",
+      "path": "MCU014B.LDP",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B.REP",
+      "path": "MCU014B.REP",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B.RUL",
+      "path": "MCU014B.RUL",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "GerberNCdrills/MCU014B_IPC-D-356A Netlist.REP",
+      "path": "MCU014B_IPC-D-356A Netlist.REP",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"

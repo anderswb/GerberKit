@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/allegro_beaglev_fire",
-  "archive": "samples/eval-kits/agni_samples.zip",
-  "nested_path": "agni-samples-main/allegro/beaglev-fire/design/gerbers",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_allegro_beaglev_fire.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "12-layer Cadence Allegro 17.4 BeagleV-Fire RevA board (TOP, L2_GND1, L3_SIG1, L4_GND2, L5_SIG2, L6_GND3, L7_PWR1, L8_PWR2, L9_GND4, L10_SIG3, L11_GND5, BOTTOM), OUTLINE.art, DRILL.art NCLEGEND DrillMap, Excellon .drl and .rou, plus companion param files.",

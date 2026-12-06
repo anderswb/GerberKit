@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/TMDS64EVM_SPRR462C",
-  "archive": "samples/eval-kits/ti/TMDS64EVM_SPRR462C.zip",
-  "nested_path": "PROC101/1_PROC101D Design files/4_Gerber/274X/PROC101D_RS274GBR.zip",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_TMDS64EVM_SPRR462C.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "Picked latest Rev D full 10-layer RS-274X Gerber + Excellon package (PROC101D_RS274GBR.zip, Cadence Allegro 16.6-2015-S108) over Rev C ODB++/STNL and Rev D STNL assembly subset. Stackup L01..L10 confirmed from Allegro G04 Layer ETCH/* comments; IPC-D-356A netlist lives separately in 4_Gerber/IPC-D-356_NETLIST/PROC101D_BRD.ipc.",
@@ -16,7 +16,7 @@
   "files_match_mode": "subset",
   "files": [
     {
-      "path": "PROC101D_RS274GBR/COMP.art",
+      "path": "COMP.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -28,7 +28,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/GND1.art",
+      "path": "GND1.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -40,7 +40,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/SIG1.art",
+      "path": "SIG1.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -52,7 +52,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/GND2.art",
+      "path": "GND2.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -64,7 +64,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/PWR1.art",
+      "path": "PWR1.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -76,7 +76,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/PWR2.art",
+      "path": "PWR2.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -88,7 +88,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/GND3.art",
+      "path": "GND3.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -100,7 +100,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/SIG2.art",
+      "path": "SIG2.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -112,7 +112,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/GND4.art",
+      "path": "GND4.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -124,7 +124,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/SOLD.art",
+      "path": "SOLD.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -136,7 +136,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/TMSK.art",
+      "path": "TMSK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -147,7 +147,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/BMSK.art",
+      "path": "BMSK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -158,7 +158,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/TPST.art",
+      "path": "TPST.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -168,7 +168,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/BPST.art",
+      "path": "BPST.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -178,7 +178,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/TSLK.art",
+      "path": "TSLK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -189,7 +189,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/BSLK.art",
+      "path": "BSLK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -200,7 +200,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/TASY.art",
+      "path": "TASY.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -208,7 +208,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/BASY.art",
+      "path": "BASY.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -216,7 +216,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/FAB.art",
+      "path": "FAB.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -224,7 +224,7 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/PROC101D_BRD-1-10.drl",
+      "path": "PROC101D_BRD-1-10.drl",
       "include": true,
       "kind": "NcDrill",
       "role": {
@@ -236,13 +236,13 @@
       }
     },
     {
-      "path": "PROC101D_RS274GBR/art_aper.txt",
+      "path": "art_aper.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "PROC101D_RS274GBR/ncdrill.log",
+      "path": "ncdrill.log",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"

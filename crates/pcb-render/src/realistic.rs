@@ -463,6 +463,7 @@ mod tests {
             "drill.drl".into(),
             LayerRole::Drill {
                 plated: true,
+                mixed_plating: false,
                 span: LayerSpan::ThroughHole,
                 kind: DrillLayerKind::Drill,
             },

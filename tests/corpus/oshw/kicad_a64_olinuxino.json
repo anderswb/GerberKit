@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_a64_olinuxino",
-  "archive": "samples/eval-kits/oshw/pygerber.zip",
-  "nested_path": "pygerber-main/test/assets/gerberx3/A64_OLinuXino_rev_G",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_kicad_a64_olinuxino.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "KiCad",
   "notes": "6-layer KiCad 5.1.5 Gerber X2 board (Olimex A64-OLinuXino Rev G) with explicit TF.FileFunction/TF.FilePolarity headers, X2-annotated PTH/NPTH Excellon drills, .gbrjob, and reference .svg/.png files.",
@@ -201,30 +201,6 @@
       "path": "A64-OlinuXino_Rev_G-job.gbrjob",
       "include": false,
       "kind": "GerberJob",
-      "role": "Unknown"
-    },
-    {
-      "path": "__init__.py",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
-    },
-    {
-      "path": "README.md",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
-    },
-    {
-      "path": "A64-OlinuXino_Rev_G-In4_Cu.png",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
-    },
-    {
-      "path": "A64-OlinuXino_Rev_G-F_Cu.gbr.svg",
-      "include": false,
-      "kind": "Unknown",
       "role": "Unknown"
     }
   ],

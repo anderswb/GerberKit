@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC2259A",
-  "archive": "samples/eval-kits/adi/DC2259A.zip",
-  "nested_path": "DC2259A-2-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC2259A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "2-layer PADS VX.0 board (L1, L2) with TM/BM, TP/BP, TS/BS, FAB, and drl01 inside DC2259A-2-GBR.ZIP.",
@@ -16,7 +16,7 @@
   "files_match_mode": "subset",
   "files": [
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-L1.pho",
+      "path": "DC2259A-2-L1.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -28,7 +28,7 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-L2.pho",
+      "path": "DC2259A-2-L2.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -40,7 +40,7 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-TM.pho",
+      "path": "DC2259A-2-TM.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -52,7 +52,7 @@
       "polarity": "Negative"
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-BM.pho",
+      "path": "DC2259A-2-BM.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -64,7 +64,7 @@
       "polarity": "Negative"
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-TP.pho",
+      "path": "DC2259A-2-TP.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -74,7 +74,7 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-BP.pho",
+      "path": "DC2259A-2-BP.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -84,7 +84,7 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-TS.pho",
+      "path": "DC2259A-2-TS.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -95,7 +95,7 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-BS.pho",
+      "path": "DC2259A-2-BS.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -106,7 +106,7 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-FAB.pho",
+      "path": "DC2259A-2-FAB.pho",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -114,7 +114,7 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-drl01.drl",
+      "path": "DC2259A-2-drl01.drl",
       "include": true,
       "kind": "NcDrill",
       "role": {
@@ -126,13 +126,13 @@
       }
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-drl01.rep",
+      "path": "DC2259A-2-drl01.rep",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "DC2259A-2-GERBER/DC2259A-2-drl01.lst",
+      "path": "DC2259A-2-drl01.lst",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"

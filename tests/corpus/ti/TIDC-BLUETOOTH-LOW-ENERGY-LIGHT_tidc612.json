@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612",
-  "archive": "samples/eval-kits/ti/TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612.zip",
-  "nested_path": "CC2540T_BLE_Light_2_0_0/PCB",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "2-layer Cadence Allegro 16.6 export (BLElight.brd) under CC2540T_BLE_Light_2_0_0/PCB with Gerber/, plated and non-plated Drill/, and companion art_param.txt / nc_param.txt.",

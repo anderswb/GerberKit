@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-F280025C_SPRR426",
-  "archive": "samples/eval-kits/ti/LAUNCHXL-F280025C_SPRR426.zip",
-  "nested_path": "sprr426/LAUNCHXL-F280025C/RevB/MCU089B_gerber/GerberNCdrills",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_LAUNCHXL-F280025C_SPRR426.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",
   "notes": "4-layer C2000 LaunchPad; selected RevB (MCU089B) over RevA (MCU089A). Altium Designer 20.1.14 Gerber + Excellon round/slot drills; stackup from EXTREP/LDP (GTL, G1=GND, G2=PWR, GBL) and outline from REP (GM1=M1 Board Outline).",
@@ -19,103 +19,175 @@
       "path": "MCU089B.GTL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.G1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } },
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.G2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } },
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.GBL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.GTS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "MCU089B.GBS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "MCU089B.GTO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.GBO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.GTP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } },
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.GBP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } },
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.GM1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Outline": { "edge_plated": false } },
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B.GD1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "MCU089B.GG1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" },
+      "role": {
+        "Drawing": "DrillMap"
+      },
       "polarity": "Positive"
     },
     {
       "path": "MCU089B-RoundHoles.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "MCU089B-SlotHoles.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "MCU089B.apr",

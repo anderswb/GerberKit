@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/TIDA-010000_TIDCEV6",
-  "archive": "samples/eval-kits/ti/TIDA-010000_TIDCEV6.zip",
-  "nested_path": "GerberNCdrills",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_TIDA-010000_TIDCEV6.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Altium",
   "notes": "2-layer Altium Designer export (TIDA-010000E2) from .EXTREP, .DRR, .LDP, and Layer_Physical_Order headers; GM1 is board outline, GM2/GM9/GM10/GM12 are mechanical/stackup drawings.",

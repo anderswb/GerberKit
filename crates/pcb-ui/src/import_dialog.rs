@@ -416,8 +416,19 @@ pub fn role_short_label(role: LayerRole) -> String {
         },
         LayerRole::Outline { .. } => "Board Outline".into(),
         LayerRole::VScore { .. } => "V-Score".into(),
-        LayerRole::Drill { plated, span, kind } => {
-            let p = if plated { "PTH" } else { "NPTH" };
+        LayerRole::Drill {
+            plated,
+            mixed_plating,
+            span,
+            kind,
+        } => {
+            let p = if mixed_plating {
+                "Mixed PTH/NPTH"
+            } else if plated {
+                "PTH"
+            } else {
+                "NPTH"
+            };
             let k = match kind {
                 DrillLayerKind::Drill => "Drill",
                 DrillLayerKind::Rout => "Rout",
@@ -508,6 +519,7 @@ fn role_presets(current: LayerRole) -> Vec<(String, LayerRole)> {
             "PTH Drill".into(),
             LayerRole::Drill {
                 plated: true,
+                mixed_plating: false,
                 span: LayerSpan::ThroughHole,
                 kind: DrillLayerKind::Drill,
             },
@@ -516,6 +528,16 @@ fn role_presets(current: LayerRole) -> Vec<(String, LayerRole)> {
             "NPTH Drill".into(),
             LayerRole::Drill {
                 plated: false,
+                mixed_plating: false,
+                span: LayerSpan::ThroughHole,
+                kind: DrillLayerKind::Drill,
+            },
+        ),
+        (
+            "Mixed PTH/NPTH Drill".into(),
+            LayerRole::Drill {
+                plated: true,
+                mixed_plating: true,
                 span: LayerSpan::ThroughHole,
                 kind: DrillLayerKind::Drill,
             },
@@ -524,6 +546,7 @@ fn role_presets(current: LayerRole) -> Vec<(String, LayerRole)> {
             "PTH Rout".into(),
             LayerRole::Drill {
                 plated: true,
+                mixed_plating: false,
                 span: LayerSpan::ThroughHole,
                 kind: DrillLayerKind::Rout,
             },
@@ -532,6 +555,16 @@ fn role_presets(current: LayerRole) -> Vec<(String, LayerRole)> {
             "NPTH Rout".into(),
             LayerRole::Drill {
                 plated: false,
+                mixed_plating: false,
+                span: LayerSpan::ThroughHole,
+                kind: DrillLayerKind::Rout,
+            },
+        ),
+        (
+            "Mixed PTH/NPTH Rout".into(),
+            LayerRole::Drill {
+                plated: true,
+                mixed_plating: true,
                 span: LayerSpan::ThroughHole,
                 kind: DrillLayerKind::Rout,
             },

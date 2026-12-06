@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC1900A",
-  "archive": "samples/eval-kits/adi/DC1900A.zip",
-  "nested_path": "DC1900A-3_post/DC1900A-3-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC1900A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "4-layer PADS 9.4.1 board (DC1900A3-1..4) with TM/BM, TP/BP, TS/BS, FAB, and duplicate drl/drl001 drill files inside DC1900A-3_post/DC1900A-3-GBR.ZIP.",

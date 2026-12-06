@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/PMP21771_tidcfj4",
-  "archive": "samples/eval-kits/ti/PMP21771_tidcfj4.zip",
-  "nested_path": "Gerber_NCdrills_IPC",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_PMP21771_tidcfj4.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Altium",
   "notes": "Altium Designer 18.1.9 Gerber + Excellon + IPC-D-356 export (PMP21771E1). EXTREP and folder contents only include 2 copper Gerbers (.GTL, .GBL), although .ipc and .LDP reference a 4-layer stackup (g1, g2 omitted from export). No TF.FilePolarity headers in AD 18.1.9 output.",

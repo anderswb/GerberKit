@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/LAUNCHXL-CC1310_SWRC319",
-  "archive": "samples/eval-kits/ti/LAUNCHXL-CC1310_SWRC319.zip",
-  "nested_path": "swrc319/PCB",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_LAUNCHXL-CC1310_SWRC319.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "4-layer LAUNCHXL-CC1310; Cadence Allegro 17.2 RS-274X .art films (G04 Layer: headers identify ETCH/TOP, ETCH/L2, ETCH/L3, ETCH/BOTTOM, masks, silk, paste, assembly, drill drawing; outline embedded on films) + metric 4:4 PTH and NPTH Excellon drills.",

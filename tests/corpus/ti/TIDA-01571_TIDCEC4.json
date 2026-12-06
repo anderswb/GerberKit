@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/TIDA-01571_TIDCEC4",
-  "archive": "samples/eval-kits/ti/TIDA-01571_TIDCEC4.zip",
-  "nested_path": "DLPDLCR3010EVM_G2_MainBoard_Fab_RevB/TIDLP-111829-02DLPDLCR3010EVM_G2_Main_RevB_GERBERS.zip",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_TIDA-01571_TIDCEC4.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "Picked primary MainBoard (8-layer Cadence Allegro 16.6 export with outline, panel, through-hole drill, and IPC-D-356A netlist); archive also contains 6-layer DisplayBoard in 2515138_revB-GERBERS.zip.",

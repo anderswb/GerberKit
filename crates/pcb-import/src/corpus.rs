@@ -290,11 +290,13 @@ fn roles_match(expected: LayerRole, actual: LayerRole) -> bool {
                 plated: ep,
                 span: es,
                 kind: ek,
+                ..
             },
             LayerRole::Drill {
                 plated: ap,
                 span: as_,
                 kind: ak,
+                ..
             },
         ) => ep == ap && es == as_ && ek == ak,
         _ => expected == actual,

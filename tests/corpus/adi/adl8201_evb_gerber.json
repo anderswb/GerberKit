@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/adl8201_evb_gerber",
-  "archive": "samples/eval-kits/adi/adl8201_evb_gerber.zip",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_adl8201_evb_gerber.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Allegro",
@@ -16,136 +16,193 @@
   "files_match_mode": "subset",
   "files": [
     {
-      "path": "ADL8102_EVB_Gerber/l1_primary.art",
+      "path": "l1_primary.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/l2_gnd.art",
+      "path": "l2_gnd.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/l3_gnd.art",
+      "path": "l3_gnd.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/l4_secondary.art",
+      "path": "l4_secondary.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/mask_prm.art",
+      "path": "mask_prm.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
-      "path": "ADL8102_EVB_Gerber/mask_sec.art",
+      "path": "mask_sec.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
-      "path": "ADL8102_EVB_Gerber/paste_prm.art",
+      "path": "paste_prm.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/silk_prm.art",
+      "path": "silk_prm.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/assy1.art",
+      "path": "assy1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/assy2.art",
+      "path": "assy2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" }
+      "role": {
+        "Drawing": "Assembly"
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/fab1.art",
+      "path": "fab1.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/fab2.art",
+      "path": "fab2.art",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" },
+      "role": {
+        "Drawing": "Fabrication"
+      },
       "polarity": "Positive"
     },
     {
-      "path": "ADL8102_EVB_Gerber/ncdrill-1-4.drl",
+      "path": "ncdrill-1-4.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
-      "path": "ADL8102_EVB_Gerber/08_088357b-ipc356.ipc",
+      "path": "08_088357b-ipc356.ipc",
       "include": true,
       "kind": "NetlistIpc356",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/art_param.txt",
+      "path": "art_param.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/nc_param.txt",
+      "path": "nc_param.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/ncdrill.log",
+      "path": "ncdrill.log",
       "include": false,
       "kind": "Unknown",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/photo.log",
+      "path": "photo.log",
       "include": false,
       "kind": "Unknown",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/08_088357a_short_report.csv",
+      "path": "08_088357a_short_report.csv",
       "include": false,
       "kind": "Unknown",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/08_088357b_short_report.csv",
+      "path": "08_088357b_short_report.csv",
       "include": false,
       "kind": "Unknown",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/Read_Me.1",
+      "path": "Read_Me.1",
       "include": false,
       "kind": "Unknown",
       "role": "Unknown"
     },
     {
-      "path": "ADL8102_EVB_Gerber/Read_Me.2",
+      "path": "Read_Me.2",
       "include": false,
       "kind": "Unknown",
       "role": "Unknown"

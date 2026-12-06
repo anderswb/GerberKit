@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/allegro_adalm1000",
-  "archive": "samples/eval-kits/agni_samples.zip",
-  "nested_path": "agni-samples-main/allegro/adalm1000/gerbers",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_IPC356_allegro_adalm1000.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "4-layer Cadence Allegro 16.5 ADI ADALM1000 board (l1_primary, l2_gnd, l3_vdd, l4_secondary) with prm/sec mask/paste/silk, assy1/assy2 Assembly drawings, fab1/fab2 Fabrication drawings, Excellon drill + .rou rout, IPC-D-356 netlist, and companion param/log files.",

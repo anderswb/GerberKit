@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC3230A",
-  "archive": "samples/eval-kits/adi/DC3230A.zip",
-  "nested_path": "DC3230A/DC3230A_post/610-DC3230A_REV02_GERBER.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC3230A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "6-layer PADS VX.2.10 board (DC3230A Rev02); L1..L6 copper, TM/BM mask, TS/BS silk, TP/BP paste, FAB.pho drawing, and drl001.drl.",

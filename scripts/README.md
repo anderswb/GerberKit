@@ -48,13 +48,22 @@ python scripts/fetch_samples.py --vendor ti --no-update-md
 
 ## Directory Layout
 
-Downloaded archives are organized under `reference/samples/eval-kits/`:
+Downloaded raw archives are placed under `reference/samples/eval-kits/` and can be repackaged into clean, manufacturing-only drag-and-drop `.zip` files (Gerber/Drill/IPC-D-356 and standalone ODB++, stripping out CAD binaries, PDFs, and source code) via:
+
+```bash
+python scripts/repackage_samples.py
+```
+
+This produces clean drag-and-drop archives under `reference/samples/packages/` (indexed in [docs/SAMPLE_PACKAGES.md](../docs/SAMPLE_PACKAGES.md)), each containing a `_package_info.json` identifier:
 
 ```text
-reference/samples/eval-kits/
-├── ti/          # Texas Instruments EVMs, LaunchPads, and TIDA/TIDC/PMP reference designs
-├── adi/         # Analog Devices Demo Circuits (DCxxxx), Circuits from the Lab (CN0xxx), and EVAL-* boards
-└── *.zip        # Open-source hardware & format test-suite archives (GitHub)
+reference/samples/packages/
+├── TI_GERBER_NCDRILL_LAUNCHXL-CC1352P_SWRC349.zip
+├── TI_GERBER_NCDRILL_IPC356_SK-AM62B_SPRM860A.zip
+├── TI_ODB_SK-AM62B_SPRM860A_*.zip
+├── ADI_GERBER_NCDRILL_DC1900A.zip
+├── OSHW_GERBER_NCDRILL_kicad_hackrf_one.zip
+└── ...
 ```
 
 ---

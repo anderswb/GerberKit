@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/dc2792b-design-files",
-  "archive": "samples/eval-kits/adi/dc2792b-design-files.zip",
-  "nested_path": "610-DC2792B_REV01_GERBER.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_dc2792b-design-files.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Unknown",
   "notes": "2-layer Labcenter Proteus 8.9 Gerber X2 export with explicit %TF.FileFunction/%TF.FilePolarity headers, Gerber-format PTH/NPTH drill layers, and IPC-D-356A netlist.",
@@ -19,63 +19,108 @@
       "path": "DC2792B - CADCAM Top Copper.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "DC2792B - CADCAM Bottom Copper.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } },
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "DC2792B - CADCAM Top Solder Resist.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "DC2792B - CADCAM Bottom Solder Resist.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      },
       "polarity": "Negative"
     },
     {
       "path": "DC2792B - CADCAM Top Silk Screen.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "DC2792B - CADCAM Top SMT Paste.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } },
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "DC2792B - CADCAM Top Assembly.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Assembly" },
+      "role": {
+        "Drawing": "Assembly"
+      },
       "polarity": "Positive"
     },
     {
       "path": "DC2792B - CADCAM Drill TOP-BOT Plated.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } },
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      },
       "polarity": "Positive"
     },
     {
       "path": "DC2792B - CADCAM Mechanical 1.GBR",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } },
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      },
       "polarity": "Positive"
     },
     {

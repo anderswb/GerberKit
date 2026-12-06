@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/protel_se_sg_if",
-  "archive": "samples/eval-kits/oshw/gerbv.zip",
-  "nested_path": "gerbv-main/example/protel-pnp",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_protel_se_sg_if.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",
   "notes": "2-layer Protel/Altium board (SE_SG_IF_V2); confirmed by SE_SG_IF_V2.LDP (gtl,gbl) and SE_SG_IF_V2.DRR. Includes GM1 outline, GM2 mechanical, GD1/GG1 drill maps, ASCII .TXT drill, binary EIA .DRL (excluded Unknown), Pick-and-Place CSV/TXT, and companion .apr/.DRR/.LDP/.REP/.RUL files.",
@@ -19,67 +19,115 @@
       "path": "SE_SG_IF_V2.GTL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.GBL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.GTS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.GBS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.GTO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.GBO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.GD1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "SE_SG_IF_V2.GG1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "SE_SG_IF_V2.GM1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Outline": { "edge_plated": false } }
+      "role": {
+        "Outline": {
+          "edge_plated": false
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.GM2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Mechanical" }
+      "role": {
+        "Drawing": "Mechanical"
+      }
     },
     {
       "path": "SE_SG_IF_V2.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "SE_SG_IF_V2.DRL",
@@ -127,18 +175,6 @@
       "path": "Pick_Place_for_SE_SG_IF_V2.txt",
       "include": false,
       "kind": "PickAndPlace",
-      "role": "Unknown"
-    },
-    {
-      "path": "Assembly_Drawings.pdf",
-      "include": false,
-      "kind": "Unknown",
-      "role": "Unknown"
-    },
-    {
-      "path": "Final_Artwork_Prints.pdf",
-      "include": false,
-      "kind": "Unknown",
       "role": "Unknown"
     },
     {

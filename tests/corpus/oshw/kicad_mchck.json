@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/kicad_mchck",
-  "archive": "samples/eval-kits/oshw/tracespace.zip",
-  "nested_path": "tracespace-main/packages/fixtures/boards/mchck",
+  "archive": "samples/packages/OSHW_GERBER_NCDRILL_kicad_mchck.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "KiCad",
   "notes": "2-layer KiCad 2013 board (MC HCK); KiCad layer naming with .pho Gerber extensions (*-F_Cu.pho, *-Edge_Cuts.pho) plus metric TZ Excellon drill file.",

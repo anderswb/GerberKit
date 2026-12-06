@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "adi/DC1936A",
-  "archive": "samples/eval-kits/adi/DC1936A.zip",
-  "nested_path": "DC1936A2-GBR.ZIP",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_DC1936A.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "PADS",
   "notes": "6-layer PADS VX.0 board (TOP, LAYER2..LAYER6) with SMTOP/SMBOTTOM, PMTOP/PMBOTTOM, SILKTOP/SILKBOTTOM, DRILLDRAWING, and drl001 inside DC1936A2-GBR.ZIP.",

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "oshw/allegro_beaglebone_ai",
-  "archive": "samples/eval-kits/agni_samples.zip",
-  "nested_path": "agni-samples-main/allegro/beaglebone-ai/MFG",
+  "archive": "samples/packages/OSHW_GERBER_allegro_beaglebone_ai.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "12-layer Cadence Allegro 17.2 BeagleBone-AI copper-only MFG subset (TOP, GND_L2, INT_L3, GND_L4, SIG_L5, PWR_L6, PWR_L7, SIG_L8, GND_L9, SIG_L10, GND_L11, BOTTOM) plus photoplot.log; no separate drill or outline files in archive.",

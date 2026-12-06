@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/TMDS243EVM_SPRR465",
-  "archive": "samples/eval-kits/ti/TMDS243EVM_SPRR465.zip",
-  "nested_path": "TMDS243EVM Design Package/Rev C/PROC101C_STL.zip",
+  "archive": "samples/packages/TI_GERBER_TMDS243EVM_SPRR465.zip",
+  "nested_path": null,
   "status": "verified",
   "eda_tool": "Allegro",
   "notes": "Gerber files live inside PROC101C_STL.zip (outer-layer/stencil RS-274X export from Cadence Allegro 16.6: COMP, SOLD, TMSK, BMSK, TPST, BPST, TSLK, BSLK; no inner copper or drill files in this zip). Full 10-layer artwork is ODB++ in PROC101C_BRD_ODBGBR.zip and IPC-D-356A netlist is at Rev C/PROC101C_BRD.ipc.",
@@ -16,7 +16,7 @@
   "files_match_mode": "subset",
   "files": [
     {
-      "path": "PROC101C_STL/COMP.art",
+      "path": "COMP.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -28,7 +28,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/SOLD.art",
+      "path": "SOLD.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -40,7 +40,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/TMSK.art",
+      "path": "TMSK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -51,7 +51,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/BMSK.art",
+      "path": "BMSK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -62,7 +62,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/TPST.art",
+      "path": "TPST.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -72,7 +72,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/BPST.art",
+      "path": "BPST.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -82,7 +82,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/TSLK.art",
+      "path": "TSLK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -93,7 +93,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/BSLK.art",
+      "path": "BSLK.art",
       "include": true,
       "kind": "Gerber",
       "role": {
@@ -104,7 +104,7 @@
       }
     },
     {
-      "path": "PROC101C_STL/art_aper.txt",
+      "path": "art_aper.txt",
       "include": false,
       "kind": "CompanionParam",
       "role": "Unknown"

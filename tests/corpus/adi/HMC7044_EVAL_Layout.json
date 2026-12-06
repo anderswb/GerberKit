@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "adi/HMC7044_EVAL_Layout",
-  "archive": "samples/eval-kits/adi/HMC7044_EVAL_Layout.zip",
+  "archive": "samples/packages/ADI_GERBER_NCDRILL_IPC356_HMC7044_EVAL_Layout.zip",
   "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "PADS",
@@ -19,91 +19,174 @@
       "path": "METAL-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "METAL-02.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "METAL-03.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "METAL-04.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "METAL-05.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 5, "side": "Inner", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": null
+        }
+      }
     },
     {
       "path": "METAL-06.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "SOLDERMASK-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SOLDERMASK-02.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SILKSCREEN-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "SILKSCREEN-02.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "PASTEMASK-01.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "PASTEMASK-02.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "600-00980-00.pho",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "Fabrication" }
+      "role": {
+        "Drawing": "Fabrication"
+      }
     },
     {
       "path": "BLIND1-2.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": { "Blind": { "from": 1, "to": 2 } }, "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": {
+            "Blind": {
+              "from": 1,
+              "to": 2
+            }
+          },
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "NC-DRILL.drl",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "600-00980-00-4.ipc",
@@ -139,12 +222,6 @@
       "path": "NC-DRILL.rep",
       "include": false,
       "kind": "CompanionParam",
-      "role": "Unknown"
-    },
-    {
-      "path": "600-00980-00-4.asc",
-      "include": false,
-      "kind": "Unknown",
       "role": "Unknown"
     },
     {

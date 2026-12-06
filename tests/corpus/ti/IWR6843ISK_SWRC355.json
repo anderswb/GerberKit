@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "id": "ti/IWR6843ISK_SWRC355",
-  "archive": "samples/eval-kits/ti/IWR6843ISK_SWRC355.zip",
-  "nested_path": "swrc355/xWR6843ISK_DesignFiles/Rev_D",
+  "archive": "samples/packages/TI_GERBER_NCDRILL_IPC356_IWR6843ISK_SWRC355.zip",
+  "nested_path": null,
   "status": "agent_labeled",
   "eda_tool": "Altium",
   "notes": "8-layer IWR6843ISK Rev D (PROC073D), selected as latest/primary board set over Rev_A..C and MMWAVEICBOOST carrier; Altium 18.1.9 Gerbers, PTH/NPTH/slot/L1-L2 blind-via Excellon drills, and IPC-D-356A netlist. No standalone .GM1 outline exported in Rev_D (outline embedded in Gerbers / ODB profile).",
@@ -19,121 +19,230 @@
       "path": "GerberNCdrills/PROC073D.GTL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 1,
+          "side": "Top",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.G1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 2,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.G2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 3,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.G3",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 4,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.G4",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 5,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.G5",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 6, "side": "Inner", "kind": "Signal" } }
+      "role": {
+        "Copper": {
+          "index": 6,
+          "side": "Inner",
+          "kind": "Signal"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.G6",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } }
+      "role": {
+        "Copper": {
+          "index": 7,
+          "side": "Inner",
+          "kind": "Plane"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GBL",
       "include": true,
       "kind": "Gerber",
-      "role": { "Copper": { "index": 8, "side": "Bottom", "kind": null } }
+      "role": {
+        "Copper": {
+          "index": 8,
+          "side": "Bottom",
+          "kind": null
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GTS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GBS",
       "include": true,
       "kind": "Gerber",
-      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "SolderMask": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GTO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Top",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GBO",
       "include": true,
       "kind": "Gerber",
-      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+      "role": {
+        "Silkscreen": {
+          "side": "Bottom",
+          "index": 1
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GTP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Top" } }
+      "role": {
+        "Paste": {
+          "side": "Top"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GBP",
       "include": true,
       "kind": "Gerber",
-      "role": { "Paste": { "side": "Bottom" } }
+      "role": {
+        "Paste": {
+          "side": "Bottom"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GD1",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D.GD2",
       "include": true,
       "kind": "Gerber",
-      "role": { "Drawing": "DrillMap" }
+      "role": {
+        "Drawing": "DrillMap"
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D-RoundHoles-Plated.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D-RoundHoles-NonPlated.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": false,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D-SlotHoles-Plated.TXT",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": "ThroughHole",
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "GerberNCdrills/PROC073D-RoundHoles-Plated.TX1",
       "include": true,
       "kind": "NcDrill",
-      "role": { "Drill": { "plated": true, "span": { "Blind": { "from": 1, "to": 2 } }, "kind": "Drill" } }
+      "role": {
+        "Drill": {
+          "plated": true,
+          "span": {
+            "Blind": {
+              "from": 1,
+              "to": 2
+            }
+          },
+          "kind": "Drill"
+        }
+      }
     },
     {
       "path": "IPC-D-356A Netlist/PROC073D_IPC-D-356A Netlist.ipc",

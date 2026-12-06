@@ -524,8 +524,19 @@ pub fn parse_excellon_with_companion(
                         aper_function: None,
                     });
                     entry.diameter_nm = dia_nm;
-                    if active_ta_aper_fn.is_some() {
-                        entry.aper_function = active_ta_aper_fn;
+                    if let Some(af) = active_ta_aper_fn {
+                        entry.aper_function = Some(af);
+                        if entry.plated.is_none() {
+                            match af {
+                                AperFunction::MechanicalDrill => {
+                                    entry.plated = Some(false);
+                                }
+                                AperFunction::ViaDrill | AperFunction::ComponentDrill => {
+                                    entry.plated = Some(true);
+                                }
+                                _ => {}
+                            }
+                        }
                     }
                     if active_ta_tol.is_some() {
                         entry.tolerance_nm = active_ta_tol;
@@ -1033,6 +1044,7 @@ mod tests {
             "test.drl".into(),
             LayerRole::Drill {
                 plated: true,
+                mixed_plating: false,
                 span: LayerSpan::ThroughHole,
                 kind: DrillLayerKind::Drill,
             },

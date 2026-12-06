@@ -298,9 +298,11 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
             &mut board.interner,
             &mut board.meta,
         );
-        batch.layer.display = classify::default_display_for_role(batch.layer.role);
         board.warnings.extend(batch.warnings);
-        board.layers.push(batch.layer);
+        for mut sub_layer in split_mixed_drill_layer(batch.layer) {
+            sub_layer.display = classify::default_display_for_role(sub_layer.role);
+            board.layers.push(sub_layer);
+        }
     }
 
     // Normalize bottom copper index if placeholder `99` was used
@@ -659,6 +661,117 @@ fn find_matching_layer_index(existing: &[Layer], incoming: &Layer) -> Option<usi
     existing
         .iter()
         .position(|l| l.name.eq_ignore_ascii_case(&incoming.name))
+}
+
+/// If a drill/rout layer contains both plated (`PTH`) and non-plated (`NPTH`) primitives,
+/// split it into two independently toggleable layers (`<name> (PTH)` and `<name> (NPTH)`)
+/// so the user can show, hide, and style plated vs. non-plated holes separately.
+fn split_mixed_drill_layer(mut layer: Layer) -> Vec<Layer> {
+    let LayerRole::Drill { span, kind, .. } = layer.role else {
+        return vec![layer];
+    };
+    let mut has_pth = false;
+    let mut has_npth = false;
+    for p in &layer.primitives {
+        match p.kind {
+            pcb_ir::PrimitiveKind::DrillHit { plated, .. }
+            | pcb_ir::PrimitiveKind::DrillSlot { plated, .. } => {
+                if plated {
+                    has_pth = true;
+                } else {
+                    has_npth = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !(has_pth && has_npth) {
+        return vec![layer];
+    }
+
+    let mut pth_prims = Vec::new();
+    let mut npth_prims = Vec::new();
+    for p in layer.primitives.drain(..) {
+        let is_plated = match p.kind {
+            pcb_ir::PrimitiveKind::DrillHit { plated, .. }
+            | pcb_ir::PrimitiveKind::DrillSlot { plated, .. } => plated,
+            _ => true,
+        };
+        if is_plated {
+            pth_prims.push(p);
+        } else {
+            npth_prims.push(p);
+        }
+    }
+
+    let base_name = layer.name.clone();
+    let mut pth_layer = layer.clone();
+    pth_layer.name = format!("{base_name} (PTH)");
+    pth_layer.role = LayerRole::Drill {
+        plated: true,
+        mixed_plating: false,
+        span,
+        kind,
+    };
+    pth_layer.primitives = pth_prims;
+    pth_layer.bbox = recompute_drill_bbox(&pth_layer);
+
+    let mut npth_layer = layer;
+    npth_layer.name = format!("{base_name} (NPTH)");
+    npth_layer.role = LayerRole::Drill {
+        plated: false,
+        mixed_plating: false,
+        span,
+        kind,
+    };
+    npth_layer.primitives = npth_prims;
+    npth_layer.bbox = recompute_drill_bbox(&npth_layer);
+
+    vec![pth_layer, npth_layer]
+}
+
+fn recompute_drill_bbox(layer: &Layer) -> Option<BBoxNm> {
+    let mut bb: Option<BBoxNm> = None;
+    for p in &layer.primitives {
+        let p_bb = match &p.kind {
+            pcb_ir::PrimitiveKind::DrillHit {
+                center,
+                finished_diameter_nm,
+                ..
+            } => {
+                let r = *finished_diameter_nm / 2;
+                Some(BBoxNm::from_point(pcb_ir::PointNm::new(center.x - r, center.y - r))
+                    .union(BBoxNm::from_point(pcb_ir::PointNm::new(center.x + r, center.y + r))))
+            }
+            pcb_ir::PrimitiveKind::DrillSlot { path, width_nm, .. } => {
+                let r = *width_nm / 2;
+                let mut sbb: Option<BBoxNm> = None;
+                for seg in path {
+                    let (s, e) = match *seg {
+                        ContourSegment::Line { start, end } => (start, end),
+                        ContourSegment::Arc { start, end, .. } => (start, end),
+                    };
+                    let seg_bb = BBoxNm::from_point(pcb_ir::PointNm::new(s.x - r, s.y - r))
+                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(s.x + r, s.y + r)))
+                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(e.x - r, e.y - r)))
+                        .union(BBoxNm::from_point(pcb_ir::PointNm::new(e.x + r, e.y + r)));
+                    sbb = Some(match sbb {
+                        Some(cur) => cur.union(seg_bb),
+                        None => seg_bb,
+                    });
+                }
+                sbb
+            }
+            _ => None,
+        };
+        if let Some(pb) = p_bb {
+            bb = Some(match bb {
+                Some(cur) => cur.union(pb),
+                None => pb,
+            });
+        }
+    }
+    bb
 }
 
 fn layer_display_name(relative_path: &str) -> String {
