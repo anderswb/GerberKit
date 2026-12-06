@@ -9,6 +9,7 @@ A fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verification
 - **[CAM Intake Pre-Flight Audit Specification (Milestone 1.5)](docs/PREFLIGHT_SPEC.md)** — Load-time structural, registration, stackup, and CAM hygiene audit (`pcb-drc::preflight`, rules `PF001`–`PF014`).
 - **[Gerber Revision Diff Specification (Milestone 1.5)](docs/DIFF_SPEC.md)** — Single-pass GPU Overlay & A/B Blink diffing, board alignment, `pcb-diff` `i_overlay` vector XOR change detection (`N`/`P` navigation), and drill/layer summary diff.
 - **[User Settings Specification](docs/SETTINGS_SPEC.md)** — Persistent `config.toml` preferences, appearance, viewport/grid defaults, layer palette, and customizable keyboard shortcuts.
+- **[Importer & Pre-Flight Corpus Test Harness Specification](docs/CORPUS_TEST_SPEC.md)** — Data-driven JSON expectation manifests, bootstrap/triage runner, and Cargo regression tests against real vendor EVMs.
 - **[GUI Design Mockups](docs/mockups/README.md)** — Exploratory HTML layout reference (Concept D · Hybrid Workbench).
 
 ## Workspace Crates
@@ -33,4 +34,4 @@ cargo test --workspace
 cargo run -p pcb-ui
 ```
 
-> **Local Reference Fixtures (`reference/`):** Official Ucamco reference specs/test suites and private board samples live in `reference/` locally (gitignored) and are used automatically by local integration and golden-PNG tests when present on disk.
+> **Local Reference Fixtures (`reference/`):** Official Ucamco reference specs/test suites and third-party vendor evaluation kits live in `reference/` locally (gitignored) and are used automatically by local integration and golden-PNG tests when present on disk. Contributors can reproduce the exact same public EVM test harness using [scripts/README.md](scripts/README.md) and the manifest in [docs/SAMPLE_SOURCES.md](docs/SAMPLE_SOURCES.md).

@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "id": "adi/HMC7044_EVAL_Layout",
+  "archive": "samples/eval-kits/adi/HMC7044_EVAL_Layout.zip",
+  "nested_path": null,
+  "status": "agent_labeled",
+  "eda_tool": "PADS",
+  "notes": "6-layer PADS 9.5 board (600-00980-00-4); METAL-01..06 copper, SOLDERMASK/SILKSCREEN/PASTEMASK-01..02, 600-00980-00.pho fab drawing, BLIND1-2.drl + NC-DRILL.drl, and IPC-D-356A netlist.",
+  "board_summary": {
+    "copper_layers": 6,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "METAL-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "METAL-02.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "METAL-03.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "METAL-04.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "METAL-05.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "METAL-06.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "SOLDERMASK-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "SOLDERMASK-02.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "SILKSCREEN-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "SILKSCREEN-02.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "PASTEMASK-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "PASTEMASK-02.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "600-00980-00.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "BLIND1-2.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": { "Blind": { "from": 1, "to": 2 } }, "kind": "Drill" } }
+    },
+    {
+      "path": "NC-DRILL.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "600-00980-00-4.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "600-00980-00-4.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "BLIND1-2.lst",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "BLIND1-2.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "NC-DRILL.lst",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "NC-DRILL.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "600-00980-00-4.asc",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "600-00980-00-4.gwk",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "600-00980-00-4.pcb",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

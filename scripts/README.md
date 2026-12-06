@@ -1,0 +1,66 @@
+# Test Harness & Sample Acquisition Scripts
+
+Because vendor evaluation kits and reference designs (Texas Instruments, Analog Devices, STMicroelectronics, etc.) are copyrighted third-party hardware packages, they are **not committed to this repository**. The entire `reference/` directory is `.gitignore`d, and integration tests that read `reference/samples/` skip gracefully when the files are absent.
+
+This directory provides a reproducible way for contributors to download the exact same PCB manufacturing test harness (Gerber RS-274X/X2, Excellon drill, ODB++, IPC-2581, and IPC-D-356) tracked in [docs/SAMPLE_SOURCES.md](../docs/SAMPLE_SOURCES.md).
+
+---
+
+## Prerequisites
+
+* Python 3.10+
+* `curl_cffi` (uses Chrome's TLS/HTTP2 stack so vendor CDNs do not falsely tarpit downloads):
+
+```bash
+pip install curl_cffi
+```
+
+---
+
+## Quick Start
+
+### 1. Public Open-Source / GitHub Samples (No Login Required)
+The open-source hardware and format test-suite packages listed in Sections 2 and 3 of [docs/SAMPLE_SOURCES.md](../docs/SAMPLE_SOURCES.md) (`olimex_olinuxino.zip`, `beaglebone_black.zip`, `agni_samples.zip`, `delta_odbpp.zip`, `delta_gerber.zip`, `odb2kicad.zip`, `pcb_tools.zip`, etc.) can be downloaded directly from GitHub without any account.
+
+### 2. Vendor Eval Kits (TI & Analog Devices)
+Some Texas Instruments (`/lit/zip/`) and Analog Devices links require an active free account (**myTI** / **myAnalog**). To authenticate `fetch_samples.py` without storing credentials in the repo:
+
+1. Log in to [ti.com](https://www.ti.com) and/or [analog.com](https://www.analog.com) in Chrome or Edge.
+2. Export your session cookies in Netscape `cookies.txt` format (e.g. using the **"Get cookies.txt LOCALLY"** browser extension) into the gitignored `reference/samples/` folder:
+   * `reference/samples/cookies_ti.txt`
+   * `reference/samples/cookies_adi.txt`
+3. Run the downloader:
+
+```bash
+# Download all direct .zip links tracked in docs/SAMPLE_SOURCES.md
+python scripts/fetch_samples.py --vendor all
+
+# Also scan TI/ADI product pages for rows that don't yet have a direct .zip link
+python scripts/fetch_samples.py --vendor all --discover
+
+# Download only one vendor without modifying docs/SAMPLE_SOURCES.md
+python scripts/fetch_samples.py --vendor ti --no-update-md
+```
+
+4. *(Recommended)* Delete `reference/samples/cookies_*.txt` once downloads complete.
+
+---
+
+## Directory Layout
+
+Downloaded archives are organized under `reference/samples/eval-kits/`:
+
+```text
+reference/samples/eval-kits/
+├── ti/          # Texas Instruments EVMs, LaunchPads, and TIDA/TIDC/PMP reference designs
+├── adi/         # Analog Devices Demo Circuits (DCxxxx), Circuits from the Lab (CN0xxx), and EVAL-* boards
+└── *.zip        # Open-source hardware & format test-suite archives (GitHub)
+```
+
+---
+
+## How the Manifest Works
+
+[docs/SAMPLE_SOURCES.md](../docs/SAMPLE_SOURCES.md) is the single source of truth for the test harness:
+* Every row records the **Board / Design ID**, **Product Page**, **Direct Download Link**, **Download Status & Local Filename**, and **Package Contents** (Gerber, Excellon drill, ODB++, IPC-2581, IPC-D-356, CAD, PDF, and nested `.zip` counts).
+* Running `scripts/fetch_samples.py` automatically skips archives already cached locally, inspects both top-level and nested `.zip`/`.tgz` archives, and updates the status and contents columns in `docs/SAMPLE_SOURCES.md`.

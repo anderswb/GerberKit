@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "id": "adi/ad9081-ad9082",
+  "archive": "samples/eval-kits/adi/ad9081-ad9082.zip",
+  "nested_path": "ad9081_fmca_files/09-049648-01E.zip",
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "12-layer Cadence Allegro 17.2 board from G04 Layer headers (l1_primary..l12_secondary), through-hole (1-12) + blind (1-4, 9-12) drills, and IPC-D-356 netlist.",
+  "board_summary": {
+    "copper_layers": 12,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "fab/l1_primary.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "fab/l2_ground.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l3_signal.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } }
+    },
+    {
+      "path": "fab/l4_ground.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l5_power_analog.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l6_ground.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l7_power_digital.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l8_ground.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 8, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l9_power_dvdd1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 9, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l10_signal.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 10, "side": "Inner", "kind": "Signal" } }
+    },
+    {
+      "path": "fab/l11_ground.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 11, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "fab/l12_secondary.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 12, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "fab/mask_prm.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "fab/mask_sec.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "fab/paste_prm.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "fab/paste_sec.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "fab/silk_prm.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "fab/silk_sec.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "fab/assy1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "fab/fab1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "fab/fab2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "fab/ncdrill-1-12.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "fab/ncdrill-1-4.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": { "Blind": { "from": 1, "to": 4 } }, "kind": "Drill" } }
+    },
+    {
+      "path": "fab/ncdrill-9-12.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": { "Blind": { "from": 9, "to": 12 } }, "kind": "Drill" } }
+    },
+    {
+      "path": "fab/20_049648e-ipc356.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "fab/art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "fab/nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "fab/ncdrill.log",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "fab/photo.log",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "fab/Read_Me.1",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "fab/Read_Me.2",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

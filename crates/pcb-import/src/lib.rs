@@ -7,6 +7,7 @@
 
 pub mod allegro;
 pub mod classify;
+pub mod corpus;
 pub mod excellon;
 pub mod gbrjob;
 pub mod gerber;

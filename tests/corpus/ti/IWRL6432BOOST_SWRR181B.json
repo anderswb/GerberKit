@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "id": "ti/IWRL6432BOOST_SWRR181B",
+  "archive": "samples/eval-kits/ti/IWRL6432BOOST_SWRR181B.zip",
+  "nested_path": "swrr181a/swrr181/3 - Fabrication B",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "8-layer IWRL6432BOOST Rev B (PROC117B_PCB); Altium 22.11.1 Gerber X2 TF.FilePolarity headers (Positive copper/silk/paste/mechanical, Negative GTS/GBS solder masks), PTH/NPTH/slot/rect Excellon drills + BoardEdgeRout.TXT NC rout, and IPC-D-356A netlist. No standalone .GM1 outline Gerber (edge rout in BoardEdgeRout.TXT and M1 embedded in Gerbers).",
+  "board_summary": {
+    "copper_layers": 8,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.G1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.G2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.G3",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.G4",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.G5",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Inner", "kind": "Signal" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.G6",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 8, "side": "Bottom", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.GM",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB-RoundHoles-Plated.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB-RoundHoles-NonPlated.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB-SlotHoles-Plated.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB-RectHoles-Plated.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB-BoardEdgeRout.TXT",
+      "include": true,
+      "kind": "NcRout",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Rout" } }
+    },
+    {
+      "path": "IPC-D-356A Netlist/PROC117B_IPC-D-356A Netlist.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/PROC117B_PCB.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

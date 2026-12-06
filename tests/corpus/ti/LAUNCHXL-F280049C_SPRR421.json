@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "id": "ti/LAUNCHXL-F280049C_SPRR421",
+  "archive": "samples/eval-kits/ti/LAUNCHXL-F280049C_SPRR421.zip",
+  "nested_path": "LAUNCHXL-F280049C/RevB/MCU025B_gerber/GerberNCdrills",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "6-layer C2000 LaunchPad; selected RevB (MCU025B) over RevA (MCU025A). Altium Designer 18.1.9 Gerber + Excellon round/slot drills; stackup from EXTREP/LDP (GTL, G1=GND, G2=Middle Signal, G3=PWR, G4=GND2, GBL) and REP (GM10=M10 Fab Notes). No TF.FilePolarity headers in AD 18.1.9 output.",
+  "board_summary": {
+    "copper_layers": 6,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "MCU025B.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "MCU025B.G1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "MCU025B.G2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } }
+    },
+    {
+      "path": "MCU025B.G3",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "MCU025B.G4",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "MCU025B.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "MCU025B.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "MCU025B.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "MCU025B.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "MCU025B.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "MCU025B.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "MCU025B.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "MCU025B.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } }
+    },
+    {
+      "path": "MCU025B.GM10",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "MCU025B.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "MCU025B.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "MCU025B-RoundHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "MCU025B-SlotHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "MCU025B.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU025B-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU025B.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU025B.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU025B.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU025B.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU025B.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

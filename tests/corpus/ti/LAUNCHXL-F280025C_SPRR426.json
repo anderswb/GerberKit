@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "id": "ti/LAUNCHXL-F280025C_SPRR426",
+  "archive": "samples/eval-kits/ti/LAUNCHXL-F280025C_SPRR426.zip",
+  "nested_path": "sprr426/LAUNCHXL-F280025C/RevB/MCU089B_gerber/GerberNCdrills",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "4-layer C2000 LaunchPad; selected RevB (MCU089B) over RevA (MCU089A). Altium Designer 20.1.14 Gerber + Excellon round/slot drills; stackup from EXTREP/LDP (GTL, G1=GND, G2=PWR, GBL) and outline from REP (GM1=M1 Board Outline).",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "MCU089B.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.G1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.G2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "MCU089B.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "MCU089B.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "MCU089B.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU089B-RoundHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "MCU089B-SlotHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "MCU089B.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU089B-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU089B.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU089B.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU089B.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU089B.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU089B.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

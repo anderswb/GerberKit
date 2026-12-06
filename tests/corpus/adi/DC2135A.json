@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "adi/DC2135A",
+  "archive": "samples/eval-kits/adi/DC2135A.zip",
+  "nested_path": "DC2135A1-GBR.ZIP",
+  "status": "agent_labeled",
+  "eda_tool": "PADS",
+  "notes": "4-layer PADS board (DC2135A1-1..4) with TM/BM, TP/BP, TS/BS, FAB, and drl01 inside DC2135A1-GBR.ZIP.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "DC2135A1-1.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "DC2135A1-2.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "DC2135A1-3.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "DC2135A1-4.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "DC2135A1-TM.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "DC2135A1-BM.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "DC2135A1-TP.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "DC2135A1-BP.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "DC2135A1-TS.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "DC2135A1-BS.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "DC2135A1-FAB.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "DC2135A1-drl01.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "DC2135A1-drl01.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "DC2135A1-drl01.lst",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

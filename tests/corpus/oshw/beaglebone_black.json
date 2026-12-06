@@ -1,0 +1,149 @@
+{
+  "schema_version": 1,
+  "id": "oshw/beaglebone_black",
+  "archive": "samples/eval-kits/beaglebone_black.zip",
+  "nested_path": null,
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "6-layer Cadence Allegro 17.2 board (BeagleBone Black RevC) in beaglebone-black-master/MFG/; explicit G04 Layer: records, Excellon drill + .rou rout, and companion art_param/nc_param files.",
+  "board_summary": {
+    "copper_layers": 6,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "beaglebone-black-master/MFG/lyr1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/lyr2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/lyr3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/lyr4.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/lyr5.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/lyr6.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/smc.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/sms.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/tslk.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/bslk.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/spc.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/sps.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/fab.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/BeagleBone Black_PCB_RevC_no_logo_210401-1-6.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/BeagleBone Black_PCB_RevC_no_logo_210401_1-6.rou",
+      "include": true,
+      "kind": "NcRout",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Rout" } }
+    },
+    {
+      "path": "beaglebone-black-master/MFG/art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "beaglebone-black-master/MFG/art_param.txt,1",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "beaglebone-black-master/MFG/nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "beaglebone-black-master/MFG/nc_param.txt,1",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "beaglebone-black-master/MFG/nc_tools_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "beaglebone-black-master/MFG/ncroutebits_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

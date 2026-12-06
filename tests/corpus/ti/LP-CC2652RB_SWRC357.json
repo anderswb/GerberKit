@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "id": "ti/LP-CC2652RB_SWRC357",
+  "archive": "samples/eval-kits/ti/LP-CC2652RB_SWRC357.zip",
+  "nested_path": null,
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "4-layer LaunchPad (MCU067B) from Cadence Allegro 17.2-S041. Uses archive root (nested_path: null) so both GerberNCdrills/*.art and IPC/MCU067B.ipc are included. Archive has no Excellon .drl file (only MCU067B_drill.art drill drawing and ncdrill.log) and no dedicated outline file.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": false,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "GerberNCdrills/MCU067B_Top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_Layer2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_Layer3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_Bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_soldmask_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_soldmask_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_silk_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_silk_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_paste_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_paste_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_assembly_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_assembly_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_drill.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "IPC/MCU067B.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_pick_and_place.txt",
+      "include": false,
+      "kind": "PickAndPlace",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_ncdrill.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MCU067B_photoplot.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

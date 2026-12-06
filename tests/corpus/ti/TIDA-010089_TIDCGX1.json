@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "id": "ti/TIDA-010089_TIDCGX1",
+  "archive": "samples/eval-kits/ti/TIDA-010089_TIDCGX1.zip",
+  "nested_path": "Gerber_NCdrills_IPC",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "4-layer Altium Designer 23.1.1 export (Top Layer1, Layer2(AGND), Layer3(PWR), Bottom Layer4) with X2 TF.FilePolarity headers, metric Excellon drill, and IPC-D-356 netlist.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "TIDA-010089E1.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.G1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.G2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "TIDA-010089E1.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "TIDA-010089E1.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GM2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GM9",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "TIDA-010089E1.GM10",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GM12",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "TIDA-010089E1.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "TIDA-010089E1.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "TIDA-010089E1.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "TIDA-010089E1.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "TIDA-010089E1-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "TIDA-010089E1.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "TIDA-010089E1.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "TIDA-010089E1.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "TIDA-010089E1.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "TIDA-010089E1.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

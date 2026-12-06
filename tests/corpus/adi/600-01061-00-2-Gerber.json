@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "id": "adi/600-01061-00-2-Gerber",
+  "archive": "samples/eval-kits/adi/600-01061-00-2-Gerber.zip",
+  "nested_path": null,
+  "status": "agent_labeled",
+  "eda_tool": "PADS",
+  "notes": "2-layer PADS 9.5 board (METAL-01, METAL-02) with top mask/paste/silk, fab drawing, plated drill, and CAMCAD IPC-D-356A netlist.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "METAL-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "METAL-02.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "SOLDERMASK-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "PASTEMASK-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "SILKSCREEN-01.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "FABRICATION.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "NC-Drill.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "600-01061-00-2.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "APERTURE.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "NC-Drill.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "NC-Drill.lst",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "600-01061-00-2.pcb",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "600-01061-00-2.asc",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "600-01061-00-2.gwk",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

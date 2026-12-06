@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "adi/964A",
+  "archive": "samples/eval-kits/adi/964A.zip",
+  "nested_path": "DC964A GERBER.zip",
+  "status": "agent_labeled",
+  "eda_tool": "PADS",
+  "notes": "4-layer PADS Layout 2004 board (top, lay2, lay3, bottom) with masks, paste, silk, fab drawing, and combined drill inside DC964A GERBER.zip.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "DC964A REV4 GERBER/top.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/lay2.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/lay3.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/bottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/smtop.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "DC964A REV4 GERBER/smbottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "DC964A REV4 GERBER/pmtop.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/pmbottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/sstop.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/ssbottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/fab.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "DC964A REV4 GERBER/drl01.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "DC964A REV4 GERBER/drl01.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "DC964A REV4 GERBER/drl01.lst",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

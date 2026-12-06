@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "id": "adi/DC1936A",
+  "archive": "samples/eval-kits/adi/DC1936A.zip",
+  "nested_path": "DC1936A2-GBR.ZIP",
+  "status": "agent_labeled",
+  "eda_tool": "PADS",
+  "notes": "6-layer PADS VX.0 board (TOP, LAYER2..LAYER6) with SMTOP/SMBOTTOM, PMTOP/PMBOTTOM, SILKTOP/SILKBOTTOM, DRILLDRAWING, and drl001 inside DC1936A2-GBR.ZIP.",
+  "board_summary": {
+    "copper_layers": 6,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "TOP.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "LAYER2.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "LAYER3.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "LAYER4.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "LAYER5.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "LAYER6.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "SMTOP.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "SMBOTTOM.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "PMTOP.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "PMBOTTOM.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "SILKTOP.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "SILKBOTTOM.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "DRILLDRAWING.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "drl001.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "drl001.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "drl001.lst",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

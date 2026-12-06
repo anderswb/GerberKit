@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "ti/SK-AM62_SPRR448",
+  "archive": "samples/eval-kits/ti/SK-AM62_SPRR448.zip",
+  "nested_path": "SK-AM62 Design files/E2 revision/Assembly Files/PROC114E2_STNL.zip",
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "Cadence Allegro 16.6-2015-S108. Full 10-layer fab packages in E1/E2 are ODB++ .tgz archives (PROC114E1_odbgbr.tgz, PROC114E2_ODBGBR.tgz), and E3 Assembly/PROC114E3_STL omits COMP.art; selected E2 PROC114E2_STNL.zip as the primary standalone Gerber set (outer copper COMP/SOLD, solder masks, silkscreens, paste masks; no inner layers or drill).",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": false,
+    "has_drill": false,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "COMP.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "SOLD.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "TMSK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "BMSK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "TSLK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "BSLK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "TPST.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "BPST.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "art_aper.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

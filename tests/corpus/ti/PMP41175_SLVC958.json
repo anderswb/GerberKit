@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "id": "ti/PMP41175_SLVC958",
+  "archive": "samples/eval-kits/ti/PMP41175_SLVC958.zip",
+  "nested_path": "Gerber_NCdrills_IPC",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "Altium Designer 24.10.1 Gerber + Excellon + IPC-D-356 export (PMP41175E1). EXTREP and folder contents only include 2 copper Gerbers (.GTL, .GBL), although .ipc and .LDP reference a 6-layer stackup (g1..g4 omitted from export). GM12 confirmed as M12 Stackup via REP.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 50
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "PMP41175E1.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "PMP41175E1.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "PMP41175E1.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GM12",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "PMP41175E1.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PMP41175E1.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "PMP41175E1.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "PMP41175E1.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PMP41175E1-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PMP41175E1.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PMP41175E1.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PMP41175E1.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PMP41175E1.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PMP41175E1.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CAMtastic1.Cam",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

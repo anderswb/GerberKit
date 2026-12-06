@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "id": "ti/TIDC-01002_tidcdm7",
+  "archive": "samples/eval-kits/ti/TIDC-01002_tidcdm7.zip",
+  "nested_path": "Gerbers/CC3220x_Gerbers.zip",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "Picked CC3220x_Gerbers.zip (complete 4-layer Altium WCS002A Gerber + plated/non-plated/slot Excellon + IPC-D-356A + ODB++ package; CC1310LP_Gerber.zip and CC1350LP_Gerber.zip lack drill files). Stackup (TOP, GND, PWR, BOTTOM) confirmed by WCS002A.ipc and odb; GM5=AST, GM6=ASB per .EXTREP (M1 Board Outline merged on GM5).",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.G1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.G2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GM5",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GM6",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A-RoundHoles-Plated.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A-RoundHoles-NonPlated.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A-SlotHoles-Plated.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.DRL",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC3220x_Gerbers/GerberNCdrills/WCS002A.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

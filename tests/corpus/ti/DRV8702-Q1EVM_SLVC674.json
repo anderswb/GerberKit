@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "id": "ti/DRV8702-Q1EVM_SLVC674",
+  "archive": "samples/eval-kits/ti/DRV8702-Q1EVM_SLVC674.zip",
+  "nested_path": "DRV8702-Q1EVM Design Files/MDBU013A_MANUFACTURING_FILES.zip",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "2-layer DRV8702-Q1EVM (MDBU013A); Altium Gerber + 2:5 inch PTH Excellon drill + IPC-D-356A netlist inside MDBU013A_MANUFACTURING_FILES.zip (stackup confirmed by EXTREP, LDP, Layer_Physical_Order 1..2, and IPC stackup).",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GM2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GM9",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Other" }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GM10",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GM12",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/MDBU013A_IPC-D-356A Netlist/MDBU013A_MDBU013A_IPC-D-356A Netlist.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MDBU013A_MANUFACTURING_FILES/GerberNCdrills/MDBU013A.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

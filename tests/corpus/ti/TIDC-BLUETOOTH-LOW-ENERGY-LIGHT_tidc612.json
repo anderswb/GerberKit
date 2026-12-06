@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "id": "ti/TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612",
+  "archive": "samples/eval-kits/ti/TIDC-BLUETOOTH-LOW-ENERGY-LIGHT_tidc612.zip",
+  "nested_path": "CC2540T_BLE_Light_2_0_0/PCB",
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "2-layer Cadence Allegro 16.6 export (BLElight.brd) under CC2540T_BLE_Light_2_0_0/PCB with Gerber/, plated and non-plated Drill/, and companion art_param.txt / nc_param.txt.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "Gerber/Top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "Gerber/Bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "Gerber/soldmask_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "Gerber/soldmask_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "Gerber/silk_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "Gerber/silk_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "Gerber/paste_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Gerber/paste_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Gerber/assembly_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Gerber/assembly_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "Gerber/drill.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "Drill/drill-1-2.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "Drill/drill-1-2-np.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "Gerber/art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Gerber/photoplot.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Drill/nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Drill/nc_tools_auto.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Drill/ncdrill.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PCB-info.txt",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

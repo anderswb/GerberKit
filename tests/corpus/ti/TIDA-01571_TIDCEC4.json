@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "id": "ti/TIDA-01571_TIDCEC4",
+  "archive": "samples/eval-kits/ti/TIDA-01571_TIDCEC4.zip",
+  "nested_path": "DLPDLCR3010EVM_G2_MainBoard_Fab_RevB/TIDLP-111829-02DLPDLCR3010EVM_G2_Main_RevB_GERBERS.zip",
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "Picked primary MainBoard (8-layer Cadence Allegro 16.6 export with outline, panel, through-hole drill, and IPC-D-356A netlist); archive also contains 6-layer DisplayBoard in 2515138_revB-GERBERS.zip.",
+  "board_summary": {
+    "copper_layers": 8,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L4.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L5.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L6.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L7.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_L8.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 8, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_M1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_M2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_P1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_P2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_S1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_S2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_OUTLINE.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_PANEL.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Array" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "DLPDLCR3010EVM_G2_MainB_FAB.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "TIDLP-111829-02DLPDLCR3010EVM_G2_Main_RevB_8_24_17-1-8.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "TIDLP-111829-02DLPDLCR3010EVM_G2_Main_RevB_8_24_17.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

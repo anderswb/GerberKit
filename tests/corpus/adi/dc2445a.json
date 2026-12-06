@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "id": "adi/dc2445a",
+  "archive": "samples/eval-kits/adi/dc2445a.zip",
+  "nested_path": "DC2445A_post/DC2445A-1-GBR.ZIP",
+  "status": "agent_labeled",
+  "eda_tool": "PADS",
+  "notes": "4-layer PADS VX.1.1 board (DC2445A-1); Layer1..Layer4 copper, named mask/silk/paste/assembly/fab .pho, Drill.drl, and IPC-D-356 netlist.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "Layer1.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "Layer2.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "Layer3.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "Layer4.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "SoldermaskTop.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "SoldermaskBottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "SilkscreenTop.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "SilkscreenBottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "PastemaskTop.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "PastemaskBottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "AssemblyTop.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "AssemblyBottom.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "FabDrawing.pho",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "Drill.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "DC2445A-1.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "Drill.lst",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Drill.rep",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

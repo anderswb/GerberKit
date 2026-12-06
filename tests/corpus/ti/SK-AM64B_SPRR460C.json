@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "id": "ti/SK-AM64B_SPRR460C",
+  "archive": "samples/eval-kits/ti/SK-AM64B_SPRR460C.zip",
+  "nested_path": "PROC100A/4_Gerber/274X/PROC100A_RS274X.zip",
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "10-layer SK-AM64B Starter Kit (PROC100A). Cadence Allegro 16.6-P004 RS-274X Gerbers + Excellon drill + IPC-D-356 netlist; stackup from ReadMe.txt and G04 Layer comments (TOP, L02_GND1..L09_GND4, BOTTOM).",
+  "board_summary": {
+    "copper_layers": 10,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "PROC100A_RS274X/COMP.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "PROC100A_RS274X/GND1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "PROC100A_RS274X/SIG1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Signal" } }
+    },
+    {
+      "path": "PROC100A_RS274X/GND2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "PROC100A_RS274X/PWR1.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 5, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "PROC100A_RS274X/PWR2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 6, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "PROC100A_RS274X/GND3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 7, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "PROC100A_RS274X/SIG2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 8, "side": "Inner", "kind": "Signal" } }
+    },
+    {
+      "path": "PROC100A_RS274X/GND4.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 9, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "PROC100A_RS274X/SOLD.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 10, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "PROC100A_RS274X/TMSK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "PROC100A_RS274X/BMSK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "PROC100A_RS274X/TSLK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "PROC100A_RS274X/BSLK.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "PROC100A_RS274X/TPST.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "PROC100A_RS274X/BPST.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "PROC100A_RS274X/TASY.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PROC100A_RS274X/BASY.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "PROC100A_RS274X/FAB.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "PROC100A_RS274X/PROC100A_BRD-1-10.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "PROC100A_RS274X/PROC100A_BRD.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "PROC100A_RS274X/art_aper.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PROC100A_RS274X/ncdrill.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PROC100A_RS274X/ReadMe.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "PROC100A_RS274X/PROC100A_BRD.alg",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

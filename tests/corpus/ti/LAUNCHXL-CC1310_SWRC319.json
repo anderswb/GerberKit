@@ -1,0 +1,137 @@
+{
+  "schema_version": 1,
+  "id": "ti/LAUNCHXL-CC1310_SWRC319",
+  "archive": "samples/eval-kits/ti/LAUNCHXL-CC1310_SWRC319.zip",
+  "nested_path": "swrc319/PCB",
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "4-layer LAUNCHXL-CC1310; Cadence Allegro 17.2 RS-274X .art films (G04 Layer: headers identify ETCH/TOP, ETCH/L2, ETCH/L3, ETCH/BOTTOM, masks, silk, paste, assembly, drill drawing; outline embedded on films) + metric 4:4 PTH and NPTH Excellon drills.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_Top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_Layer2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_Layer3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_Bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_soldmask_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_soldmask_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_silk_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_silk_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_paste_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_paste_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_assembly_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_assembly_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "Gerber/LAUNCHXL-CC1310_drill.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "Drill/LAUNCHXL-CC1310-1-4.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "Drill/LAUNCHXL-CC1310-1-4-np.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "Gerber/art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Gerber/photoplot.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Drill/nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Drill/ncdrill.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

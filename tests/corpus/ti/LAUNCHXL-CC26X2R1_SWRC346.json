@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "id": "ti/LAUNCHXL-CC26X2R1_SWRC346",
+  "archive": "samples/eval-kits/ti/LAUNCHXL-CC26X2R1_SWRC346.zip",
+  "nested_path": null,
+  "status": "agent_labeled",
+  "eda_tool": "Allegro",
+  "notes": "4-layer LAUNCHXL-CC26X2R1 (WCS037B/C); Cadence Allegro 17.2 RS-274X .art films (G04 Layer: headers identify ETCH/TOP, ETCH/L2, ETCH/L3, ETCH/BOTTOM, masks, silk, paste, assembly, drill drawing; outline embedded on films), metric 3:5 PTH and NPTH Excellon drills, and IPC-D-356A netlist.",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": false,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "GerberNCdrills/WCS037C_Top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_Layer2.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_Layer3.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_Bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_soldmask_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_soldmask_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_silk_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_silk_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_paste_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_paste_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_assembly_top.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_assembly_bottom.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Assembly" }
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_drill.art",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "GerberNCdrills/WCS037B_1-4.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "GerberNCdrills/WCS037B_1-4-np.drl",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": false, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "IPC/WCS037C.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_art_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/WCS037C_nc_param.txt",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/WCS037B_ncdrill.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/WCS037B_photoplot.log",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

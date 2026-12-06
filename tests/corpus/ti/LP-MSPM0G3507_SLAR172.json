@@ -1,0 +1,199 @@
+{
+  "schema_version": 1,
+  "id": "ti/LP-MSPM0G3507_SLAR172",
+  "archive": "samples/eval-kits/ti/LP-MSPM0G3507_SLAR172.zip",
+  "nested_path": "LP-MSPM0G3507 Hardware Design Files/Production_Files_RevA/Project Outputs/Gerber_NCdrills_IPC",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "4-layer LaunchPad (MCU098A) from Altium Designer 22.2.1. Stackup from EXTREP/LDP/IPC (GTL, G1=VCC Layer, G2=GND Layer, GBL); mechanical layers confirmed via sibling ODB++ layer names and REP (GM1=M1BoardOutline, GM2=M2BoardDimensions, GM9=M9TitleSheet, GM10=M10FabNotes, GM12=M12Stackup).",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": true,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "MCU098A.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.G1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.G2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "MCU098A.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } },
+      "polarity": "Negative"
+    },
+    {
+      "path": "MCU098A.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GM2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GM9",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Other" }
+    },
+    {
+      "path": "MCU098A.GM10",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "MCU098A.GM12",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "MCU098A.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" },
+      "polarity": "Positive"
+    },
+    {
+      "path": "MCU098A-RoundHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "MCU098A-SlotHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "MCU098A.ipc",
+      "include": true,
+      "kind": "NetlistIpc356",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU098A.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU098A-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU098A.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU098A.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU098A.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU098A.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "MCU098A.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

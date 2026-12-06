@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "id": "ti/TIDC-CC2650RC_tidccc7",
+  "archive": "samples/eval-kits/ti/TIDC-CC2650RC_tidccc7.zip",
+  "nested_path": null,
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "2-layer Altium Designer export (CC2650RC_4MOD1106_rev1_6) from .EXTREP, .DRR, .LDP, and Layer_Physical_Order headers; GKO is board outline with circular cutouts, GPT/GPB are pad masters, and Pick Place CSV/TXT are excluded.",
+  "board_summary": {
+    "copper_layers": 2,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GKO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GM16",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GM25",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GM27",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GM28",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GPT",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Other" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GPB",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Other" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6-RoundHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6-SlotHoles.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "Pick Place for CC2650RC_4MOD1106_rev1_6.csv",
+      "include": false,
+      "kind": "PickAndPlace",
+      "role": "Unknown"
+    },
+    {
+      "path": "Pick Place for CC2650RC_4MOD1106_rev1_6.txt",
+      "include": false,
+      "kind": "PickAndPlace",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "CC2650RC_4MOD1106_rev1_6.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "Status Report.Txt",
+      "include": false,
+      "kind": "Unknown",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}

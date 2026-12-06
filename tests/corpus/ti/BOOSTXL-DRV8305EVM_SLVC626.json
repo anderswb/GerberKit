@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "id": "ti/BOOSTXL-DRV8305EVM_SLVC626",
+  "archive": "samples/eval-kits/ti/BOOSTXL-DRV8305EVM_SLVC626.zip",
+  "nested_path": "BOOSTXL-DRV8305EVM Design Files RevB/MDBU003A_GERBER_NCDRILL.zip",
+  "status": "agent_labeled",
+  "eda_tool": "Altium",
+  "notes": "4-layer BOOSTXL-DRV8305EVM (MDBU003AA); Altium 5/23/2016 Gerber + Excellon release in GerberNCdrills/ (inner layers .GP1 Ground Plane and .GP2 Power Plane per EXTREP and Layer_Physical_Order 1..4; ignores older 7/29/2015 nested MDBU003AA_Gerbers.zip).",
+  "board_summary": {
+    "copper_layers": 4,
+    "has_outline": true,
+    "has_drill": true,
+    "has_ipc356": false,
+    "min_total_primitives": 100
+  },
+  "files_match_mode": "subset",
+  "files": [
+    {
+      "path": "GerberNCdrills/MDBU003AA.GTL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 1, "side": "Top", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GP1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 2, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GP2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 3, "side": "Inner", "kind": "Plane" } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GBL",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Copper": { "index": 4, "side": "Bottom", "kind": null } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GTS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GBS",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "SolderMask": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GTO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Top", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GBO",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Silkscreen": { "side": "Bottom", "index": 1 } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GTP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Top" } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GBP",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Paste": { "side": "Bottom" } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GM1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Outline": { "edge_plated": false } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GM2",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Mechanical" }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GM9",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Other" }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GM10",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GM12",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "Fabrication" }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GD1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.GG1",
+      "include": true,
+      "kind": "Gerber",
+      "role": { "Drawing": "DrillMap" }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.TXT",
+      "include": true,
+      "kind": "NcDrill",
+      "role": { "Drill": { "plated": true, "span": "ThroughHole", "kind": "Drill" } }
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.apr",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA-macro.APR_LIB",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.DRR",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.EXTREP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.LDP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.REP",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    },
+    {
+      "path": "GerberNCdrills/MDBU003AA.RUL",
+      "include": false,
+      "kind": "CompanionParam",
+      "role": "Unknown"
+    }
+  ],
+  "warnings": {
+    "max_errors": 0
+  },
+  "preflight": null
+}
