@@ -1,4 +1,4 @@
-# Gerber Toolkit — Agent Instructions & Project Learnings
+# GerberKit — Agent Instructions & Project Learnings
 
 Authoritative design specs live in `docs/SPEC.md`, `docs/MILESTONE_1.md`, `docs/IPC356_SPEC.md`, `docs/PREFLIGHT_SPEC.md`, `docs/DIFF_SPEC.md`, `docs/SETTINGS_SPEC.md`, and `docs/CORPUS_TEST_SPEC.md`.
 Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid Workbench) are non-binding visual references only.

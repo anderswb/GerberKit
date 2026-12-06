@@ -1,5 +1,6 @@
 [package]
 name = "pcb-ui"
+description = "GerberKit — native Rust + wgpu PCB CAM viewer and verification workbench by A. Brandt Consult"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +11,7 @@ license.workspace = true
 workspace = true
 
 [[bin]]
-name = "gerber-toolkit"
+name = "gerberkit"
 path = "src/main.rs"
 
 [dependencies]
@@ -25,6 +26,7 @@ eframe.workspace = true
 egui.workspace = true
 egui_extras.workspace = true
 egui-wgpu.workspace = true
+image.workspace = true
 rfd.workspace = true
 serde.workspace = true
 toml.workspace = true

@@ -40,7 +40,7 @@ Fan out AI agents (or subagents) over the raw dossiers — **strictly without in
 
 #### Reusable Subagent Prompt Template
 ```text
-You are independently authoring ground-truth PCB layer classification manifests for `gerber-toolkit`.
+You are independently authoring ground-truth PCB layer classification manifests for `gerberkit`.
 DO NOT run `pcb-import` or read `crates/pcb-import/src/classify.rs`. Base every classification strictly on the raw archive dossier (filenames, folder paths, Gerber G04/%TF headers, .gbrjob, nc_param.txt, Excellon headers, and readme/fab notes).
 
 For each archive in your assigned batch:

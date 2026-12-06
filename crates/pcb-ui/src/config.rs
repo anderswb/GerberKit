@@ -270,9 +270,15 @@ pub struct RecentImport {
     pub paths: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserConfig {
+    #[serde(default = "default_true")]
+    pub show_welcome_on_startup: bool,
     pub keybindings: KeybindingsConfig,
     pub units: UnitsConfig,
     pub viewport: ViewportConfig,
@@ -281,15 +287,29 @@ pub struct UserConfig {
     pub recent_imports: Vec<RecentImport>,
 }
 
+impl Default for UserConfig {
+    fn default() -> Self {
+        Self {
+            show_welcome_on_startup: true,
+            keybindings: KeybindingsConfig::default(),
+            units: UnitsConfig::default(),
+            viewport: ViewportConfig::default(),
+            appearance: AppearanceConfig::default(),
+            layer_colors: LayerColorsConfig::default(),
+            recent_imports: Vec::new(),
+        }
+    }
+}
+
 const MAX_RECENT_IMPORTS: usize = 8;
 
 impl UserConfig {
-    /// OS-standard config directory (`%APPDATA%\gerber-toolkit\`, etc.).
+    /// OS-standard config directory (`%APPDATA%\gerberkit\`, etc.).
     pub fn config_dir() -> Option<PathBuf> {
-        ProjectDirs::from("", "", "gerber-toolkit").map(|dirs| dirs.config_dir().to_path_buf())
+        ProjectDirs::from("", "", "gerberkit").map(|dirs| dirs.config_dir().to_path_buf())
     }
 
-    /// OS-standard config file path (`%APPDATA%\gerber-toolkit\config.toml`, etc.).
+    /// OS-standard config file path (`%APPDATA%\gerberkit\config.toml`, etc.).
     pub fn config_path() -> Option<PathBuf> {
         Self::config_dir().map(|dir| dir.join("config.toml"))
     }
@@ -388,6 +408,7 @@ mod tests {
         let cfg = UserConfig::default();
         let encoded = toml::to_string_pretty(&cfg).expect("serialize config");
         let decoded: UserConfig = toml::from_str(&encoded).expect("deserialize config");
+        assert!(decoded.show_welcome_on_startup);
         assert_eq!(decoded.keybindings.fit_view, "F");
         assert_eq!(decoded.units.primary, DisplayUnit::Mm);
         assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);
@@ -424,6 +445,7 @@ theme = "light"
 default_layer_opacity = 0.75
 "#;
         let decoded: UserConfig = toml::from_str(legacy).expect("deserialize legacy config");
+        assert!(decoded.show_welcome_on_startup);
         assert_eq!(decoded.units.primary, DisplayUnit::Mil);
         assert_eq!(decoded.units.mm_decimals, 4);
         assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);

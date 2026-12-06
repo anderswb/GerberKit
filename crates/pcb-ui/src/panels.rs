@@ -1,4 +1,4 @@
-//! Hybrid Workbench UI panels: Layers, Drills & Apertures, Inspector, and Command/Jump Palette.
+//! Hybrid Workbench UI panels: Layers, Drills, Apertures, Inspector, and Command/Jump Palette.
 
 use std::collections::BTreeMap;
 
@@ -30,7 +30,7 @@ pub enum ToolHighlight {
     },
 }
 
-/// Actions emitted by the Layers panel back to [`GerberToolkitApp`].
+/// Actions emitted by the Layers panel back to [`GerberKitApp`].
 #[derive(Debug)]
 pub enum LayerPanelAction {
     Reorder { from: usize, to: usize },
@@ -429,19 +429,14 @@ impl DrillsAndAperturesStats {
     }
 }
 
-/// Draw the Drills & Apertures summary panel with "highlight all" and "Zoom to Next".
-/// Returns `Some(point_nm)` if the user clicked "Zoom to Next" on a highlighted tool/aperture.
-pub fn show_drills_and_apertures_panel(
+fn show_highlight_toolbar(
     ui: &mut egui::Ui,
     board: &Board,
-    stats: &DrillsAndAperturesStats,
     highlight: &mut ToolHighlight,
     highlighted_features: &[(usize, usize)],
     zoom_cursor: &mut usize,
 ) -> Option<PointNm> {
     let mut jump_to: Option<PointNm> = None;
-
-    ui.strong("Drills & Apertures");
     if *highlight != ToolHighlight::None {
         ui.horizontal(|ui| {
             ui.small(format!("{} highlighted", highlighted_features.len()));
@@ -462,6 +457,21 @@ pub fn show_drills_and_apertures_panel(
             }
         });
     }
+    jump_to
+}
+
+/// Draw the Drills summary panel with "highlight all" and "Zoom to Next".
+/// Returns `Some(point_nm)` if the user clicked "Zoom to Next" on a highlighted tool.
+pub fn show_drills_panel(
+    ui: &mut egui::Ui,
+    board: &Board,
+    stats: &DrillsAndAperturesStats,
+    highlight: &mut ToolHighlight,
+    highlighted_features: &[(usize, usize)],
+    zoom_cursor: &mut usize,
+) -> Option<PointNm> {
+    ui.strong("Drills");
+    let jump_to = show_highlight_toolbar(ui, board, highlight, highlighted_features, zoom_cursor);
     ui.separator();
 
     let drill_stats = &stats.drill_stats;
@@ -479,10 +489,11 @@ pub fn show_drills_and_apertures_panel(
             ui.add_space(4.0);
         }
 
-        ui.collapsing(format!("Drill Tools ({})", drill_stats.len()), |ui| {
-            if drill_stats.is_empty() {
-                ui.weak("No drill tools found.");
-            }
+        if drill_stats.is_empty() {
+            ui.weak("No drill tools found.");
+        } else {
+            ui.small(format!("Drill Tools ({})", drill_stats.len()));
+            ui.add_space(2.0);
             for (&(dia_nm, plated), &(hits, slots, span)) in drill_stats {
                 let target = ToolHighlight::DrillDiameter {
                     diameter_nm: dia_nm,
@@ -506,37 +517,58 @@ pub fn show_drills_and_apertures_panel(
                     *zoom_cursor = 0;
                 }
             }
-        });
+        }
+    });
 
-        ui.add_space(6.0);
-        ui.collapsing("Gerber Apertures", |ui| {
-            for (layer_idx, layer) in board.layers.iter().enumerate() {
-                if layer.apertures.is_empty() {
-                    continue;
-                }
-                let counts = stats
-                    .aperture_flash_counts
-                    .get(layer_idx)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                ui.collapsing(format!("{} ({})", layer.name, layer.apertures.len()), |ui| {
-                    for (ap_idx, ap) in layer.apertures.iter().enumerate() {
-                        let target = ToolHighlight::Aperture {
-                            layer_idx,
-                            aperture_id: ap.id,
-                        };
-                        let selected = *highlight == target;
-                        let desc = aperture_summary(&ap.shape);
-                        let cnt = counts.get(ap_idx).copied().unwrap_or(0);
-                        let label = format!("D{}  {desc}  ({cnt}×)", ap.d_code);
-                        if ui.selectable_label(selected, label).clicked() {
-                            *highlight = if selected { ToolHighlight::None } else { target };
-                            *zoom_cursor = 0;
-                        }
-                    }
-                });
+    jump_to
+}
+
+/// Draw the Gerber Apertures summary panel with "highlight all" and "Zoom to Next".
+/// Returns `Some(point_nm)` if the user clicked "Zoom to Next" on a highlighted aperture.
+pub fn show_apertures_panel(
+    ui: &mut egui::Ui,
+    board: &Board,
+    stats: &DrillsAndAperturesStats,
+    highlight: &mut ToolHighlight,
+    highlighted_features: &[(usize, usize)],
+    zoom_cursor: &mut usize,
+) -> Option<PointNm> {
+    ui.strong("Apertures");
+    let jump_to = show_highlight_toolbar(ui, board, highlight, highlighted_features, zoom_cursor);
+    ui.separator();
+
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        let mut any_apertures = false;
+        for (layer_idx, layer) in board.layers.iter().enumerate() {
+            if layer.apertures.is_empty() {
+                continue;
             }
-        });
+            any_apertures = true;
+            let counts = stats
+                .aperture_flash_counts
+                .get(layer_idx)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            ui.collapsing(format!("{} ({})", layer.name, layer.apertures.len()), |ui| {
+                for (ap_idx, ap) in layer.apertures.iter().enumerate() {
+                    let target = ToolHighlight::Aperture {
+                        layer_idx,
+                        aperture_id: ap.id,
+                    };
+                    let selected = *highlight == target;
+                    let desc = aperture_summary(&ap.shape);
+                    let cnt = counts.get(ap_idx).copied().unwrap_or(0);
+                    let label = format!("D{}  {desc}  ({cnt}×)", ap.d_code);
+                    if ui.selectable_label(selected, label).clicked() {
+                        *highlight = if selected { ToolHighlight::None } else { target };
+                        *zoom_cursor = 0;
+                    }
+                }
+            });
+        }
+        if !any_apertures {
+            ui.weak("No Gerber apertures found.");
+        }
     });
 
     jump_to

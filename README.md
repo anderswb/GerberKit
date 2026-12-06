@@ -1,6 +1,12 @@
-# Gerber Toolkit
+<p align="left">
+  <img src="crates/pcb-ui/assets/gerberkit-icon.svg" alt="GerberKit Logo" width="64" height="64" />
+</p>
 
-A fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verification tool written in Rust (`wgpu` + `egui`), with a shared geometry core for interactive inspection and headless CI/CD checks.
+# GerberKit
+
+A fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verification workbench written in Rust (`wgpu` + `egui`), with a shared geometry core for interactive inspection and headless CI/CD checks.
+
+Developed by **Anders Brandt** at **A. Brandt Consult** and released as open source under `MIT OR Apache-2.0`.
 
 ## Documentation
 - **[Overall Technical Specification](docs/SPEC.md)** — Vision, architecture pillars, crate layout, and full roadmap (Milestones 1–4).
@@ -20,7 +26,7 @@ A fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verification
 | `crates/pcb-geom` | Shared 2D geometry & spatial engine (`i128` predicates, `i_overlay` `i64 ↔ i32` rebasing & two-step `G36/G37` normalization, `rstar` R-trees, `NetlistSpatialIndex`, ratsnest MST, vector-histogram registration, polarity-aware hit-testing, magnetic snapping, pairwise edge-to-edge gap) |
 | `crates/pcb-import` | Byte-oriented parsers for Gerber RS-274X/X2/X3, Cadence Allegro `.art`/sidecars, `.gbrjob`, Excellon/XNC/`.rou`, Pick-and-Place centroids, and IPC-D-356/356A/356B netlists + `.zip`/folder loader |
 | `crates/pcb-render` | `wgpu` 2D hybrid renderer (single-pass reverse-order `Stencil8` `1×` interactive / `4×` MSAA settled SDF + instanced macro/region pass, Realistic 2D PCB Preview channel-packed shader, Morton spatial chunking, cached blit, headless snapshot harness) |
-| `crates/pcb-ui` | Native `eframe`/`egui` desktop app (`gerber-toolkit`) with classic menu bar, Hybrid Workbench layout (Layers, Drills & Apertures, Nets & Test Points, Inspector with IPC-356 cross-referencing), Realistic 2D PCB Preview, test-point/ratsnest overlay, Import Review Dialog, and `config.toml` |
+| `crates/pcb-ui` | Native `eframe`/`egui` desktop app (`gerberkit`) with classic menu bar, Hybrid Workbench layout (Layers, Drills & Apertures, Nets & Test Points, Inspector with IPC-356 cross-referencing), Realistic 2D PCB Preview, test-point/ratsnest overlay, Import Review Dialog, and `config.toml` |
 
 ## Building & Running
 
@@ -35,3 +41,8 @@ cargo run -p pcb-ui
 ```
 
 > **Local Reference Fixtures (`reference/`):** Official Ucamco reference specs/test suites and third-party vendor evaluation kits live in `reference/` locally (gitignored) and are used automatically by local integration and golden-PNG tests when present on disk. Contributors can reproduce the exact same public EVM test harness using [scripts/README.md](scripts/README.md) and the manifest in [docs/SAMPLE_SOURCES.md](docs/SAMPLE_SOURCES.md).
+
+## Author & License
+
+Created by **Anders Brandt** — **A. Brandt Consult**.  
+Dual-licensed under either **MIT** or **Apache-2.0** at your option.

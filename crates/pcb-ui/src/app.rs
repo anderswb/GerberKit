@@ -1,4 +1,4 @@
-//! Hybrid Workbench `egui` desktop shell (`GerberToolkitApp`).
+//! Hybrid Workbench `egui` desktop shell (`GerberKitApp`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,14 +25,14 @@ use rayon::prelude::*;
 
 use crate::component::{expand_selection_group, resolve_component_selection};
 use crate::config::{DisplayUnit, FitMode, PanMode, ThemeMode, UserConfig};
-use crate::icons::{Icon, icon_button, icon_text_button, tinted_icon_button};
+use crate::icons::{Icon, app_logo, icon_button, icon_text_button, tinted_icon_button};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
     DrillsAndAperturesStats, InspectorAction, LayerPanelAction, LayerPreset, NcLayerSource,
     NetsPanelAction, NetsPanelFilter, PaletteAction, ToolHighlight, apply_layer_preset,
     collect_highlighted_features, format_selected_feature_summary, primitive_kind_title,
-    show_command_palette, show_drills_and_apertures_panel, show_inspector_panel, show_layers_panel,
-    show_nets_panel,
+    show_apertures_panel, show_command_palette, show_drills_panel, show_inspector_panel,
+    show_layers_panel, show_nets_panel,
 };
 use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
 use crate::viewport::{
@@ -44,7 +44,8 @@ use crate::viewport::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LeftTab {
     Layers,
-    DrillsAndApertures,
+    Drills,
+    Apertures,
     Nets,
 }
 
@@ -71,7 +72,7 @@ struct CompletedImport {
     mode: ImportMode,
 }
 
-pub struct GerberToolkitApp {
+pub struct GerberKitApp {
     config: UserConfig,
     board: Option<Arc<Board>>,
     board_gen: u64,
@@ -116,6 +117,8 @@ pub struct GerberToolkitApp {
     settings_dialog: SettingsDialogState,
     shortcuts_modal_open: bool,
     about_modal_open: bool,
+    welcome_modal_open: bool,
+    welcome_dont_show_again: bool,
     gpu_info: Option<wgpu::AdapterInfo>,
     status_toast: Option<(String, Instant)>,
 
@@ -160,9 +163,12 @@ pub struct GerberToolkitApp {
     import_dialog: ImportDialogState,
 }
 
-impl GerberToolkitApp {
+impl GerberKitApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         egui_extras::install_image_loaders(&cc.egui_ctx);
+        cc.egui_ctx.all_styles_mut(|style| {
+            style.interaction.selectable_labels = false;
+        });
         let gpu_info = init_gpu_resource(cc);
 
         let (config, config_warning) = UserConfig::load();
@@ -178,6 +184,8 @@ impl GerberToolkitApp {
         }
 
         let initial_render_mode = config.appearance.default_render_mode.to_render_mode();
+        let welcome_modal_open = config.show_welcome_on_startup;
+        let welcome_dont_show_again = !config.show_welcome_on_startup;
 
         Self {
             config,
@@ -216,6 +224,8 @@ impl GerberToolkitApp {
             settings_dialog: SettingsDialogState::default(),
             shortcuts_modal_open: false,
             about_modal_open: false,
+            welcome_modal_open,
+            welcome_dont_show_again,
             gpu_info,
             status_toast: None,
             overlap_stack: Vec::new(),
@@ -753,8 +763,20 @@ impl GerberToolkitApp {
         self.settings_dialog.open
             || self.shortcuts_modal_open
             || self.about_modal_open
+            || self.welcome_modal_open
             || self.palette_open
             || self.import_dialog.open
+    }
+
+    fn dismiss_welcome_modal(&mut self) {
+        self.welcome_modal_open = false;
+        let new_show = !self.welcome_dont_show_again;
+        if self.config.show_welcome_on_startup != new_show {
+            self.config.show_welcome_on_startup = new_show;
+            if let Err(err) = self.config.save() {
+                tracing::warn!("Failed to save welcome screen preference: {err}");
+            }
+        }
     }
 
     fn begin_camera_roam(&mut self, ctx: &egui::Context, anchor_pos: Pos2) {
@@ -905,6 +927,8 @@ impl GerberToolkitApp {
                 // handled
             } else if self.shortcuts_modal_open {
                 self.shortcuts_modal_open = false;
+            } else if self.welcome_modal_open {
+                self.dismiss_welcome_modal();
             } else if self.about_modal_open {
                 self.about_modal_open = false;
             } else if self.palette_open {
@@ -1479,9 +1503,14 @@ impl GerberToolkitApp {
                 }
 
                 ui.separator();
-                if ui.button("Drills & Apertures").clicked() {
+                if ui.button("Drills").clicked() {
                     ui.close();
-                    self.left_tab = LeftTab::DrillsAndApertures;
+                    self.left_tab = LeftTab::Drills;
+                    self.left_drawer_open = true;
+                }
+                if ui.button("Apertures").clicked() {
+                    ui.close();
+                    self.left_tab = LeftTab::Apertures;
                     self.left_drawer_open = true;
                 }
             });
@@ -1514,7 +1543,12 @@ impl GerberToolkitApp {
                 }
 
                 ui.separator();
-                if ui.button("About Gerber Toolkit").clicked() {
+                if ui.button("Welcome Screen").clicked() {
+                    ui.close();
+                    self.welcome_dont_show_again = !self.config.show_welcome_on_startup;
+                    self.welcome_modal_open = true;
+                }
+                if ui.button("About GerberKit").clicked() {
                     ui.close();
                     self.about_modal_open = true;
                 }
@@ -1588,19 +1622,101 @@ impl GerberToolkitApp {
         self.shortcuts_modal_open = open;
     }
 
+    fn show_welcome_modal(&mut self, ctx: &egui::Context) {
+        if !self.welcome_modal_open {
+            return;
+        }
+        let mut open = self.welcome_modal_open;
+        let mut ok_clicked = false;
+        egui::Window::new("Welcome to GerberKit")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size(egui::vec2(460.0, 0.0))
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(app_logo(64.0));
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("GerberKit").size(22.0).strong());
+                        ui.label(format!(
+                            "Version {} · A. Brandt Consult",
+                            env!("CARGO_PKG_VERSION")
+                        ));
+                        ui.weak("Developed by Anders Brandt");
+                    });
+                });
+
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(4.0);
+
+                ui.label(
+                    "Native Rust + wgpu PCB CAM viewer, inspector, and verification workbench \
+                     for Gerber, Excellon/XNC, and IPC-D-356 manufacturing packages.",
+                );
+
+                ui.add_space(8.0);
+                egui::Frame::group(ui.style())
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.strong("Notice & Disclaimer");
+                        ui.add_space(3.0);
+                        ui.label(
+                            egui::RichText::new(
+                                "This software is provided free of charge as open-source software \
+                                 (MIT OR Apache-2.0) and is provided \"AS IS\", without warranty \
+                                 of any kind, express or implied, including but not limited to \
+                                 warranties of merchantability, fitness for a particular purpose, \
+                                 or non-infringement. Always verify critical manufacturing files \
+                                 against your PCB fabricator's final engineering review.",
+                            )
+                            .small(),
+                        );
+                    });
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.welcome_dont_show_again, "Don't show this again");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(egui::Button::new("OK").min_size(egui::vec2(88.0, 26.0)))
+                            .clicked()
+                        {
+                            ok_clicked = true;
+                        }
+                    });
+                });
+            });
+
+        if ok_clicked || !open {
+            self.dismiss_welcome_modal();
+        }
+    }
+
     fn show_about_modal(&mut self, ctx: &egui::Context) {
         if !self.about_modal_open {
             return;
         }
         let mut open = self.about_modal_open;
-        egui::Window::new("About Gerber Toolkit")
+        egui::Window::new("About GerberKit")
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.heading("Gerber Toolkit");
-                ui.weak(format!("Version {}", env!("CARGO_PKG_VERSION")));
+                ui.horizontal(|ui| {
+                    ui.add(app_logo(56.0));
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("GerberKit").size(20.0).strong());
+                        ui.weak(format!(
+                            "Version {} · A. Brandt Consult",
+                            env!("CARGO_PKG_VERSION")
+                        ));
+                    });
+                });
                 ui.add_space(6.0);
                 ui.label("Native Rust + wgpu PCB CAM viewer, inspector, and verification workbench.");
                 ui.separator();
@@ -1608,6 +1724,18 @@ impl GerberToolkitApp {
                     .num_columns(2)
                     .spacing([16.0, 4.0])
                     .show(ui, |ui| {
+                        ui.weak("Author:");
+                        ui.label("Anders Brandt");
+                        ui.end_row();
+
+                        ui.weak("Publisher:");
+                        ui.label("A. Brandt Consult");
+                        ui.end_row();
+
+                        ui.weak("License:");
+                        ui.label("MIT OR Apache-2.0");
+                        ui.end_row();
+
                         if let Some(info) = &self.gpu_info {
                             ui.weak("GPU Adapter:");
                             ui.monospace(&info.name);
@@ -1641,7 +1769,7 @@ impl GerberToolkitApp {
     }
 }
 
-impl eframe::App for GerberToolkitApp {
+impl eframe::App for GerberKitApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
 
@@ -2003,13 +2131,24 @@ impl eframe::App for GerberToolkitApp {
                     }
                     if rail_tab(
                         ui,
-                        self.left_drawer_open && self.left_tab == LeftTab::DrillsAndApertures,
+                        self.left_drawer_open && self.left_tab == LeftTab::Drills,
                         "DRL",
-                        "Drills & Apertures",
+                        "Drills",
                     )
                     .clicked()
                     {
-                        self.left_tab = LeftTab::DrillsAndApertures;
+                        self.left_tab = LeftTab::Drills;
+                        self.left_drawer_open = true;
+                    }
+                    if rail_tab(
+                        ui,
+                        self.left_drawer_open && self.left_tab == LeftTab::Apertures,
+                        "APR",
+                        "Apertures",
+                    )
+                    .clicked()
+                    {
+                        self.left_tab = LeftTab::Apertures;
                         self.left_drawer_open = true;
                     }
                     if rail_tab(
@@ -2082,7 +2221,8 @@ impl eframe::App for GerberToolkitApp {
                             ui.weak("Drop a .zip or folder to load layers.");
                         }
                     }
-                    LeftTab::DrillsAndApertures => {
+                    LeftTab::Drills | LeftTab::Apertures => {
+                        let is_drills = self.left_tab == LeftTab::Drills;
                         if let Some(board) = &self.board {
                             let stats_dirty = self.cached_stats_key.as_ref().is_none_or(
                                 |(gen_id, revs)| *gen_id != self.board_gen || *revs != self.layer_revs,
@@ -2093,14 +2233,25 @@ impl eframe::App for GerberToolkitApp {
                                     Some((self.board_gen, self.layer_revs.clone()));
                             }
                             let prev_hl = self.tool_highlight.clone();
-                            jump_to_highlight = show_drills_and_apertures_panel(
-                                ui,
-                                board,
-                                &self.cached_stats,
-                                &mut self.tool_highlight,
-                                &self.highlighted_features,
-                                &mut self.highlight_zoom_cursor,
-                            );
+                            jump_to_highlight = if is_drills {
+                                show_drills_panel(
+                                    ui,
+                                    board,
+                                    &self.cached_stats,
+                                    &mut self.tool_highlight,
+                                    &self.highlighted_features,
+                                    &mut self.highlight_zoom_cursor,
+                                )
+                            } else {
+                                show_apertures_panel(
+                                    ui,
+                                    board,
+                                    &self.cached_stats,
+                                    &mut self.tool_highlight,
+                                    &self.highlighted_features,
+                                    &mut self.highlight_zoom_cursor,
+                                )
+                            };
                             if self.tool_highlight != prev_hl {
                                 self.highlighted_features = collect_highlighted_features(
                                     board,
@@ -2108,10 +2259,14 @@ impl eframe::App for GerberToolkitApp {
                                     &self.tool_highlight,
                                 );
                             }
-                        } else {
-                            ui.strong("Drills & Apertures");
+                        } else if is_drills {
+                            ui.strong("Drills");
                             ui.separator();
-                            ui.weak("No drill tools or apertures loaded.");
+                            ui.weak("No drill tools loaded.");
+                        } else {
+                            ui.strong("Apertures");
+                            ui.separator();
+                            ui.weak("No Gerber apertures loaded.");
                         }
                     }
                     LeftTab::Nets => {
@@ -2207,12 +2362,15 @@ impl eframe::App for GerberToolkitApp {
                     if self.roam_pan.active {
                         self.end_camera_roam(&ctx, true);
                     }
-                    ui.centered_and_justified(|ui| {
-                        ui.vertical_centered(|ui| {
-                            ui.heading("Gerber Toolkit");
-                            ui.add_space(6.0);
-                            ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...");
-                        });
+                    let top_pad = ((rect.height() - 156.0) * 0.5).max(16.0);
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(top_pad);
+                        ui.add(app_logo(72.0));
+                        ui.add_space(8.0);
+                        ui.heading(format!("GerberKit v{}", env!("CARGO_PKG_VERSION")));
+                        ui.weak("A. Brandt Consult");
+                        ui.add_space(6.0);
+                        ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...");
                     });
                     return;
                 }
@@ -2653,7 +2811,8 @@ impl eframe::App for GerberToolkitApp {
             self.start_background_import(plan, mode, source_paths, ctx.clone());
         }
 
-        // Help modals
+        // Help & startup modals
+        self.show_welcome_modal(&ctx);
         self.show_shortcuts_modal(&ctx);
         self.show_about_modal(&ctx);
 

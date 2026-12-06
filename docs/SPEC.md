@@ -1,4 +1,4 @@
-# Gerber Toolkit — Overall Technical Specification
+# GerberKit — Overall Technical Specification
 
 ## 1. Vision & End Goal
 
@@ -57,7 +57,7 @@ Build a fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verifi
 Separate concerns cleanly from Day 1:
 
 ```text
-gerber-toolkit/
+gerberkit/
 ├── Cargo.toml
 ├── Cargo.lock
 ├── README.md

@@ -70,6 +70,16 @@ impl Icon {
     }
 }
 
+/// Embedded full-color GerberKit SVG app logo.
+pub fn app_logo_source() -> ImageSource<'static> {
+    egui::include_image!("../assets/gerberkit-icon.svg")
+}
+
+/// Build an exact-size full-color GerberKit logo [`Image`] widget.
+pub fn app_logo(size: f32) -> Image<'static> {
+    Image::new(app_logo_source()).fit_to_exact_size(vec2(size, size))
+}
+
 /// Default icon tint for a button given its selection state.
 pub fn button_tint(ui: &Ui, selected: bool) -> Color32 {
     if selected {

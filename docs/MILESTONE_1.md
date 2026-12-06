@@ -259,7 +259,7 @@ Powered by `pcb-geom` so interactive measurement shares the exact same geometry 
 - Expandable **Parse Warnings & Diagnostics** drawer listing import issues with click-to-filter by file and click-to-jump when coordinates are associated.
 
 ### 5.6 User Configuration (`config.toml`)
-- Persistent, human-editable TOML configuration file loaded from the standard OS config path (`%APPDATA%\gerber-toolkit\config.toml` on Windows, `~/.config/gerber-toolkit/config.toml` on Linux, `~/Library/Application Support/gerber-toolkit/config.toml` on macOS).
+- Persistent, human-editable TOML configuration file loaded from the standard OS config path (`%APPDATA%\gerberkit\config.toml` on Windows, `~/.config/gerberkit/config.toml` on Linux, `~/Library/Application Support/gerberkit/config.toml` on macOS).
 - Missing files or omitted keys fall back cleanly to built-in defaults; syntax or unknown-value errors never block startup and instead surface a non-fatal warning in the Diagnostics drawer.
 - **v0.1 Sections**:
   - `[keybindings]` — customizable bindings for all viewport, tool, navigation, and selection actions (`fit_view`, `flip_view`, `toggle_grid`, `ruler_toggle`, `ruler_cycle_mode`, `cycle_overlap_next`, `cycle_overlap_prev`, `command_palette`, `search`, `cancel`, etc.).
