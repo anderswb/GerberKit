@@ -104,6 +104,14 @@ impl Default for UnitsConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FitMode {
+    #[default]
+    VisibleLayers,
+    AllLayers,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewportConfig {
@@ -113,6 +121,7 @@ pub struct ViewportConfig {
     pub zoom_sensitivity: f32,
     pub invert_scroll_zoom: bool,
     pub show_grid: bool,
+    pub fit_mode: FitMode,
 }
 
 impl Default for ViewportConfig {
@@ -123,8 +132,17 @@ impl Default for ViewportConfig {
             zoom_sensitivity: 1.15,
             invert_scroll_zoom: false,
             show_grid: true,
+            fit_mode: FitMode::VisibleLayers,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasBackgroundMode {
+    Solid,
+    #[default]
+    VerticalGradient,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -133,6 +151,10 @@ pub struct AppearanceConfig {
     pub theme: ThemeMode,
     pub default_render_mode: DefaultRenderMode,
     pub default_layer_opacity: f32,
+    pub canvas_bg_mode: CanvasBackgroundMode,
+    pub canvas_bg_solid: [u8; 3],
+    pub canvas_bg_top: [u8; 3],
+    pub canvas_bg_bottom: [u8; 3],
 }
 
 impl Default for AppearanceConfig {
@@ -141,6 +163,10 @@ impl Default for AppearanceConfig {
             theme: ThemeMode::Dark,
             default_render_mode: DefaultRenderMode::CamXRay,
             default_layer_opacity: 0.85,
+            canvas_bg_mode: CanvasBackgroundMode::VerticalGradient,
+            canvas_bg_solid: [14, 17, 22],
+            canvas_bg_top: [8, 10, 14],
+            canvas_bg_bottom: [16, 28, 48],
         }
     }
 }
@@ -365,11 +391,19 @@ mod tests {
         assert_eq!(decoded.keybindings.fit_view, "F");
         assert_eq!(decoded.units.primary, DisplayUnit::Mm);
         assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);
+        assert_eq!(decoded.viewport.fit_mode, FitMode::VisibleLayers);
         assert!((decoded.viewport.roam_sensitivity - 4.0).abs() < 1e-6);
         assert_eq!(
             decoded.appearance.default_render_mode,
             DefaultRenderMode::CamXRay
         );
+        assert_eq!(
+            decoded.appearance.canvas_bg_mode,
+            CanvasBackgroundMode::VerticalGradient
+        );
+        assert_eq!(decoded.appearance.canvas_bg_top, [8, 10, 14]);
+        assert_eq!(decoded.appearance.canvas_bg_bottom, [16, 28, 48]);
+        assert_eq!(decoded.appearance.canvas_bg_solid, [14, 17, 22]);
         assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
     }
 
@@ -393,6 +427,7 @@ default_layer_opacity = 0.75
         assert_eq!(decoded.units.primary, DisplayUnit::Mil);
         assert_eq!(decoded.units.mm_decimals, 4);
         assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);
+        assert_eq!(decoded.viewport.fit_mode, FitMode::VisibleLayers);
         assert!((decoded.viewport.roam_sensitivity - 4.0).abs() < 1e-6);
         assert_eq!(decoded.viewport.zoom_sensitivity, 1.25);
         assert!(decoded.viewport.invert_scroll_zoom);
@@ -402,6 +437,13 @@ default_layer_opacity = 0.75
             decoded.appearance.default_render_mode,
             DefaultRenderMode::CamXRay
         );
+        assert_eq!(
+            decoded.appearance.canvas_bg_mode,
+            CanvasBackgroundMode::VerticalGradient
+        );
+        assert_eq!(decoded.appearance.canvas_bg_top, [8, 10, 14]);
+        assert_eq!(decoded.appearance.canvas_bg_bottom, [16, 28, 48]);
+        assert_eq!(decoded.appearance.canvas_bg_solid, [14, 17, 22]);
         assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
     }
 }

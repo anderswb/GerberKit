@@ -19,7 +19,7 @@ use pcb_ir::{
 };
 use pcb_render::{BoardRenderer, Camera2D, RealisticStyle, RenderMode};
 
-use crate::config::DisplayUnit;
+use crate::config::{AppearanceConfig, CanvasBackgroundMode, DisplayUnit};
 
 /// Shared GPU renderer state stored inside `egui_wgpu::CallbackResources`.
 pub struct PcbGpuResource {
@@ -157,6 +157,68 @@ pub fn world_bbox_to_screen_rect(bbox: BBoxNm, camera: &Camera2D, rect: Rect, pp
     let a = world_to_screen(bbox.min, camera, rect, ppp);
     let b = world_to_screen(bbox.max, camera, rect, ppp);
     Rect::from_two_pos(a, b)
+}
+
+/// Paint the viewport canvas background (solid fill or top-to-bottom vertical gradient).
+pub fn paint_canvas_background(painter: &Painter, rect: Rect, appearance: &AppearanceConfig) {
+    match appearance.canvas_bg_mode {
+        CanvasBackgroundMode::Solid => {
+            let [r, g, b] = appearance.canvas_bg_solid;
+            painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
+        }
+        CanvasBackgroundMode::VerticalGradient => {
+            let [tr, tg, tb] = appearance.canvas_bg_top;
+            let [br, bg, bb] = appearance.canvas_bg_bottom;
+            paint_vertical_gradient(
+                painter,
+                rect,
+                Color32::from_rgb(tr, tg, tb),
+                Color32::from_rgb(br, bg, bb),
+            );
+        }
+    }
+}
+
+/// Paint a hardware-interpolated top-to-bottom vertical gradient quad into `rect`.
+pub fn paint_vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = Mesh::default();
+    let uv = Pos2::ZERO;
+    mesh.vertices.push(Vertex {
+        pos: rect.left_top(),
+        uv,
+        color: top,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_top(),
+        uv,
+        color: top,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_bottom(),
+        uv,
+        color: bottom,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.left_bottom(),
+        uv,
+        color: bottom,
+    });
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    painter.add(Shape::mesh(mesh));
+}
+
+/// Returns `true` when the configured canvas background is dark (for picking contrasting grid lines).
+pub fn canvas_bg_is_dark(appearance: &AppearanceConfig) -> bool {
+    let lum = |rgb: [u8; 3]| -> f32 {
+        (0.2126 * rgb[0] as f32 + 0.7152 * rgb[1] as f32 + 0.0722 * rgb[2] as f32) / 255.0
+    };
+    let avg = match appearance.canvas_bg_mode {
+        CanvasBackgroundMode::Solid => lum(appearance.canvas_bg_solid),
+        CanvasBackgroundMode::VerticalGradient => {
+            0.5 * (lum(appearance.canvas_bg_top) + lum(appearance.canvas_bg_bottom))
+        }
+    };
+    avg < 0.5
 }
 
 /// Draw an auto-scaling 1-2-5 CAD grid in `mm` or `mil` over the viewport.

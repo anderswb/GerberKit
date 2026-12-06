@@ -13,6 +13,7 @@ use pcb_ir::{
 };
 
 use crate::component::resolve_component_selection;
+use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 
 /// Active highlight selection from the Drills & Apertures view.
@@ -56,7 +57,7 @@ pub struct NcLayerSource {
 }
 
 /// Draw the compact collapsible Layers panel with quick presets, solo, color swatch,
-/// `NEG` / `Film` / `⚙` format override badges, reorder controls, and click-to-expand details.
+/// `NEG` / `Film` / NC format override badges, reorder controls, and click-to-expand details.
 #[allow(clippy::too_many_arguments)]
 pub fn show_layers_panel(
     ui: &mut egui::Ui,
@@ -107,18 +108,31 @@ pub fn show_layers_panel(
             let has_nc_src = nc_sources.get(idx).and_then(|s| s.as_ref()).is_some();
 
             ui.horizontal(|ui| {
-                // Disclosure button (crisp ASCII — avoids missing Unicode glyphs in default font)
-                let chev = if expanded_layers[idx] { "v" } else { ">" };
-                if ui
-                    .small_button(chev)
+                // Disclosure chevron icon
+                let chev_icon = if expanded_layers[idx] {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                };
+                if tinted_icon_button(ui, chev_icon, 13.0, ui.visuals().weak_text_color(), false)
                     .on_hover_text("Expand layer details")
                     .clicked()
                 {
                     expanded_layers[idx] = !expanded_layers[idx];
                 }
 
-                // Visibility checkbox
-                ui.checkbox(&mut disp.visible, "");
+                // Visibility eye toggle
+                let (vis_icon, vis_tint) = if disp.visible {
+                    (Icon::Eye, ui.visuals().text_color())
+                } else {
+                    (Icon::EyeOff, ui.visuals().weak_text_color().gamma_multiply(0.55))
+                };
+                if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false)
+                    .on_hover_text(if disp.visible { "Hide layer" } else { "Show layer" })
+                    .clicked()
+                {
+                    disp.visible = !disp.visible;
+                }
 
                 // Solo toggle ('S' button or Alt+Click on row)
                 let solo_btn = ui
@@ -128,17 +142,27 @@ pub fn show_layers_panel(
                     actions.push(LayerPanelAction::Solo(idx));
                 }
 
-                // Color picker swatch
-                let mut col = Color32::from_rgb(
-                    disp.color_rgb[0],
-                    disp.color_rgb[1],
-                    disp.color_rgb[2],
-                );
+                // Color picker swatch: edit directly in Hsva with `Alpha::OnlyBlend` so dragging
+                // opacity never premultiplies/quantizes RGB or causes the HSV handle to jump.
+                let base_hsva = egui::ecolor::Hsva::from_srgb(disp.color_rgb);
+                let mut hsva = egui::ecolor::Hsva {
+                    a: disp.opacity.clamp(0.0, 1.0),
+                    ..base_hsva
+                };
                 // Compact color swatch (~1/3 default egui width)
                 ui.scope(|ui| {
                     ui.spacing_mut().interact_size.x = 14.0;
-                    if ui.color_edit_button_srgba(&mut col).changed() {
-                        disp.color_rgb = [col.r(), col.g(), col.b()];
+                    if egui::color_picker::color_edit_button_hsva(
+                        ui,
+                        &mut hsva,
+                        egui::color_picker::Alpha::OnlyBlend,
+                    )
+                    .changed()
+                    {
+                        if (hsva.h, hsva.s, hsva.v) != (base_hsva.h, base_hsva.s, base_hsva.v) {
+                            disp.color_rgb = hsva.to_srgb();
+                        }
+                        disp.opacity = hsva.a.clamp(0.0, 1.0);
                     }
                 });
 
@@ -187,10 +211,19 @@ pub fn show_layers_panel(
                 }
                 if has_nc_src {
                     let active = *format_popover_layer == Some(idx);
-                    if ui
-                        .selectable_label(active, "Fmt")
-                        .on_hover_text("Live Excellon format override")
-                        .clicked()
+                    if tinted_icon_button(
+                        ui,
+                        Icon::SlidersHorizontal,
+                        13.0,
+                        if active {
+                            ui.visuals().strong_text_color()
+                        } else {
+                            ui.visuals().text_color()
+                        },
+                        active,
+                    )
+                    .on_hover_text("Live Excellon format override")
+                    .clicked()
                     {
                         *format_popover_layer = if active { None } else { Some(idx) };
                     }
@@ -270,7 +303,7 @@ pub fn show_layers_panel(
                     ));
                     ui.horizontal(|ui| {
                         ui.small("Opacity:");
-                        ui.add(egui::Slider::new(&mut disp.opacity, 0.05..=1.0).show_value(true));
+                        ui.add(egui::Slider::new(&mut disp.opacity, 0.0..=1.0).show_value(true));
                     });
                     ui.horizontal(|ui| {
                         if ui
@@ -590,11 +623,29 @@ pub fn show_inspector_panel(
         ui.strong("Inspector");
         if overlap_stack.len() > 1 {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button(">").on_hover_text("Next overlapping hit (Tab)").clicked() {
+                if tinted_icon_button(
+                    ui,
+                    Icon::ChevronRight,
+                    13.0,
+                    ui.visuals().text_color(),
+                    false,
+                )
+                .on_hover_text("Next overlapping hit (Tab)")
+                .clicked()
+                {
                     action = Some(InspectorAction::CycleOverlap(1));
                 }
                 ui.monospace(format!("Hit {}/{}", overlap_index + 1, overlap_stack.len()));
-                if ui.small_button("<").on_hover_text("Prev overlapping hit (Shift+Tab)").clicked() {
+                if tinted_icon_button(
+                    ui,
+                    Icon::ChevronLeft,
+                    13.0,
+                    ui.visuals().text_color(),
+                    false,
+                )
+                .on_hover_text("Prev overlapping hit (Shift+Tab)")
+                .clicked()
+                {
                     action = Some(InspectorAction::CycleOverlap(-1));
                 }
             });

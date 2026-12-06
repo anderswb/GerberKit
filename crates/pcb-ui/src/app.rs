@@ -24,7 +24,8 @@ use pcb_render::{
 use rayon::prelude::*;
 
 use crate::component::{expand_selection_group, resolve_component_selection};
-use crate::config::{DisplayUnit, PanMode, ThemeMode, UserConfig};
+use crate::config::{DisplayUnit, FitMode, PanMode, ThemeMode, UserConfig};
+use crate::icons::{Icon, icon_button, icon_text_button, tinted_icon_button};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
     DrillsAndAperturesStats, InspectorAction, LayerPanelAction, LayerPreset, NcLayerSource,
@@ -35,8 +36,9 @@ use crate::panels::{
 };
 use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
 use crate::viewport::{
-    BoardViewportCallback, init_gpu_resource, paint_edge_gap_ruler, paint_feature_highlights,
-    paint_grid, paint_netlist_overlay, paint_p2p_ruler, paint_snap_indicator, screen_to_world,
+    BoardViewportCallback, canvas_bg_is_dark, init_gpu_resource, paint_canvas_background,
+    paint_edge_gap_ruler, paint_feature_highlights, paint_grid, paint_netlist_overlay,
+    paint_p2p_ruler, paint_snap_indicator, screen_to_world,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,6 +162,7 @@ pub struct GerberToolkitApp {
 
 impl GerberToolkitApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        egui_extras::install_image_loaders(&cc.egui_ctx);
         let gpu_info = init_gpu_resource(cc);
 
         let (config, config_warning) = UserConfig::load();
@@ -470,11 +473,48 @@ impl GerberToolkitApp {
         self.gap_result = None;
     }
 
+    fn profile_bbox(profile: &pcb_ir::BoardProfile) -> Option<pcb_ir::BBoxNm> {
+        let pts = pcb_geom::linearize_contour(&profile.outer, pcb_geom::RENDER_ARC_TOL_NM);
+        let first = *pts.first()?;
+        let mut bbox = pcb_ir::BBoxNm::from_point(first);
+        for &p in &pts[1..] {
+            bbox = bbox.expand_point(p);
+        }
+        Some(bbox)
+    }
+
+    fn fit_target_bbox(&self) -> Option<pcb_ir::BBoxNm> {
+        let board = self.board.as_deref()?;
+        if self.config.viewport.fit_mode == FitMode::AllLayers {
+            return board.bbox;
+        }
+        if self.render_mode == RenderMode::Realistic2D
+            && let Some(profile) = &board.profile
+            && let Some(pb) = Self::profile_bbox(profile)
+        {
+            return Some(pb);
+        }
+
+        let mut visible_bbox: Option<pcb_ir::BBoxNm> = None;
+        for (layer, disp) in board.layers.iter().zip(self.layer_displays.iter()) {
+            if !disp.visible || disp.opacity <= 0.0 {
+                continue;
+            }
+            if let Some(lb) = layer.bbox {
+                visible_bbox = Some(match visible_bbox {
+                    Some(acc) => acc.union(lb),
+                    None => lb,
+                });
+            }
+        }
+
+        visible_bbox
+            .or_else(|| board.profile.as_ref().and_then(Self::profile_bbox))
+            .or(board.bbox)
+    }
+
     fn fit_board_to_view(&mut self) {
-        let Some(board) = &self.board else {
-            return;
-        };
-        let Some(bbox) = board.bbox else {
+        let Some(bbox) = self.fit_target_bbox() else {
             return;
         };
         let w_px = (self.last_viewport_rect.width() * self.last_ppp).max(1.0) as f64;
@@ -1592,6 +1632,9 @@ impl GerberToolkitApp {
                             ui.monospace(cfg_path.display().to_string());
                             ui.end_row();
                         }
+                        ui.weak("Icons:");
+                        ui.label("Lucide Icons (ISC License; Feather portions MIT)");
+                        ui.end_row();
                     });
             });
         self.about_modal_open = open;
@@ -1649,7 +1692,7 @@ impl eframe::App for GerberToolkitApp {
                         ui.label(format!("Importing {loading_name}..."));
                     }
                     ui.separator();
-                    if ui.button("Fit (F)").clicked() {
+                    if icon_text_button(ui, Icon::Maximize2, 14.0, "Fit (F)", false).clicked() {
                         self.fit_board_to_view();
                     }
                     let ruler_label = match self.ruler_mode {
@@ -1657,9 +1700,14 @@ impl eframe::App for GerberToolkitApp {
                         RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
                         RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
                     };
-                    if ui
-                        .selectable_label(self.ruler_mode != RulerMode::Off, ruler_label)
-                        .clicked()
+                    if icon_text_button(
+                        ui,
+                        Icon::Ruler,
+                        14.0,
+                        ruler_label,
+                        self.ruler_mode != RulerMode::Off,
+                    )
+                    .clicked()
                     {
                         let next = match self.ruler_mode {
                             RulerMode::Off => RulerMode::PointToPoint,
@@ -1668,24 +1716,39 @@ impl eframe::App for GerberToolkitApp {
                         };
                         self.set_ruler_mode(next);
                     }
-                    if ui
-                        .selectable_label(self.camera.flipped_x, "Flip (V)")
-                        .clicked()
+                    if icon_text_button(
+                        ui,
+                        Icon::FlipHorizontal2,
+                        14.0,
+                        "Flip (V)",
+                        self.camera.flipped_x,
+                    )
+                    .clicked()
                     {
                         self.camera.flipped_x = !self.camera.flipped_x;
                     }
-                    if ui
-                        .selectable_label(self.config.viewport.show_grid, "Grid (G)")
-                        .clicked()
+                    if icon_text_button(
+                        ui,
+                        Icon::Grid3x3,
+                        14.0,
+                        "Grid (G)",
+                        self.config.viewport.show_grid,
+                    )
+                    .clicked()
                     {
                         self.config.viewport.show_grid = !self.config.viewport.show_grid;
                     }
                     ui.separator();
                     let is_realistic = self.render_mode == RenderMode::Realistic2D;
-                    if ui
-                        .selectable_label(is_realistic, "Realistic (R)")
-                        .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
-                        .clicked()
+                    if icon_text_button(
+                        ui,
+                        Icon::CircuitBoard,
+                        14.0,
+                        "Realistic (R)",
+                        is_realistic,
+                    )
+                    .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
+                    .clicked()
                     {
                         self.render_mode = if is_realistic {
                             RenderMode::CamXRay
@@ -1755,7 +1818,15 @@ impl eframe::App for GerberToolkitApp {
                         });
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Jump / Search (Ctrl+K)").clicked() {
+                        if icon_text_button(
+                            ui,
+                            Icon::Search,
+                            14.0,
+                            "Jump / Search (Ctrl+K)",
+                            false,
+                        )
+                        .clicked()
+                        {
                             self.palette_open = true;
                         }
                     });
@@ -1808,9 +1879,14 @@ impl eframe::App for GerberToolkitApp {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let count = self.warning_count();
-                    if ui
-                        .selectable_label(self.diagnostics_open, format!("Diagnostics ({count})"))
-                        .clicked()
+                    if icon_text_button(
+                        ui,
+                        Icon::TriangleAlert,
+                        13.0,
+                        format!("Diagnostics ({count})"),
+                        self.diagnostics_open,
+                    )
+                    .clicked()
                     {
                         self.diagnostics_open = !self.diagnostics_open;
                     }
@@ -1836,7 +1912,16 @@ impl eframe::App for GerberToolkitApp {
                             egui::TextEdit::singleline(&mut self.diagnostics_file_filter)
                                 .desired_width(180.0),
                         );
-                        if !self.diagnostics_file_filter.is_empty() && ui.small_button("×").clicked()
+                        if !self.diagnostics_file_filter.is_empty()
+                            && tinted_icon_button(
+                                ui,
+                                Icon::X,
+                                12.0,
+                                ui.visuals().text_color(),
+                                false,
+                            )
+                            .on_hover_text("Clear filter")
+                            .clicked()
                         {
                             self.diagnostics_file_filter.clear();
                         }
@@ -1891,54 +1976,72 @@ impl eframe::App for GerberToolkitApp {
         // Slim left activity rail
         egui::Panel::left("activity_rail")
             .resizable(false)
-            .exact_size(40.0)
+            .exact_size(52.0)
+            .frame(
+                egui::Frame::side_top_panel(ui.style())
+                    .inner_margin(egui::Margin::symmetric(4, 6)),
+            )
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    if ui
-                        .selectable_label(
-                            self.left_drawer_open && self.left_tab == LeftTab::Layers,
-                            "L",
+                    let rail_tab = |ui: &mut egui::Ui, active: bool, text: &str, tip: &str| {
+                        ui.add(
+                            egui::Button::selectable(active, egui::RichText::new(text).strong().small())
+                                .wrap_mode(egui::TextWrapMode::Extend),
                         )
-                        .on_hover_text("Layers")
-                        .clicked()
+                        .on_hover_text(tip)
+                    };
+                    if rail_tab(
+                        ui,
+                        self.left_drawer_open && self.left_tab == LeftTab::Layers,
+                        "LAY",
+                        "Layers",
+                    )
+                    .clicked()
                     {
                         self.left_tab = LeftTab::Layers;
                         self.left_drawer_open = true;
                     }
-                    if ui
-                        .selectable_label(
-                            self.left_drawer_open && self.left_tab == LeftTab::DrillsAndApertures,
-                            "D",
-                        )
-                        .on_hover_text("Drills & Apertures")
-                        .clicked()
+                    if rail_tab(
+                        ui,
+                        self.left_drawer_open && self.left_tab == LeftTab::DrillsAndApertures,
+                        "DRL",
+                        "Drills & Apertures",
+                    )
+                    .clicked()
                     {
                         self.left_tab = LeftTab::DrillsAndApertures;
                         self.left_drawer_open = true;
                     }
-                    if ui
-                        .selectable_label(
-                            self.left_drawer_open && self.left_tab == LeftTab::Nets,
-                            "N",
-                        )
-                        .on_hover_text("Nets & Test Points (IPC-356)")
-                        .clicked()
+                    if rail_tab(
+                        ui,
+                        self.left_drawer_open && self.left_tab == LeftTab::Nets,
+                        "NET",
+                        "Nets & Test Points (IPC-356)",
+                    )
+                    .clicked()
                     {
                         self.left_tab = LeftTab::Nets;
                         self.left_drawer_open = true;
                     }
                     ui.separator();
-                    if ui
-                        .button(if self.left_drawer_open { "<<" } else { ">>" })
-                        .on_hover_text("Toggle drawer")
+                    let drawer_icon = if self.left_drawer_open {
+                        Icon::PanelLeftClose
+                    } else {
+                        Icon::PanelLeftOpen
+                    };
+                    if icon_button(ui, drawer_icon, 16.0, false)
+                        .on_hover_text(if self.left_drawer_open {
+                            "Collapse sidebar"
+                        } else {
+                            "Expand sidebar"
+                        })
                         .clicked()
                     {
                         self.left_drawer_open = !self.left_drawer_open;
                     }
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                        ui.add_space(4.0);
-                        if ui
-                            .selectable_label(self.settings_dialog.open, "⚙")
+                        ui.add_space(6.0);
+                        if icon_button(ui, Icon::Settings, 18.0, self.settings_dialog.open)
                             .on_hover_text("Settings (Ctrl+,)")
                             .clicked()
                         {
@@ -2086,12 +2189,14 @@ impl eframe::App for GerberToolkitApp {
 
         // Center GPU viewport canvas
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(Color32::from_rgb(14, 17, 22)))
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let rect = ui.available_rect_before_wrap();
                 let ppp = ui.ctx().pixels_per_point();
                 self.last_viewport_rect = rect;
                 self.last_ppp = ppp;
+
+                paint_canvas_background(ui.painter(), rect, &self.config.appearance);
 
                 if self.needs_fit_on_next_frame && self.board.is_some() {
                     self.fit_board_to_view();
@@ -2106,7 +2211,7 @@ impl eframe::App for GerberToolkitApp {
                         ui.vertical_centered(|ui| {
                             ui.heading("Gerber Toolkit");
                             ui.add_space(6.0);
-                            ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File → Import…");
+                            ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...");
                         });
                     });
                     return;
@@ -2322,7 +2427,7 @@ impl eframe::App for GerberToolkitApp {
                             &self.camera,
                             ppp,
                             self.config.units.primary,
-                            ui.visuals().dark_mode,
+                            canvas_bg_is_dark(&self.config.appearance),
                         );
                     }
 

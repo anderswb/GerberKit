@@ -46,6 +46,7 @@ This document specifies the **Settings Dialog**, **User Customizations (`config.
 | Zoom Sensitivity | `zoom_sensitivity` | `1.15` | Slider `1.02` – `2.00` |
 | Invert Scroll Zoom | `invert_scroll_zoom` | `false` | Checkbox |
 | Show Grid by Default | `show_grid` | `true` | Checkbox |
+| Fit View (`F`) | `fit_mode` | `visible_layers` | Radio: `Visible layers` / `All layers` |
 
 #### 2. Units & Display (`[units]`)
 | Control | Field | Default | Range / Options |
@@ -59,7 +60,10 @@ This document specifies the **Settings Dialog**, **User Customizations (`config.
 | --- | --- | --- | --- |
 | Theme | `theme` | `dark` | Radio: `Dark` / `Light` / `System` (applied immediately) |
 | Default Render Mode | `default_render_mode` | `cam_xray` | Radio: `CAM X-Ray` / `Realistic 2D PCB` (applied on startup & new board loads) |
-| Default Layer Opacity | `default_layer_opacity` | `0.85` | Slider `5%` – `100%` (applied on board import; optional "Apply to Loaded Board" button) |
+| Default Layer Opacity | `default_layer_opacity` | `0.85` | Slider `5%` – `100%` (applied on board import; optional "Apply to Loaded Board" checkbox) |
+| Canvas Background | `canvas_bg_mode` | `vertical_gradient` | Radio: `Vertical Gradient` / `Solid` |
+| Gradient Top / Bottom Color | `canvas_bg_top`, `canvas_bg_bottom` | `[8, 10, 14]`, `[16, 28, 48]` | RGB color pickers (shown in `Vertical Gradient` mode, with live preview bar) |
+| Solid Background Color | `canvas_bg_solid` | `[14, 17, 22]` | RGB color picker (shown in `Solid` mode, with live preview bar) |
 
 #### 4. Layer Colors (`[layer_colors]`)
 Editable RGB color swatches (`egui::color_edit_button_srgb`) for each default `LayerRole` category, matching `pcb_import::classify::default_display_for_role`:

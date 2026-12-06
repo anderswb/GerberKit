@@ -3,6 +3,7 @@
 mod app;
 mod component;
 mod config;
+mod icons;
 mod import_dialog;
 mod panels;
 mod settings_dialog;

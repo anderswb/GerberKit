@@ -5,9 +5,12 @@ use std::collections::HashMap;
 use egui::{Color32, Key, Modifiers};
 
 use crate::config::{
-    AppearanceConfig, DefaultRenderMode, DisplayUnit, KeybindingsConfig, LayerColorsConfig,
-    PanMode, ThemeMode, UnitsConfig, UserConfig, ViewportConfig,
+    AppearanceConfig, CanvasBackgroundMode, DefaultRenderMode, DisplayUnit, FitMode,
+    KeybindingsConfig, LayerColorsConfig, PanMode, ThemeMode, UnitsConfig, UserConfig,
+    ViewportConfig,
 };
+use crate::icons::{Icon, sidebar_icon_button};
+use crate::viewport::paint_canvas_background;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsCategory {
@@ -35,6 +38,16 @@ impl SettingsCategory {
             Self::Appearance => "Appearance",
             Self::LayerColors => "Layer Colors",
             Self::Keybindings => "Keybindings",
+        }
+    }
+
+    const fn icon(self) -> Icon {
+        match self {
+            Self::Navigation => Icon::MousePointer2,
+            Self::Units => Icon::Ruler,
+            Self::Appearance => Icon::Palette,
+            Self::LayerColors => Icon::Layers,
+            Self::Keybindings => Icon::Keyboard,
         }
     }
 }
@@ -251,14 +264,10 @@ pub fn show_settings_dialog(
             ui.horizontal(|ui| {
                 // Left category sidebar
                 ui.vertical(|ui| {
-                    ui.set_width(160.0);
+                    ui.set_width(168.0);
                     for cat in SettingsCategory::ALL {
                         let selected = state.category == cat;
-                        if ui
-                            .add_sized(
-                                [154.0, 26.0],
-                                egui::Button::selectable(selected, cat.label()),
-                            )
+                        if sidebar_icon_button(ui, 162.0, 26.0, cat.icon(), cat.label(), selected)
                             .clicked()
                         {
                             state.category = cat;
@@ -439,6 +448,13 @@ fn show_navigation_tab(ui: &mut egui::Ui, vp: &mut ViewportConfig) {
             ui.label("Grid:");
             ui.checkbox(&mut vp.show_grid, "Show CAD grid by default");
             ui.end_row();
+
+            ui.label("Fit View (F):");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut vp.fit_mode, FitMode::VisibleLayers, "Visible layers");
+                ui.radio_value(&mut vp.fit_mode, FitMode::AllLayers, "All layers");
+            });
+            ui.end_row();
         });
 }
 
@@ -524,6 +540,52 @@ fn show_appearance_tab(
                     ),
                 );
             });
+            ui.end_row();
+
+            ui.label("Canvas Background:");
+            ui.horizontal(|ui| {
+                ui.radio_value(
+                    &mut app.canvas_bg_mode,
+                    CanvasBackgroundMode::VerticalGradient,
+                    "Vertical Gradient",
+                );
+                ui.radio_value(
+                    &mut app.canvas_bg_mode,
+                    CanvasBackgroundMode::Solid,
+                    "Solid",
+                );
+            });
+            ui.end_row();
+
+            match app.canvas_bg_mode {
+                CanvasBackgroundMode::VerticalGradient => {
+                    ui.label("Gradient Colors:");
+                    ui.horizontal(|ui| {
+                        ui.label("Top");
+                        ui.color_edit_button_srgb(&mut app.canvas_bg_top);
+                        ui.add_space(8.0);
+                        ui.label("Bottom");
+                        ui.color_edit_button_srgb(&mut app.canvas_bg_bottom);
+                    });
+                    ui.end_row();
+                }
+                CanvasBackgroundMode::Solid => {
+                    ui.label("Background Color:");
+                    ui.color_edit_button_srgb(&mut app.canvas_bg_solid);
+                    ui.end_row();
+                }
+            }
+
+            ui.label("Preview:");
+            let (preview_rect, _) =
+                ui.allocate_exact_size(egui::vec2(180.0, 44.0), egui::Sense::hover());
+            paint_canvas_background(ui.painter(), preview_rect, app);
+            ui.painter().rect_stroke(
+                preview_rect,
+                2.0,
+                ui.visuals().widgets.noninteractive.bg_stroke,
+                egui::StrokeKind::Inside,
+            );
             ui.end_row();
         });
 }
