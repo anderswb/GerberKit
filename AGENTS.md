@@ -1,6 +1,6 @@
 # Gerber Toolkit — Agent Instructions & Project Learnings
 
-Authoritative design specs live in `docs/SPEC.md`, `docs/MILESTONE_1.md`, `docs/IPC356_SPEC.md`, `docs/PREFLIGHT_SPEC.md`, `docs/DIFF_SPEC.md`, and `docs/SETTINGS_SPEC.md`.
+Authoritative design specs live in `docs/SPEC.md`, `docs/MILESTONE_1.md`, `docs/IPC356_SPEC.md`, `docs/PREFLIGHT_SPEC.md`, `docs/DIFF_SPEC.md`, `docs/SETTINGS_SPEC.md`, and `docs/CORPUS_TEST_SPEC.md`.
 Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid Workbench) are non-binding visual references only.
 
 ## 1. Repository & Git Rules
@@ -47,7 +47,11 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
   - Tolerate optional whitespace after `;` in XNC attributes (`; #@! TF...`).
   - Support `T0`, single-digit `T1`, `FMAT,2`, `M71`/`M72`, negative coords, trailing-dot tool diameters (`T03C1.`), and `G02`/`G03` `A` radius (`≤ 180°`).
   - `.gbrjob` `FilesAttributes` can be partial (enrich matched paths without dropping unlisted files).
-  - Allegro `G04 Layer:` classification must rank primary classes (`ETCH/*`, masks, silk, `ASSEMBLY`) ahead of `BOARD GEOMETRY/DESIGN_OUTLINE`.
+  - Allegro `G04 Layer:` classification must rank primary classes (`ETCH/*`, masks, silk, `ASSEMBLY`/`FAB` > `NCLEGEND`/`DrillMap` > `Mechanical`) ahead of `BOARD GEOMETRY/DESIGN_OUTLINE`; extract leading layer numbers from `ETCH/L<N>_*` and `Film Name:` (`L3-POWER`, `*_L4`) before trailing digits, and infer `CopperKind::Plane`/`Signal`.
+  - PADS `.pho` & multi-EDA classification: support PADS short/numeric conventions (`top`/`bottom`/`lay<N>`/`L<N>`/`METAL-01..N`/`<board>-1..N.pho`, `TM`/`BM`/`TS`/`BS`/`TP`/`BP`/`PSM`/`SSM`/`PSS`/`SSS`/`PST`/`DD`, Mentor numeric codes `21`/`22`/`23`/`26`/`28`/`29`), RF Near/Far Side (`SM-NS`/`SLK-NS`), Altium `.gd*`/`.gg*`/`.gm2..32`/`.gp*`, and sniff `M48` inside `.pho` before Gerber extension fallback (`ROUTE_NC.PHO`). In `loader.rs`, promote the highest-numbered `Inner` copper layer to `CopperSide::Bottom` on sequentially numbered boards and refine `<from>-<to>` drill spans (`Blind`/`Buried`) once `copper_count` is known.
+- **Corpus Testing & Reproducible Sample Harness (`docs/CORPUS_TEST_SPEC.md`, `scripts/`):**
+  - Keep vendor archives gitignored under `reference/samples/eval-kits/` (reproducible via `scripts/fetch_samples.py` using `curl_cffi` Chrome impersonation + user-exported `cookies_*.txt`, auto-pruning zips with zero manufacturing files, tracked in `docs/SAMPLE_SOURCES.md`).
+  - Never bootstrap corpus ground-truth JSONs (`tests/corpus/**/*.json`) from `pcb-import`'s own output — extract raw archive headers via `scripts/extract_corpus_headers.py`, label independently first (`"status": "agent_labeled"`), run `cargo run -p pcb-import --example corpus_runner --offline -- --verify --include-agent-labeled` to expose real blind spots, and promote clean boards to `"status": "verified"` (enforced by `crates/pcb-import/tests/corpus.rs`, which skips missing local archives gracefully).
 - **IPC-D-356 / 356A / 356B & `LogicalNetlist` Semantics:**
   - Keep `Board::netlist: Option<LogicalNetlist>` separate from `Board::layers` (never pollute physical copper/drill layers, Realistic 2D Preview, or Diff). Split `LogicalNetlist` into a format-agnostic core (compatible with ODB++, IPC-2581, Gerber X2, and IPC-D-356) plus `NetlistExtras::Ipc356(Box<Ipc356Extras>)` for lossless IPC-356 wire metadata (`opcode`, `378`/`389`/`390`/`309`/`099`, raw records).
   - Use a 3-level tolerant parser (Level 1 fixed columns → Level 2 `A\d\d X` anchor fallback for shifted EAGLE/tabbed/missing-`Y` records → Level 3 raw capture); never abort import on a single malformed line.
