@@ -3,7 +3,9 @@
 use egui::Color32;
 use pcb_geom::NetlistSpatialIndex;
 use pcb_ir::coords::{nm_to_mil, nm_to_mm};
-use pcb_ir::{ApertureShape, Board, LayerDisplay, MountType, NetKind, NetRef, PointNm, PrimitiveKind};
+use pcb_ir::{
+    ApertureShape, Board, LayerDisplay, MountType, NetKind, NetRef, PointNm, PrimitiveKind,
+};
 
 use crate::component::resolve_component_selection;
 use crate::icons::{Icon, tinted_icon_button};
@@ -62,7 +64,8 @@ pub fn show_inspector_panel(
     });
     ui.separator();
 
-    let (Some(board), Some(&(layer_idx, prim_idx))) = (board, overlap_stack.get(overlap_index)) else {
+    let (Some(board), Some(&(layer_idx, prim_idx))) = (board, overlap_stack.get(overlap_index))
+    else {
         ui.weak("Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata.");
         return action;
     };
@@ -81,7 +84,8 @@ pub fn show_inspector_panel(
                 .get(layer_idx)
                 .map_or(layer.display.color_rgb, |d| d.color_rgb);
             let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(r, g, b));
+            ui.painter()
+                .rect_filled(rect, 2.0, Color32::from_rgb(r, g, b));
             ui.strong(&layer.name);
         });
         ui.small(role_short_label(layer.role));
@@ -95,10 +99,7 @@ pub fn show_inspector_panel(
             } else {
                 ui.heading(comp.part_kind.label());
             }
-            ui.colored_label(
-                Color32::from_rgb(120, 220, 255),
-                comp.part_kind.label(),
-            );
+            ui.colored_label(Color32::from_rgb(120, 220, 255), comp.part_kind.label());
             ui.add_space(4.0);
 
             egui::Grid::new("inspector_component_grid")
@@ -266,193 +267,202 @@ fn show_raw_primitive_details(
     layer: &pcb_ir::Layer,
     prim: &pcb_ir::Primitive,
 ) {
-        // Geometry details
-        ui.strong(primitive_kind_title(&prim.kind));
-        ui.small(format!(
-            "Polarity: {:?} | Draw Order: #{}",
-            prim.polarity, prim.draw_order
-        ));
+    // Geometry details
+    ui.strong(primitive_kind_title(&prim.kind));
+    ui.small(format!(
+        "Polarity: {:?} | Draw Order: #{}",
+        prim.polarity, prim.draw_order
+    ));
 
-        match &prim.kind {
-            PrimitiveKind::Flash {
-                aperture_id,
-                position,
-                transform,
-            } => {
-                show_point_row(ui, "Center", *position);
-                if let Some(ap) = layer.apertures.get(aperture_id.0 as usize) {
-                    ui.label(format!("Aperture: D{} ({})", ap.d_code, aperture_summary(&ap.shape)));
-                }
-                if !transform.is_identity() {
-                    ui.small(format!(
-                        "Transform: scale={:.3}× mirror={:?} rot={:.2}°",
-                        transform.scale_f64(),
-                        transform.mirror,
-                        transform.rotation_udeg as f64 / 1_000_000.0
-                    ));
-                }
-            }
-            PrimitiveKind::TraceSegment {
-                start,
-                end,
-                width_nm,
-                cap_style,
-            } => {
-                show_point_row(ui, "Start", *start);
-                show_point_row(ui, "End", *end);
-                let len = (((end.x - start.x) as f64).hypot((end.y - start.y) as f64)).round() as i64;
-                show_dim_row(ui, "Length", len);
-                show_dim_row(ui, "Width", *width_nm);
-                ui.small(format!("Cap: {cap_style:?}"));
-            }
-            PrimitiveKind::TraceArc {
-                start,
-                end,
-                center,
-                clockwise,
-                full_circle,
-                width_nm,
-            } => {
-                show_point_row(ui, "Center", *center);
-                show_point_row(ui, "Start", *start);
-                show_point_row(ui, "End", *end);
-                let r = (((start.x - center.x) as f64).hypot((start.y - center.y) as f64)).round() as i64;
-                show_dim_row(ui, "Radius", r);
-                show_dim_row(ui, "Width", *width_nm);
-                ui.small(format!(
-                    "Direction: {}{}",
-                    if *clockwise { "CW" } else { "CCW" },
-                    if *full_circle { " (360°)" } else { "" }
-                ));
-            }
-            PrimitiveKind::Region { contours } => {
-                ui.label(format!("Contours: {}", contours.len()));
-                if let Some(bb) = pcb_geom::compute_primitive_bbox(prim, layer) {
-                    show_dim_row(ui, "BBox W", bb.width() as i64);
-                    show_dim_row(ui, "BBox H", bb.height() as i64);
-                }
-            }
-            PrimitiveKind::DrillHit {
-                center,
-                finished_diameter_nm,
-                plated,
-                span,
-                is_backdrill,
-                tool_number,
-            } => {
-                show_point_row(ui, "Center", *center);
-                show_dim_row(ui, "Finished Dia", *finished_diameter_nm);
+    match &prim.kind {
+        PrimitiveKind::Flash {
+            aperture_id,
+            position,
+            transform,
+        } => {
+            show_point_row(ui, "Center", *position);
+            if let Some(ap) = layer.apertures.get(aperture_id.0 as usize) {
                 ui.label(format!(
-                    "Plating: {} | Span: {span:?}{}",
-                    if *plated { "Plated (PTH)" } else { "Non-Plated (NPTH)" },
-                    if *is_backdrill { " (Backdrill)" } else { "" }
+                    "Aperture: D{} ({})",
+                    ap.d_code,
+                    aperture_summary(&ap.shape)
                 ));
-                if let Some(t) = tool_number {
-                    ui.small(format!("Tool: T{t:02}"));
-                }
             }
-            PrimitiveKind::DrillSlot {
-                path,
-                width_nm,
-                plated,
-                span,
-                tool_number,
-            } => {
-                show_dim_row(ui, "Slot Width", *width_nm);
-                ui.label(format!(
-                    "Segments: {} | {} | Span: {span:?}",
-                    path.len(),
-                    if *plated { "PTH" } else { "NPTH" }
-                ));
-                if let Some(t) = tool_number {
-                    ui.small(format!("Tool: T{t:02}"));
-                }
-            }
-            PrimitiveKind::BlockInstance {
-                block_id,
-                offset,
-                transform,
-                invert_polarity,
-            } => {
-                show_point_row(ui, "Offset", *offset);
+            if !transform.is_identity() {
                 ui.small(format!(
-                    "Block #{} | invert={invert_polarity} | scale={:.3}× rot={:.1}°",
-                    block_id.0,
+                    "Transform: scale={:.3}× mirror={:?} rot={:.2}°",
                     transform.scale_f64(),
+                    transform.mirror,
                     transform.rotation_udeg as f64 / 1_000_000.0
                 ));
             }
         }
+        PrimitiveKind::TraceSegment {
+            start,
+            end,
+            width_nm,
+            cap_style,
+        } => {
+            show_point_row(ui, "Start", *start);
+            show_point_row(ui, "End", *end);
+            let len = (((end.x - start.x) as f64).hypot((end.y - start.y) as f64)).round() as i64;
+            show_dim_row(ui, "Length", len);
+            show_dim_row(ui, "Width", *width_nm);
+            ui.small(format!("Cap: {cap_style:?}"));
+        }
+        PrimitiveKind::TraceArc {
+            start,
+            end,
+            center,
+            clockwise,
+            full_circle,
+            width_nm,
+        } => {
+            show_point_row(ui, "Center", *center);
+            show_point_row(ui, "Start", *start);
+            show_point_row(ui, "End", *end);
+            let r =
+                (((start.x - center.x) as f64).hypot((start.y - center.y) as f64)).round() as i64;
+            show_dim_row(ui, "Radius", r);
+            show_dim_row(ui, "Width", *width_nm);
+            ui.small(format!(
+                "Direction: {}{}",
+                if *clockwise { "CW" } else { "CCW" },
+                if *full_circle { " (360°)" } else { "" }
+            ));
+        }
+        PrimitiveKind::Region { contours } => {
+            ui.label(format!("Contours: {}", contours.len()));
+            if let Some(bb) = pcb_geom::compute_primitive_bbox(prim, layer) {
+                show_dim_row(ui, "BBox W", bb.width() as i64);
+                show_dim_row(ui, "BBox H", bb.height() as i64);
+            }
+        }
+        PrimitiveKind::DrillHit {
+            center,
+            finished_diameter_nm,
+            plated,
+            span,
+            is_backdrill,
+            tool_number,
+        } => {
+            show_point_row(ui, "Center", *center);
+            show_dim_row(ui, "Finished Dia", *finished_diameter_nm);
+            ui.label(format!(
+                "Plating: {} | Span: {span:?}{}",
+                if *plated {
+                    "Plated (PTH)"
+                } else {
+                    "Non-Plated (NPTH)"
+                },
+                if *is_backdrill { " (Backdrill)" } else { "" }
+            ));
+            if let Some(t) = tool_number {
+                ui.small(format!("Tool: T{t:02}"));
+            }
+        }
+        PrimitiveKind::DrillSlot {
+            path,
+            width_nm,
+            plated,
+            span,
+            tool_number,
+        } => {
+            show_dim_row(ui, "Slot Width", *width_nm);
+            ui.label(format!(
+                "Segments: {} | {} | Span: {span:?}",
+                path.len(),
+                if *plated { "PTH" } else { "NPTH" }
+            ));
+            if let Some(t) = tool_number {
+                ui.small(format!("Tool: T{t:02}"));
+            }
+        }
+        PrimitiveKind::BlockInstance {
+            block_id,
+            offset,
+            transform,
+            invert_polarity,
+        } => {
+            show_point_row(ui, "Offset", *offset);
+            ui.small(format!(
+                "Block #{} | invert={invert_polarity} | scale={:.3}× rot={:.1}°",
+                block_id.0,
+                transform.scale_f64(),
+                transform.rotation_udeg as f64 / 1_000_000.0
+            ));
+        }
+    }
 
-        // X2 / X3 Metadata
-        if !prim.meta_id.is_none() {
-            let meta = board.meta.get(prim.meta_id);
-            ui.separator();
-            ui.strong("Gerber X2 / X3 Metadata");
-            if let Some(af) = meta.aper_function {
-                ui.label(format!("Function: {af:?}"));
+    // X2 / X3 Metadata
+    if !prim.meta_id.is_none() {
+        let meta = board.meta.get(prim.meta_id);
+        ui.separator();
+        ui.strong("Gerber X2 / X3 Metadata");
+        if let Some(af) = meta.aper_function {
+            ui.label(format!("Function: {af:?}"));
+        }
+        if let Some((plus, minus)) = meta.drill_tolerance {
+            ui.small(format!(
+                "Tolerance: +{:.3} / -{:.3} mm",
+                nm_to_mm(plus),
+                nm_to_mm(minus)
+            ));
+        }
+        match &meta.nets {
+            NetRef::Unassigned => {}
+            NetRef::Unconnected => {
+                ui.label("Net: (Unconnected)");
             }
-            if let Some((plus, minus)) = meta.drill_tolerance {
-                ui.small(format!(
-                    "Tolerance: +{:.3} / -{:.3} mm",
-                    nm_to_mm(plus),
-                    nm_to_mm(minus)
-                ));
+            NetRef::NoConnect => {
+                ui.label("Net: N/C");
             }
-            match &meta.nets {
-                NetRef::Unassigned => {}
-                NetRef::Unconnected => {
-                    ui.label("Net: (Unconnected)");
-                }
-                NetRef::NoConnect => {
-                    ui.label("Net: N/C");
-                }
-                NetRef::Nets(syms) => {
-                    let names: Vec<&str> = syms
-                        .iter()
-                        .filter_map(|&s| board.interner.resolve(s))
-                        .collect();
-                    if !names.is_empty() {
-                        ui.label(format!("Net: {}", names.join(", ")));
-                    }
-                }
-            }
-            if let Some(comp_sym) = meta.component_ref
-                && let Some(c) = board.interner.resolve(comp_sym)
-            {
-                ui.label(format!("Component: {c}"));
-            }
-            if let Some(pin) = &meta.pin_ref {
-                let comp = board.interner.resolve(pin.component).unwrap_or("?");
-                let pin_s = pin
-                    .pin
-                    .and_then(|s| board.interner.resolve(s))
-                    .unwrap_or("—");
-                let func = pin
-                    .function
-                    .and_then(|s| board.interner.resolve(s))
-                    .map(|f| format!(" ({f})"))
-                    .unwrap_or_default();
-                ui.label(format!("Pin: {comp}.{pin_s}{func}"));
-            }
-            if let Some(txt) = meta.flash_text.and_then(|s| board.interner.resolve(s)) {
-                ui.small(format!("FlashText: {txt}"));
-            }
-            if let Some(cm) = &meta.component_meta {
-                if let Some(val) = cm.value.and_then(|s| board.interner.resolve(s)) {
-                    ui.small(format!("Value: {val}"));
-                }
-                if let Some(mpn) = cm.mpn.and_then(|s| board.interner.resolve(s)) {
-                    ui.small(format!("MPN: {mpn}"));
-                }
-                if let Some(ftp) = cm.footprint.and_then(|s| board.interner.resolve(s)) {
-                    ui.small(format!("Footprint: {ftp}"));
-                }
-                if let Some(rot) = cm.rotation_udeg {
-                    ui.small(format!("Rotation: {:.2}°", rot as f64 / 1_000_000.0));
+            NetRef::Nets(syms) => {
+                let names: Vec<&str> = syms
+                    .iter()
+                    .filter_map(|&s| board.interner.resolve(s))
+                    .collect();
+                if !names.is_empty() {
+                    ui.label(format!("Net: {}", names.join(", ")));
                 }
             }
         }
+        if let Some(comp_sym) = meta.component_ref
+            && let Some(c) = board.interner.resolve(comp_sym)
+        {
+            ui.label(format!("Component: {c}"));
+        }
+        if let Some(pin) = &meta.pin_ref {
+            let comp = board.interner.resolve(pin.component).unwrap_or("?");
+            let pin_s = pin
+                .pin
+                .and_then(|s| board.interner.resolve(s))
+                .unwrap_or("—");
+            let func = pin
+                .function
+                .and_then(|s| board.interner.resolve(s))
+                .map(|f| format!(" ({f})"))
+                .unwrap_or_default();
+            ui.label(format!("Pin: {comp}.{pin_s}{func}"));
+        }
+        if let Some(txt) = meta.flash_text.and_then(|s| board.interner.resolve(s)) {
+            ui.small(format!("FlashText: {txt}"));
+        }
+        if let Some(cm) = &meta.component_meta {
+            if let Some(val) = cm.value.and_then(|s| board.interner.resolve(s)) {
+                ui.small(format!("Value: {val}"));
+            }
+            if let Some(mpn) = cm.mpn.and_then(|s| board.interner.resolve(s)) {
+                ui.small(format!("MPN: {mpn}"));
+            }
+            if let Some(ftp) = cm.footprint.and_then(|s| board.interner.resolve(s)) {
+                ui.small(format!("Footprint: {ftp}"));
+            }
+            if let Some(rot) = cm.rotation_udeg {
+                ui.small(format!("Rotation: {:.2}°", rot as f64 / 1_000_000.0));
+            }
+        }
+    }
 }
 
 /// Format a concise multi-line text summary of a selected feature for clipboard copy (`Ctrl+C`).
@@ -466,7 +476,12 @@ pub fn format_selected_feature_summary(
     let layer = board.layers.get(layer_idx)?;
     let prim = layer.primitives.get(prim_idx)?;
     let mut out = String::new();
-    let _ = writeln!(out, "Layer: {} ({})", layer.name, role_short_label(layer.role));
+    let _ = writeln!(
+        out,
+        "Layer: {} ({})",
+        layer.name,
+        role_short_label(layer.role)
+    );
 
     if let Some(comp) = resolve_component_selection(board, layer_idx, prim_idx) {
         if let Some(refdes) = &comp.refdes {
@@ -709,24 +724,39 @@ pub fn aperture_summary(shape: &ApertureShape) -> String {
             diameter_nm,
             hole_diameter_nm,
         } => match hole_diameter_nm {
-            Some(h) => format!("Circle Ø{:.3} mm (hole {:.3})", nm_to_mm(*diameter_nm), nm_to_mm(*h)),
+            Some(h) => format!(
+                "Circle Ø{:.3} mm (hole {:.3})",
+                nm_to_mm(*diameter_nm),
+                nm_to_mm(*h)
+            ),
             None => format!("Circle Ø{:.3} mm", nm_to_mm(*diameter_nm)),
         },
         ApertureShape::Rectangle {
             width_nm,
             height_nm,
             ..
-        } => format!("Rect {:.3}×{:.3} mm", nm_to_mm(*width_nm), nm_to_mm(*height_nm)),
+        } => format!(
+            "Rect {:.3}×{:.3} mm",
+            nm_to_mm(*width_nm),
+            nm_to_mm(*height_nm)
+        ),
         ApertureShape::Obround {
             width_nm,
             height_nm,
             ..
-        } => format!("Obround {:.3}×{:.3} mm", nm_to_mm(*width_nm), nm_to_mm(*height_nm)),
+        } => format!(
+            "Obround {:.3}×{:.3} mm",
+            nm_to_mm(*width_nm),
+            nm_to_mm(*height_nm)
+        ),
         ApertureShape::Polygon {
             outer_diameter_nm,
             vertices,
             ..
-        } => format!("Polygon {vertices}v Ø{:.3} mm", nm_to_mm(*outer_diameter_nm)),
+        } => format!(
+            "Polygon {vertices}v Ø{:.3} mm",
+            nm_to_mm(*outer_diameter_nm)
+        ),
         ApertureShape::Macro(m) => format!("Macro ({} polys)", m.polygons.len()),
     }
 }

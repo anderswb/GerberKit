@@ -5,14 +5,15 @@ Interactive GUI mockups in `docs/mockups/gui_mockups.html` (Concept D · Hybrid 
 
 ## 1. Repository & Git Rules
 - **Author/Committer:** Repo-local Git config is set to `Anders Brandt <anderswb@gmail.com>` on branch `main`.
-- **License:** Project is licensed under **AGPL-3.0** (`license = "AGPL-3.0-only"` in `Cargo.toml`, reflected in `README.md` and `pcb-ui`'s Welcome/About modals; keep third-party Lucide Icons ISC/MIT attribution in `crates/pcb-ui/assets/icons/LICENSE` and the About modal intact).
+- **License:** Project is licensed under **AGPL-3.0** (`LICENSE` at repo root, `license = "AGPL-3.0-only"` in `Cargo.toml`, reflected in `README.md` and `pcb-ui`'s Welcome/About modals; keep third-party Lucide Icons ISC/MIT attribution in `crates/pcb-ui/assets/icons/LICENSE` and the About modal intact).
 - **Never commit `reference/`:** `/reference/` is intentionally gitignored (`reference/samples/` contains private board data; `reference/ucamco/` contains Ucamco-copyrighted specs and test archives). Use them locally for testing/verification, and make integration tests reading `reference/` skip gracefully when the directory is absent.
 - **Keep `Cargo.lock` tracked** (this is an end-user desktop + CLI application workspace).
 - **Preserve CAM fixture bytes:** `.gitattributes` marks `.gbr`, `.art`, `.drl`, `.rou`, `.xnc`, `.ipc`, `.gbrjob`, `.zip`, `.pdf`, `.png` as binary/`-text`.
+- **Public Repo Hygiene:** Never commit personal/machine-local paths (use `%USERPROFILE%` instead of hardcoded usernames), keep `.github/workflows/ci.yml` and governance docs (`CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`) aligned with workspace changes, and verify `git status --short --untracked-files=all` has no stray artifacts.
 
 ## 2. Build, Toolchain & Crate Stack
-- **Toolchain (Windows):** Rust `1.100.1` (`edition = "2024"`, `rust-version = "1.95"` — note `gen` is a reserved keyword), MSVC Visual Studio Build Tools 2022. If `cargo` is not on the shell `PATH`, invoke `C:\Users\abr\.cargo\bin\cargo.exe`.
-- **Offline Builds/Tests & Dev Opt-Levels:** Run `cargo test --workspace --offline` once dependencies are cached. Only run `cargo fetch` outside the sandbox when adding or updating crates. Keep heavy crates (`i_overlay`, `lyon_tessellation`, `rstar`, `image`, `wgpu`, `wgpu-core`, `wgpu-hal`, `naga`, `egui`, `egui-wgpu`, `epaint`) at `opt-level = 2` under `[profile.dev.package.*]` (unoptimized `wgpu-core` slows CPU command encoding ~12×).
+- **Toolchain (Windows):** Rust `1.100.1` (`edition = "2024"`, `rust-version = "1.95"` — note `gen` is a reserved keyword), MSVC Visual Studio Build Tools 2022. If `cargo` is not on `PATH`, invoke `%USERPROFILE%\.cargo\bin\cargo.exe`. If linking fails with `linker 'link.exe' not found`, run via `cmd /c "\"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat\" >nul && <cargo command>"`.
+- **CI-Parity Quality Gate & Dev Opt-Levels:** Before finishing code changes, run all 4 offline CI checks: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --offline -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --offline`, and `cargo test --workspace --offline`. Only run `cargo fetch` outside the sandbox when adding or updating crates. Keep heavy crates (`i_overlay`, `lyon_tessellation`, `rstar`, `image`, `wgpu`, `wgpu-core`, `wgpu-hal`, `naga`, `egui`, `egui-wgpu`, `epaint`) at `opt-level = 2` under `[profile.dev.package.*]` (unoptimized `wgpu-core` slows CPU command encoding ~12×).
 - **Pinned Compatible Versions (`Cargo.toml`):**
   - `eframe` / `egui` / `egui-wgpu` `0.37` (tracks `wgpu` `30`)
   - `i_overlay` `9`, `rstar` `0.12`, `lyon_tessellation` `1`

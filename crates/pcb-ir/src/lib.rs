@@ -18,7 +18,7 @@ pub use board::{
     Board, BoardProfile, BoardSpecs, DesignRuleEntry, MaterialStackupEntry, ParseWarning,
     WarningCategory, WarningSeverity,
 };
-pub use coords::{BBoxNm, PointNm, MIL_NM, MM_NM, UM_NM};
+pub use coords::{BBoxNm, MIL_NM, MM_NM, PointNm, UM_NM};
 pub use geometry::{
     BlockDef, BlockId, CapStyle, Contour, ContourSegment, Polarity, Primitive, PrimitiveKind,
 };

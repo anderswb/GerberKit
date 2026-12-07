@@ -217,11 +217,7 @@ fn extract_sample_raw_coords(text: &str, limit: usize) -> Vec<(&str, &str)> {
     out
 }
 
-fn score_format_against_bbox(
-    samples: &[(&str, &str)],
-    fmt: ExcellonFormat,
-    ref_bb: BBoxNm,
-) -> f64 {
+fn score_format_against_bbox(samples: &[(&str, &str)], fmt: ExcellonFormat, ref_bb: BBoxNm) -> f64 {
     let mut inside = 0usize;
     let mut dist_sum = 0.0_f64;
     let margin = (ref_bb.width().max(ref_bb.height()) as f64) * 0.05 + 1_000_000.0;
@@ -305,7 +301,10 @@ pub fn parse_excellon_with_companion(
         None => detect_excellon_format(bytes, companion, None),
     };
 
-    if matches!(det_src, DetectionSource::AutoBBox | DetectionSource::Filename) {
+    if matches!(
+        det_src,
+        DetectionSource::AutoBBox | DetectionSource::Filename
+    ) {
         warnings.push(ParseWarning {
             file: source_filename.clone(),
             line: None,
@@ -404,7 +403,12 @@ pub fn parse_excellon_with_companion(
                     active_ta_tol = None;
                 }
             } else {
-                parse_allegro_excellon_comment(trimmed, fmt.units, &mut tools, &mut file_plated_default);
+                parse_allegro_excellon_comment(
+                    trimmed,
+                    fmt.units,
+                    &mut tools,
+                    &mut file_plated_default,
+                );
             }
             continue;
         }
@@ -576,7 +580,8 @@ pub fn parse_excellon_with_companion(
         if let Some(g85_pos) = upper.find("G85") {
             let left = &upper[..g85_pos];
             let right = &upper[g85_pos + 3..];
-            let start = apply_coord_words(left, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
+            let start =
+                apply_coord_words(left, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
             let end = apply_coord_words(right, start, fmt, incremental, x_offset_nm, y_offset_nm);
             current_pt = end;
             if let Some(tnum) = current_tool
@@ -613,13 +618,15 @@ pub fn parse_excellon_with_companion(
                 meta,
                 &mut layer,
             );
-            current_pt = apply_coord_words(rest, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
+            current_pt =
+                apply_coord_words(rest, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
             continue;
         }
 
         // Linear rout `G01X#Y#`
         if let Some(rest) = upper.strip_prefix("G01") {
-            let next_pt = apply_coord_words(rest, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
+            let next_pt =
+                apply_coord_words(rest, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
             if tool_down && next_pt != current_pt {
                 current_slot_path.push(ContourSegment::Line {
                     start: current_pt,
@@ -634,7 +641,8 @@ pub fn parse_excellon_with_companion(
         if upper.starts_with("G02") || upper.starts_with("G03") {
             let clockwise = upper.starts_with("G02");
             let rest = &upper[3..];
-            let next_pt = apply_coord_words(rest, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
+            let next_pt =
+                apply_coord_words(rest, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
             if tool_down {
                 let center = if let Some(a_str) = extract_word(rest, 'A') {
                     let r_nm = parse_excellon_dim(a_str, fmt).abs();
@@ -658,12 +666,7 @@ pub fn parse_excellon_with_companion(
 
         // Excellon Repeat Hole command `R<count>[X<dx>][Y<dy>]`:
         // steps incrementally by (dx, dy) `count` times from `current_pt`.
-        if upper.starts_with('R')
-            && upper
-                .as_bytes()
-                .get(1)
-                .is_some_and(u8::is_ascii_digit)
-        {
+        if upper.starts_with('R') && upper.as_bytes().get(1).is_some_and(u8::is_ascii_digit) {
             if let Some(count_str) = extract_word(&upper, 'R')
                 && let Ok(raw_count) = count_str.parse::<usize>()
             {
@@ -683,10 +686,8 @@ pub fn parse_excellon_with_companion(
                 } else {
                     raw_count
                 };
-                let dx = extract_word(&upper, 'X')
-                    .map_or(0, |s| parse_excellon_coord(s, fmt));
-                let dy = extract_word(&upper, 'Y')
-                    .map_or(0, |s| parse_excellon_coord(s, fmt));
+                let dx = extract_word(&upper, 'X').map_or(0, |s| parse_excellon_coord(s, fmt));
+                let dy = extract_word(&upper, 'Y').map_or(0, |s| parse_excellon_coord(s, fmt));
                 if !rout_mode
                     && let Some(tnum) = current_tool
                     && let Some(ti) = tools.get(&tnum)
@@ -721,7 +722,14 @@ pub fn parse_excellon_with_companion(
 
         // Coordinate hit line `X#Y#` (or modal `X#` / `Y#`)
         if upper.contains('X') || upper.contains('Y') {
-            let next_pt = apply_coord_words(&upper, current_pt, fmt, incremental, x_offset_nm, y_offset_nm);
+            let next_pt = apply_coord_words(
+                &upper,
+                current_pt,
+                fmt,
+                incremental,
+                x_offset_nm,
+                y_offset_nm,
+            );
             if rout_mode && tool_down {
                 if next_pt != current_pt {
                     current_slot_path.push(ContourSegment::Line {
@@ -851,10 +859,7 @@ fn parse_allegro_excellon_comment(
     if upper.starts_with('T') && upper.contains("HOLESIZE") {
         let mut tokens = upper.split_whitespace();
         let Some(t_tok) = tokens.next() else { return };
-        let Some(tnum) = t_tok
-            .strip_prefix('T')
-            .and_then(|n| n.parse::<u32>().ok())
-        else {
+        let Some(tnum) = t_tok.strip_prefix('T').and_then(|n| n.parse::<u32>().ok()) else {
             return;
         };
         let units = if upper.contains(" MM ") || upper.ends_with(" MM") {
@@ -915,9 +920,11 @@ fn parse_tool_line(upper: &str) -> Option<(u32, Option<f64>)> {
             .count();
         let dia_str = &after_c[..num_len];
         // Handle trailing dot like `1.` -> `1.0`
-        let dia = dia_str.trim_end_matches('.').parse::<f64>().ok().or_else(|| {
-            dia_str.parse::<f64>().ok()
-        });
+        let dia = dia_str
+            .trim_end_matches('.')
+            .parse::<f64>()
+            .ok()
+            .or_else(|| dia_str.parse::<f64>().ok());
         Some((tnum, dia))
     } else {
         Some((tnum, None))

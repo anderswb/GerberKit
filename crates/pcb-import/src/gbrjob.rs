@@ -226,14 +226,8 @@ pub fn parse_gbrjob_full(bytes: &[u8]) -> Result<GbrJobData, GbrJobError> {
     let mut files = Vec::new();
     if let Some(attrs) = raw.files_attributes {
         for a in attrs {
-            let role = a
-                .file_function
-                .as_deref()
-                .and_then(parse_file_function_str);
-            let file_polarity = a
-                .file_polarity
-                .as_deref()
-                .and_then(parse_file_polarity_str);
+            let role = a.file_function.as_deref().and_then(parse_file_function_str);
+            let file_polarity = a.file_polarity.as_deref().and_then(parse_file_polarity_str);
             files.push(GbrJobFileAttr {
                 path: a.path.replace('\\', "/"),
                 file_function: a.file_function,
@@ -312,26 +306,22 @@ pub fn parse_file_function_str(s: &str) -> Option<LayerRole> {
                 .and_then(|f| f.strip_prefix(['L', 'l']))
                 .and_then(|n| n.parse::<u16>().ok())
                 .unwrap_or(1);
-            let side = match fields
-                .get(2)
-                .map(|f| f.to_ascii_lowercase())
-                .as_deref()
-            {
+            let side = match fields.get(2).map(|f| f.to_ascii_lowercase()).as_deref() {
                 Some("top") => CopperSide::Top,
                 Some("bot" | "bottom") => CopperSide::Bottom,
                 Some("inr" | "inner") => CopperSide::Inner,
                 _ if index == 1 => CopperSide::Top,
                 _ => CopperSide::Inner,
             };
-            let kind = fields.get(3).and_then(|f| {
-                match f.to_ascii_lowercase().as_str() {
+            let kind = fields
+                .get(3)
+                .and_then(|f| match f.to_ascii_lowercase().as_str() {
                     "signal" => Some(CopperKind::Signal),
                     "plane" => Some(CopperKind::Plane),
                     "mixed" => Some(CopperKind::Mixed),
                     "hatched" => Some(CopperKind::Hatched),
                     _ => None,
-                }
-            });
+                });
             Some(LayerRole::Copper { index, side, kind })
         }
         "soldermask" => {

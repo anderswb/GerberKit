@@ -41,11 +41,19 @@ P  NNAME00001 DDR_CTRL_ADDRESS_STROBE_N
 
     // Check U12-4 on GND: (1.2500, 0.8750) in = (31_750_000, 22_225_000) nm
     let p0 = &nl.padstacks[0];
-    assert_eq!(interner.resolve(nl.nets[p0.net_idx as usize].name), Some("GND"));
+    assert_eq!(
+        interner.resolve(nl.nets[p0.net_idx as usize].name),
+        Some("GND")
+    );
     assert_eq!(p0.position_nm, PointNm::new(31_750_000, 22_225_000));
     assert_eq!(p0.hole.unwrap().diameter_nm, 350 * 2_540);
     assert!(p0.hole.unwrap().plated);
-    assert_eq!(p0.points[0].pad_shape, NetlistPadShape::Circle { diameter_nm: 600 * 2_540 });
+    assert_eq!(
+        p0.points[0].pad_shape,
+        NetlistPadShape::Circle {
+            diameter_nm: 600 * 2_540
+        }
+    );
 
     // Check aliased long net
     let p2 = &nl.padstacks[2];
@@ -57,8 +65,14 @@ P  NNAME00001 DDR_CTRL_ADDRESS_STROBE_N
 
     // Check N/C split into distinct Unconnected nets
     assert_ne!(nl.padstacks[3].net_idx, nl.padstacks[4].net_idx);
-    assert_eq!(nl.nets[nl.padstacks[3].net_idx as usize].kind, NetKind::Unconnected);
-    assert_eq!(nl.nets[nl.padstacks[4].net_idx as usize].kind, NetKind::Unconnected);
+    assert_eq!(
+        nl.nets[nl.padstacks[3].net_idx as usize].kind,
+        NetKind::Unconnected
+    );
+    assert_eq!(
+        nl.nets[nl.padstacks[4].net_idx as usize].kind,
+        NetKind::Unconnected
+    );
 
     // Check blind via 307 + 027 merged
     let p5 = &nl.padstacks[5];
@@ -69,7 +83,12 @@ P  NNAME00001 DDR_CTRL_ADDRESS_STROBE_N
     let p6 = &nl.padstacks[6];
     assert_eq!(p6.position_nm, PointNm::new(23_000 * 2_540, 12_000 * 2_540));
     assert_eq!(p6.hole.unwrap().diameter_nm, 400 * 2_540);
-    assert_eq!(p6.points[0].pad_shape, NetlistPadShape::RoundOrSquare { size_nm: 600 * 2_540 });
+    assert_eq!(
+        p6.points[0].pad_shape,
+        NetlistPadShape::RoundOrSquare {
+            size_nm: 600 * 2_540
+        }
+    );
 }
 
 #[test]

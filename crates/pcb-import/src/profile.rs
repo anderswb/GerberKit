@@ -96,7 +96,8 @@ pub fn reconstruct_board_profile(
     let cutouts: Vec<Contour> = iter
         .filter(|c| {
             let ring = linearize_contour(c, DRC_ARC_TOL_NM);
-            ring.first().is_some_and(|&pt| point_in_ring(pt, &outer_ring))
+            ring.first()
+                .is_some_and(|&pt| point_in_ring(pt, &outer_ring))
         })
         .collect();
 
@@ -219,7 +220,10 @@ fn collect_outline_geometry(
     }
 }
 
-fn chain_segments_into_loops(mut segs: Vec<ContourSegment>, snap_tol_nm: i64) -> (Vec<Contour>, usize) {
+fn chain_segments_into_loops(
+    mut segs: Vec<ContourSegment>,
+    snap_tol_nm: i64,
+) -> (Vec<Contour>, usize) {
     let tol_sq = i128::from(snap_tol_nm) * i128::from(snap_tol_nm);
     let mut used = vec![false; segs.len()];
     let mut closed = Vec::new();
@@ -337,7 +341,7 @@ fn contour_abs_area(c: &Contour) -> i128 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pcb_ir::{CapStyle, LayerId, LayerRole, MetaId, Polarity, MM_NM};
+    use pcb_ir::{CapStyle, LayerId, LayerRole, MM_NM, MetaId, Polarity};
 
     #[test]
     fn reconstructs_closed_outer_and_cutout_from_unordered_strokes() {
@@ -350,14 +354,32 @@ mod tests {
         let segs = [
             // Outer 100x50 mm (deliberately unordered & reversed)
             (PointNm::new(0, 0), PointNm::new(100 * MM_NM, 0)),
-            (PointNm::new(100 * MM_NM, 50 * MM_NM), PointNm::new(100 * MM_NM, 0)),
-            (PointNm::new(0, 50 * MM_NM), PointNm::new(100 * MM_NM, 50 * MM_NM)),
+            (
+                PointNm::new(100 * MM_NM, 50 * MM_NM),
+                PointNm::new(100 * MM_NM, 0),
+            ),
+            (
+                PointNm::new(0, 50 * MM_NM),
+                PointNm::new(100 * MM_NM, 50 * MM_NM),
+            ),
             (PointNm::new(0, 0), PointNm::new(0, 50 * MM_NM)),
             // Inner 10x10 mm cutout
-            (PointNm::new(20 * MM_NM, 20 * MM_NM), PointNm::new(30 * MM_NM, 20 * MM_NM)),
-            (PointNm::new(30 * MM_NM, 20 * MM_NM), PointNm::new(30 * MM_NM, 30 * MM_NM)),
-            (PointNm::new(30 * MM_NM, 30 * MM_NM), PointNm::new(20 * MM_NM, 30 * MM_NM)),
-            (PointNm::new(20 * MM_NM, 30 * MM_NM), PointNm::new(20 * MM_NM, 20 * MM_NM)),
+            (
+                PointNm::new(20 * MM_NM, 20 * MM_NM),
+                PointNm::new(30 * MM_NM, 20 * MM_NM),
+            ),
+            (
+                PointNm::new(30 * MM_NM, 20 * MM_NM),
+                PointNm::new(30 * MM_NM, 30 * MM_NM),
+            ),
+            (
+                PointNm::new(30 * MM_NM, 30 * MM_NM),
+                PointNm::new(20 * MM_NM, 30 * MM_NM),
+            ),
+            (
+                PointNm::new(20 * MM_NM, 30 * MM_NM),
+                PointNm::new(20 * MM_NM, 20 * MM_NM),
+            ),
         ];
         for (i, (s, e)) in segs.into_iter().enumerate() {
             layer.primitives.push(Primitive {
@@ -391,17 +413,41 @@ mod tests {
         let segs = [
             // Closed 60x40 mm board outline
             (PointNm::new(0, 0), PointNm::new(60 * MM_NM, 0)),
-            (PointNm::new(60 * MM_NM, 0), PointNm::new(60 * MM_NM, 40 * MM_NM)),
-            (PointNm::new(60 * MM_NM, 40 * MM_NM), PointNm::new(0, 40 * MM_NM)),
+            (
+                PointNm::new(60 * MM_NM, 0),
+                PointNm::new(60 * MM_NM, 40 * MM_NM),
+            ),
+            (
+                PointNm::new(60 * MM_NM, 40 * MM_NM),
+                PointNm::new(0, 40 * MM_NM),
+            ),
             (PointNm::new(0, 40 * MM_NM), PointNm::new(0, 0)),
             // Closed 2x2 mm letter 'O' below the board (outside outer)
-            (PointNm::new(5 * MM_NM, -10 * MM_NM), PointNm::new(7 * MM_NM, -10 * MM_NM)),
-            (PointNm::new(7 * MM_NM, -10 * MM_NM), PointNm::new(7 * MM_NM, -8 * MM_NM)),
-            (PointNm::new(7 * MM_NM, -8 * MM_NM), PointNm::new(5 * MM_NM, -8 * MM_NM)),
-            (PointNm::new(5 * MM_NM, -8 * MM_NM), PointNm::new(5 * MM_NM, -10 * MM_NM)),
+            (
+                PointNm::new(5 * MM_NM, -10 * MM_NM),
+                PointNm::new(7 * MM_NM, -10 * MM_NM),
+            ),
+            (
+                PointNm::new(7 * MM_NM, -10 * MM_NM),
+                PointNm::new(7 * MM_NM, -8 * MM_NM),
+            ),
+            (
+                PointNm::new(7 * MM_NM, -8 * MM_NM),
+                PointNm::new(5 * MM_NM, -8 * MM_NM),
+            ),
+            (
+                PointNm::new(5 * MM_NM, -8 * MM_NM),
+                PointNm::new(5 * MM_NM, -10 * MM_NM),
+            ),
             // Open vector text strokes below the board (letter 'L')
-            (PointNm::new(10 * MM_NM, -8 * MM_NM), PointNm::new(10 * MM_NM, -10 * MM_NM)),
-            (PointNm::new(10 * MM_NM, -10 * MM_NM), PointNm::new(12 * MM_NM, -10 * MM_NM)),
+            (
+                PointNm::new(10 * MM_NM, -8 * MM_NM),
+                PointNm::new(10 * MM_NM, -10 * MM_NM),
+            ),
+            (
+                PointNm::new(10 * MM_NM, -10 * MM_NM),
+                PointNm::new(12 * MM_NM, -10 * MM_NM),
+            ),
         ];
         for (i, (s, e)) in segs.into_iter().enumerate() {
             layer.primitives.push(Primitive {
@@ -418,9 +464,15 @@ mod tests {
         }
         let mut warnings = Vec::new();
         let prof = reconstruct_board_profile(&layer, &mut warnings).expect("profile");
-        assert!(prof.is_closed, "valid outer loop must stay closed despite open text strokes");
+        assert!(
+            prof.is_closed,
+            "valid outer loop must stay closed despite open text strokes"
+        );
         assert_eq!(prof.outer.segments.len(), 4);
-        assert!(prof.cutouts.is_empty(), "exterior closed letter 'O' must not become a cutout");
+        assert!(
+            prof.cutouts.is_empty(),
+            "exterior closed letter 'O' must not become a cutout"
+        );
         assert!(
             warnings.iter().all(|w| w.severity == WarningSeverity::Info),
             "stray open annotation strokes should be downgraded to Info: {warnings:?}"
@@ -438,8 +490,15 @@ mod tests {
         let board = crate::import_plan(&plan).expect("import MCU103A package");
         let prof = board.profile.as_ref().expect("MCU103A board profile");
         assert!(prof.is_closed, "MCU103A.GM1 outer profile must be closed");
-        assert_eq!(prof.outer.segments.len(), 20, "MCU103A USB-notched outline has 20 segments");
-        assert!(prof.cutouts.is_empty(), "vector text letters outside MCU103A must not be cutouts");
+        assert_eq!(
+            prof.outer.segments.len(),
+            20,
+            "MCU103A USB-notched outline has 20 segments"
+        );
+        assert!(
+            prof.cutouts.is_empty(),
+            "vector text letters outside MCU103A must not be cutouts"
+        );
         assert!(
             board.layers.iter().any(|l| l.name == "MCU103A.GM1"),
             "layer display name should include extension"

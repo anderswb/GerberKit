@@ -124,7 +124,10 @@ fn renders_standard_sdf_shapes_and_clear_polarity() {
         .expect("render");
 
     // World (-3mm, 0) -> x = 60, y = 60: must be cleared (black)
-    assert!(img.get_pixel(60, 60)[0] < 10, "cleared center should be black");
+    assert!(
+        img.get_pixel(60, 60)[0] < 10,
+        "cleared center should be black"
+    );
     // World (-1.5mm, 0) -> x = 90, y = 60: inside dark ring (white)
     assert!(img.get_pixel(90, 60)[0] > 240, "outer ring should be lit");
     // World (+3mm, 0) -> x = 180, y = 60: inside rect center hole (black)
@@ -177,7 +180,10 @@ fn renders_far_origin_board_at_plus_1000mm_without_jitter() {
         .render_board_to_rgba(&board, &cam, 100, 100, wgpu::Color::BLACK)
         .expect("render");
 
-    assert!(img.get_pixel(50, 50)[0] > 240, "center of far-origin trace should be lit");
+    assert!(
+        img.get_pixel(50, 50)[0] > 240,
+        "center of far-origin trace should be lit"
+    );
     assert!(img.get_pixel(50, 10)[0] < 10, "background should be black");
 }
 
@@ -253,11 +259,20 @@ fn renders_semantic_negative_copper_clipped_to_board_profile() {
         .expect("render");
 
     // Outside board profile (-8mm, 0) -> x = 20, y = 100: clipped to black
-    assert!(img.get_pixel(20, 100)[0] < 10, "outside board profile must be clipped");
+    assert!(
+        img.get_pixel(20, 100)[0] < 10,
+        "outside board profile must be clipped"
+    );
     // Inside board profile, outside anti-pad (-3.5mm, 0) -> x = 65, y = 100: copper (white)
-    assert!(img.get_pixel(65, 100)[0] > 240, "plane copper should be lit");
+    assert!(
+        img.get_pixel(65, 100)[0] > 240,
+        "plane copper should be lit"
+    );
     // Inside anti-pad (0, 0) -> x = 100, y = 100: void (black)
-    assert!(img.get_pixel(100, 100)[0] < 10, "anti-pad clearance should be black");
+    assert!(
+        img.get_pixel(100, 100)[0] < 10,
+        "anti-pad clearance should be black"
+    );
 }
 
 #[test]
@@ -308,7 +323,10 @@ fn renders_cosmetic_hairline_on_outline_but_not_copper() {
 
     let outline_lit = outline_img.pixels().filter(|p| p[0] > 128).count();
     let copper_lit = copper_img.pixels().filter(|p| p[0] > 0).count();
-    assert!(outline_lit >= 80, "outline C,0 hairline should be visible, got {outline_lit} px");
+    assert!(
+        outline_lit >= 80,
+        "outline C,0 hairline should be visible, got {outline_lit} px"
+    );
     assert_eq!(copper_lit, 0, "copper C,0 stroke must render nothing");
 }
 
@@ -415,9 +433,15 @@ fn renders_mirrored_block_with_polarity_inversion() {
         .expect("render");
 
     // World (0, -2mm) -> x = 50, y = 70 (Y-down image): must be erased to black!
-    assert!(img.get_pixel(50, 70)[0] < 10, "mirrored+rotated inverted block should clear (0, -2mm)");
+    assert!(
+        img.get_pixel(50, 70)[0] < 10,
+        "mirrored+rotated inverted block should clear (0, -2mm)"
+    );
     // World (0, +2mm) -> x = 50, y = 30: must remain lit!
-    assert!(img.get_pixel(50, 30)[0] > 240, "opposite quadrant (0, +2mm) should remain lit");
+    assert!(
+        img.get_pixel(50, 30)[0] > 240,
+        "opposite quadrant (0, +2mm) should remain lit"
+    );
 }
 
 #[test]
@@ -484,8 +508,14 @@ fn translucent_self_overlap_does_not_double_blend_and_ipneg_works() {
     let img_neg = headless
         .render_board_to_rgba(&board, &cam, 100, 100, wgpu::Color::BLACK)
         .expect("render ipneg");
-    assert!(img_neg.get_pixel(50, 50)[0] < 10, "%IPNEG*% dark pad must carve void");
-    assert!(img_neg.get_pixel(5, 5)[0] > 240, "%IPNEG*% outside pad must be lit");
+    assert!(
+        img_neg.get_pixel(50, 50)[0] < 10,
+        "%IPNEG*% dark pad must carve void"
+    );
+    assert!(
+        img_neg.get_pixel(5, 5)[0] > 240,
+        "%IPNEG*% outside pad must be lit"
+    );
 }
 
 #[test]
@@ -551,7 +581,9 @@ fn stencil_reset_handles_more_than_127_visible_layers() {
 #[test]
 fn ucamco_8_golden_png_regression_suite() {
     let Some(zip_path) = ref_path("ucamco/test-files/gerber-layer-format-test-files_en.zip") else {
-        eprintln!("skipping golden PNG suite: reference/ucamco/test-files/gerber-layer-format-test-files_en.zip absent");
+        eprintln!(
+            "skipping golden PNG suite: reference/ucamco/test-files/gerber-layer-format-test-files_en.zip absent"
+        );
         return;
     };
 
@@ -638,7 +670,10 @@ fn ucamco_8_golden_png_regression_suite() {
                 }
             }
         }
-        assert!(max_x >= min_x && max_y >= min_y, "{name}: golden png is all black");
+        assert!(
+            max_x >= min_x && max_y >= min_y,
+            "{name}: golden png is all black"
+        );
         let span_w = max_x - min_x + 1;
         let span_h = max_y - min_y + 1;
 
@@ -742,7 +777,8 @@ fn renders_real_world_multilayer_boards_offscreen() {
         let bbox = board.bbox.expect("board bbox");
 
         if rel.contains("3306707-12.zip") {
-            let gpu_data = pcb_render::build_all_layers_gpu_data(&board.layers, board.board_origin_nm);
+            let gpu_data =
+                pcb_render::build_all_layers_gpu_data(&board.layers, board.board_origin_nm);
             let mut tot_sdf = 0usize;
             let mut tot_tris = 0usize;
             let mut tot_items = 0usize;
@@ -750,7 +786,10 @@ fn renders_real_world_multilayer_boards_offscreen() {
                 tot_sdf += d.sdf_instances.len();
                 tot_tris += d.mesh_indices.len() / 3;
                 tot_items += d.top_level.items.len();
-                if d.sdf_instances.len() > 2000 || d.mesh_indices.len() > 6000 || d.top_level.items.len() > 100 {
+                if d.sdf_instances.len() > 2000
+                    || d.mesh_indices.len() > 6000
+                    || d.top_level.items.len() > 100
+                {
                     eprintln!(
                         "  layer {:32} prims={:6} sdf={:6} tris={:6} items={:5}",
                         l.name,
@@ -774,7 +813,10 @@ fn renders_real_world_multilayer_boards_offscreen() {
         let img = headless
             .render_board_to_rgba(&board, &cam, 1440, 900, wgpu::Color::BLACK)
             .expect("render multilayer board");
-        eprintln!("[perf] {rel} 1440x900 sync+render+readback = {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0);
+        eprintln!(
+            "[perf] {rel} 1440x900 sync+render+readback = {:.1} ms",
+            t0.elapsed().as_secs_f64() * 1000.0
+        );
         let lit = img
             .pixels()
             .filter(|p| p[0] > 16 || p[1] > 16 || p[2] > 16)
@@ -866,10 +908,13 @@ fn accumulate_tight_bbox(
                     ApertureShape::Circle { diameter_nm, .. } if *diameter_nm > 0 => {
                         let c = PointNm::new(full.t[0].round() as i64, full.t[1].round() as i64);
                         let r = ((*diameter_nm as f64) * 0.5 * full.scale).round() as i64;
-                        push_bb(acc, BBoxNm::new(
-                            PointNm::new(c.x - r, c.y - r),
-                            PointNm::new(c.x + r, c.y + r),
-                        ));
+                        push_bb(
+                            acc,
+                            BBoxNm::new(
+                                PointNm::new(c.x - r, c.y - r),
+                                PointNm::new(c.x + r, c.y + r),
+                            ),
+                        );
                     }
                     ApertureShape::Rectangle {
                         width_nm,

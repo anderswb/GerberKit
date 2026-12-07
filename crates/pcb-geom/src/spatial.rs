@@ -85,7 +85,11 @@ impl LayerSpatialIndex {
 
     /// Return candidate primitive indices whose bounding box intersects `point ± tolerance_nm`,
     /// sorted in reverse draw order (topmost first).
-    pub fn query_point_candidates(&self, point: PointNm, tolerance_nm: i64) -> Vec<IndexedPrimitive> {
+    pub fn query_point_candidates(
+        &self,
+        point: PointNm,
+        tolerance_nm: i64,
+    ) -> Vec<IndexedPrimitive> {
         let min = [
             point.x.saturating_sub(tolerance_nm) as f64,
             point.y.saturating_sub(tolerance_nm) as f64,
@@ -424,18 +428,12 @@ pub fn point_in_aperture_local(p: PointNm, shape: &ApertureShape, tol_nm: i64) -
             let r = w.min(h) * 0.5 + tol;
             let inside_outer = if w >= h {
                 let half_seg = ((w - h) * 0.5).round() as i64;
-                point_to_segment_dist_sq(
-                    p,
-                    PointNm::new(-half_seg, 0),
-                    PointNm::new(half_seg, 0),
-                ) <= r * r
+                point_to_segment_dist_sq(p, PointNm::new(-half_seg, 0), PointNm::new(half_seg, 0))
+                    <= r * r
             } else {
                 let half_seg = ((h - w) * 0.5).round() as i64;
-                point_to_segment_dist_sq(
-                    p,
-                    PointNm::new(0, -half_seg),
-                    PointNm::new(0, half_seg),
-                ) <= r * r
+                point_to_segment_dist_sq(p, PointNm::new(0, -half_seg), PointNm::new(0, half_seg))
+                    <= r * r
             };
             inside_outer && hole_check(*hole_diameter_nm)
         }
@@ -446,8 +444,8 @@ pub fn point_in_aperture_local(p: PointNm, shape: &ApertureShape, tol_nm: i64) -
             hole_diameter_nm,
         } => {
             let ring = regular_polygon_ring(*outer_diameter_nm, *vertices, *rotation_udeg);
-            let inside_outer = point_in_ring(p, &ring)
-                || (tol > 0.0 && point_near_ring_boundary(p, &ring, tol));
+            let inside_outer =
+                point_in_ring(p, &ring) || (tol > 0.0 && point_near_ring_boundary(p, &ring, tol));
             inside_outer && hole_check(*hole_diameter_nm)
         }
         ApertureShape::Macro(macro_geom) => {
@@ -476,7 +474,10 @@ pub fn regular_polygon_ring(
     for i in 0..n {
         let ang = start_rad + std::f64::consts::TAU * (i as f64) / (n as f64);
         let (sin, cos) = ang.sin_cos();
-        ring.push(PointNm::new((r * cos).round() as i64, (r * sin).round() as i64));
+        ring.push(PointNm::new(
+            (r * cos).round() as i64,
+            (r * sin).round() as i64,
+        ));
     }
     ring
 }
@@ -486,7 +487,8 @@ fn point_in_square_cap_segment(p: PointNm, start: PointNm, end: PointNm, half_w:
     let dy = (end.y - start.y) as f64;
     let len = dx.hypot(dy);
     if len == 0.0 {
-        return ((p.x - start.x) as f64).abs() <= half_w && ((p.y - start.y) as f64).abs() <= half_w;
+        return ((p.x - start.x) as f64).abs() <= half_w
+            && ((p.y - start.y) as f64).abs() <= half_w;
     }
     let ux = dx / len;
     let uy = dy / len;
@@ -611,7 +613,11 @@ pub fn compute_primitive_bbox(prim: &Primitive, layer: &Layer) -> Option<BBoxNm>
             ..
         } => {
             let half = (*width_nm).max(0) / 2 + 1;
-            Some(BBoxNm::from_point(*start).expand_point(*end).expand_by(half))
+            Some(
+                BBoxNm::from_point(*start)
+                    .expand_point(*end)
+                    .expand_by(half),
+            )
         }
         PrimitiveKind::TraceArc {
             start,
@@ -717,7 +723,7 @@ pub fn compute_layer_bbox(layer: &Layer) -> Option<BBoxNm> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pcb_ir::{BlockDef, BlockId, CopperSide, MetaId, MM_NM};
+    use pcb_ir::{BlockDef, BlockId, CopperSide, MM_NM, MetaId};
 
     #[test]
     fn clear_polarity_erases_underlying_hit() {
@@ -843,8 +849,10 @@ mod tests {
             .hit_test_layer(&layer, PointNm::new(10 * MM_NM, 5 * MM_NM), 0)
             .expect("should hit transformed block pad");
         assert_eq!(hit.primitive_index, 0);
-        assert!(index
-            .hit_test_layer(&layer, PointNm::new(15 * MM_NM, 10 * MM_NM), 0)
-            .is_none());
+        assert!(
+            index
+                .hit_test_layer(&layer, PointNm::new(15 * MM_NM, 10 * MM_NM), 0)
+                .is_none()
+        );
     }
 }

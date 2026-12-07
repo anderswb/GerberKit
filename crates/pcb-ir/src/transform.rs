@@ -102,10 +102,10 @@ impl ApertureTransform {
         let a = self.canonicalize();
         let b = inner.canonicalize();
 
-        let scale_ppm =
-            ((u64::from(a.scale_ppm) * u64::from(b.scale_ppm) + (SCALE_ONE_PPM as u64 / 2))
-                / u64::from(SCALE_ONE_PPM))
-            .min(u64::from(u32::MAX)) as u32;
+        let scale_ppm = ((u64::from(a.scale_ppm) * u64::from(b.scale_ppm)
+            + (SCALE_ONE_PPM as u64 / 2))
+            / u64::from(SCALE_ONE_PPM))
+        .min(u64::from(u32::MAX)) as u32;
 
         // a = R(θa) · M_a, b = R(θb) · M_b where M_* ∈ {I, M_x}
         // R(θa) · M_a · R(θb) · M_b:

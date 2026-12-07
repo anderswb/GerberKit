@@ -125,7 +125,15 @@ fn allegro_3306707_12_full_package_import() {
     let top_layer = board
         .layers
         .iter()
-        .find(|l| matches!(l.role, LayerRole::Copper { side: CopperSide::Top, .. }))
+        .find(|l| {
+            matches!(
+                l.role,
+                LayerRole::Copper {
+                    side: CopperSide::Top,
+                    ..
+                }
+            )
+        })
         .expect("top copper layer");
     assert!(!top_layer.primitives.is_empty());
 
@@ -147,7 +155,10 @@ fn allegro_3306707_12_full_package_import() {
         .iter()
         .filter(|p| matches!(p.kind, PrimitiveKind::DrillSlot { .. }))
         .count();
-    assert!(slot_count >= 6, "expected >= 6 plated rout slots, got {slot_count}");
+    assert!(
+        slot_count >= 6,
+        "expected >= 6 plated rout slots, got {slot_count}"
+    );
 
     let drill_layer = board
         .layers
@@ -159,7 +170,10 @@ fn allegro_3306707_12_full_package_import() {
         .iter()
         .filter(|p| matches!(p.kind, PrimitiveKind::DrillHit { .. }))
         .count();
-    assert!(hit_count > 1000, "expected >1000 plated drill hits, got {hit_count}");
+    assert!(
+        hit_count > 1000,
+        "expected >1000 plated drill hits, got {hit_count}"
+    );
 
     // Verify drill bbox lies inside (or very close to) top copper bbox (alignment check!)
     let top_bb = top_layer.bbox.expect("top bbox");
@@ -172,7 +186,10 @@ fn allegro_3306707_12_full_package_import() {
     );
 
     // Verify IPC-D-356A netlist imported, merged 017 continuations, resolved m0000 alias, and aligned!
-    let nl = board.netlist.as_ref().expect("IPC-D-356A netlist should be imported");
+    let nl = board
+        .netlist
+        .as_ref()
+        .expect("IPC-D-356A netlist should be imported");
     assert_eq!(nl.source_kind, Some(pcb_ir::NetlistSourceKind::IpcD356A));
     assert_eq!(nl.padstacks.len(), 2674 + 1908 + 16);
     assert!(
@@ -182,7 +199,10 @@ fn allegro_3306707_12_full_package_import() {
         "expected long net alias m0000 -> FLASH_IO1_MISOX to be resolved"
     );
     let ext = nl.ipc356_extras().expect("Ipc356Extras");
-    assert_eq!(ext.mask_convention, pcb_ir::SolderMaskConvention::MaskOpening);
+    assert_eq!(
+        ext.mask_convention,
+        pcb_ir::SolderMaskConvention::MaskOpening
+    );
     assert_eq!(ext.writer.as_deref(), Some("Cadence Allegro"));
     let nl_bb = nl.bbox.expect("netlist bbox");
     assert!(
@@ -219,7 +239,10 @@ fn ucamco_fab_test_files_1_and_2_import_cleanly() {
         );
 
         if zip_name.contains("file-2") {
-            assert_eq!(copper_count, 10, "10-layer HDI test file should have 10 copper layers");
+            assert_eq!(
+                copper_count, 10,
+                "10-layer HDI test file should have 10 copper layers"
+            );
             let has_buried_or_blind = board.layers.iter().any(|l| {
                 matches!(
                     l.role,
@@ -277,7 +300,10 @@ fn ucamco_golden_layer_format_and_xnc_archives_parse_cleanly() {
             .iter()
             .filter(|l| !l.primitives.is_empty())
             .count();
-        assert!(non_empty >= 8, "expected >= 8 non-empty layers, got {non_empty}");
+        assert!(
+            non_empty >= 8,
+            "expected >= 8 non-empty layers, got {non_empty}"
+        );
     }
 
     if let Some(zip_path) = ref_path("ucamco/test-files/xnc-format-test-files_en.zip") {
@@ -289,7 +315,10 @@ fn ucamco_golden_layer_format_and_xnc_archives_parse_cleanly() {
                 .iter()
                 .any(|p| matches!(p.kind, PrimitiveKind::DrillSlot { .. }))
         });
-        assert!(has_slots, "xnc zip should contain routed DrillSlot primitives");
+        assert!(
+            has_slots,
+            "xnc zip should contain routed DrillSlot primitives"
+        );
     }
 }
 
@@ -366,7 +395,10 @@ fn allegro_3306707_12_complete_production_zip() {
         .filter(|l| matches!(l.role, LayerRole::Copper { .. }))
         .count();
     assert_eq!(copper_count, 8, "expected 8 copper layers");
-    assert!(board.profile.is_some(), "expected reconstructed BoardProfile");
+    assert!(
+        board.profile.is_some(),
+        "expected reconstructed BoardProfile"
+    );
 
     // Verify all plated drill hits (including R-repeat holes) lie inside the board outline bbox!
     let outline_bb = board

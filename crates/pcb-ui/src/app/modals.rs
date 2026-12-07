@@ -40,7 +40,10 @@ impl GerberKitApp {
                             ("Toggle Grid", &kb.toggle_grid),
                             ("Toggle Ruler (P2P)", &kb.ruler_toggle),
                             ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
-                            ("Cycle Overlapping Hits", &format!("{} / {}", kb.cycle_overlap_next, kb.cycle_overlap_prev)),
+                            (
+                                "Cycle Overlapping Hits",
+                                &format!("{} / {}", kb.cycle_overlap_next, kb.cycle_overlap_prev),
+                            ),
                             ("Toggle Layer 1–9", "1 – 9"),
                             ("Toggle Left Drawer", "Ctrl+B"),
                             ("Toggle Diagnostics", "Ctrl+J"),
@@ -90,10 +93,7 @@ impl GerberKitApp {
                     ui.add_space(8.0);
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("GerberKit").size(22.0).strong());
-                        ui.label(format!(
-                            "Version {} · A. Brandt Consult",
-                            env!("CARGO_PKG_VERSION")
-                        ));
+                        ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
                         ui.weak("Developed by Anders Brandt");
                     });
                 });
@@ -162,13 +162,15 @@ impl GerberKitApp {
                     ui.vertical(|ui| {
                         ui.label(egui::RichText::new("GerberKit").size(20.0).strong());
                         ui.weak(format!(
-                            "Version {} · A. Brandt Consult",
+                            "Version {} · Anders Brandt",
                             env!("CARGO_PKG_VERSION")
                         ));
                     });
                 });
                 ui.add_space(6.0);
-                ui.label("Native Rust + wgpu PCB CAM viewer, inspector, and verification workbench.");
+                ui.label(
+                    "Native Rust + wgpu PCB CAM viewer, inspector, and verification workbench.",
+                );
                 ui.separator();
                 egui::Grid::new("about_gpu_grid")
                     .num_columns(2)
@@ -176,10 +178,6 @@ impl GerberKitApp {
                     .show(ui, |ui| {
                         ui.weak("Author:");
                         ui.label("Anders Brandt");
-                        ui.end_row();
-
-                        ui.weak("Publisher:");
-                        ui.label("A. Brandt Consult");
                         ui.end_row();
 
                         ui.weak("License:");

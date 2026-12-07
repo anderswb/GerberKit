@@ -370,10 +370,22 @@ mod tests {
         };
         Contour {
             segments: vec![
-                ContourSegment::Line { start: pts[0], end: pts[1] },
-                ContourSegment::Line { start: pts[1], end: pts[2] },
-                ContourSegment::Line { start: pts[2], end: pts[3] },
-                ContourSegment::Line { start: pts[3], end: pts[0] },
+                ContourSegment::Line {
+                    start: pts[0],
+                    end: pts[1],
+                },
+                ContourSegment::Line {
+                    start: pts[1],
+                    end: pts[2],
+                },
+                ContourSegment::Line {
+                    start: pts[2],
+                    end: pts[3],
+                },
+                ContourSegment::Line {
+                    start: pts[3],
+                    end: pts[0],
+                },
             ],
         }
     }
@@ -387,10 +399,7 @@ mod tests {
         assert_eq!(polys.len(), 1);
         assert!(polys[0].holes.is_empty());
         // Center of overlap (1.5 mm, 1 mm) MUST be inside!
-        assert!(point_in_polygon(
-            PointNm::new(1_500_000, MM_NM),
-            &polys[0]
-        ));
+        assert!(point_in_polygon(PointNm::new(1_500_000, MM_NM), &polys[0]));
     }
 
     #[test]
@@ -425,16 +434,19 @@ mod tests {
             PointNm::new(5 * MM_NM, 5 * MM_NM),
             &polys[0]
         ));
-        assert!(point_in_polygon(
-            PointNm::new(MM_NM, MM_NM),
-            &polys[0]
-        ));
+        assert!(point_in_polygon(PointNm::new(MM_NM, MM_NM), &polys[0]));
     }
 
     #[test]
     fn far_origin_rebasing_works_at_plus_5000mm() {
         let offset = 5_000 * MM_NM; // 5 meters > i32::MAX nm!
-        let c = rect_contour(offset, offset, offset + 10 * MM_NM, offset + 10 * MM_NM, true);
+        let c = rect_contour(
+            offset,
+            offset,
+            offset + 10 * MM_NM,
+            offset + 10 * MM_NM,
+            true,
+        );
         let polys = normalize_region_contours(&[c], RENDER_ARC_TOL_NM).unwrap();
         assert_eq!(polys.len(), 1);
         assert!(point_in_polygon(

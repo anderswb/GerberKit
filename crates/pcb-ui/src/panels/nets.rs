@@ -34,9 +34,7 @@ pub fn show_nets_panel(
 
     ui.horizontal(|ui| {
         ui.strong("Nets & Test Points");
-        if selected_net.is_some()
-            && ui.small_button("Clear").clicked()
-        {
+        if selected_net.is_some() && ui.small_button("Clear").clicked() {
             action = Some(NetsPanelAction::ClearNet);
         }
     });
@@ -44,7 +42,9 @@ pub fn show_nets_panel(
 
     let Some(nl) = &board.netlist else {
         ui.weak("No logical netlist loaded.");
-        ui.small("Import an IPC-D-356 / 356A / 356B (.ipc, .356, .d356) file alongside your Gerbers.");
+        ui.small(
+            "Import an IPC-D-356 / 356A / 356B (.ipc, .356, .d356) file alongside your Gerbers.",
+        );
         return action;
     };
 
@@ -201,7 +201,10 @@ pub fn show_nets_panel(
                         }
                     }
                     if net.padstack_indices.len() > 120 {
-                        ui.weak(format!("... +{} more nodes", net.padstack_indices.len() - 120));
+                        ui.weak(format!(
+                            "... +{} more nodes",
+                            net.padstack_indices.len() - 120
+                        ));
                     }
                 });
             }

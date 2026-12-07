@@ -324,7 +324,10 @@ pub fn stage_raw_files(
 fn extract_drill_layer_pair(relative_path: &str) -> Option<(u16, u16)> {
     let lower = relative_path.to_ascii_lowercase();
     let basename = lower.rsplit('/').next().unwrap_or(&lower);
-    let stem = basename.rsplit_once('.').map(|(s, _)| s).unwrap_or(basename);
+    let stem = basename
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(basename);
     // Match trailing `-<from>-<to>` or `_<from>_<to>` or `_<from>-<to>`
     let parts: Vec<&str> = stem.split(['-', '_']).collect();
     if parts.len() >= 3 {
@@ -426,10 +429,12 @@ fn collect_zip(path: &Path, out: &mut Vec<RawSourceFile>) -> Result<(), ImportEr
             continue;
         }
         let mut bytes = Vec::with_capacity(entry.size().min(16 * 1024 * 1024) as usize);
-        entry.read_to_end(&mut bytes).map_err(|source| ImportError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
+        entry
+            .read_to_end(&mut bytes)
+            .map_err(|source| ImportError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
         out.push(RawSourceFile {
             relative_path: name,
             bytes,

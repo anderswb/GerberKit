@@ -8,8 +8,8 @@ use pcb_ir::{
 
 use crate::Units;
 
-use super::{DiagCollector, UnitsMode};
 use super::records::{is_3x7_or_307, slice_cols, slice_from, strip_prefix_ci};
+use super::{DiagCollector, UnitsMode};
 
 // ---------------------------------------------------------------------------
 // Pass 1: Parameters, comments, aliases & revision detection
@@ -140,7 +140,9 @@ pub(super) fn run_pass1(
                 if let (Some(key), Some(full)) = (parts.next(), parts.next())
                     && key.len() > 5
                 {
-                    comment_aliases.entry(key.to_owned()).or_insert_with(|| full.to_owned());
+                    comment_aliases
+                        .entry(key.to_owned())
+                        .or_insert_with(|| full.to_owned());
                     let bare = &key[5..];
                     if !bare.is_empty() {
                         comment_aliases
@@ -172,7 +174,9 @@ pub(super) fn run_pass1(
             // NNAME alias handling (all 5 conventions + multi-line continuation)
             if let Some(rest) = strip_prefix_ci(trimmed, "NNAME") {
                 has_rev_a_construct = true;
-                if let Some((full_key, bare_key, val)) = parse_nname_fields(rest, last_nname_key.as_ref()) {
+                if let Some((full_key, bare_key, val)) =
+                    parse_nname_fields(rest, last_nname_key.as_ref())
+                {
                     if let Some(prev) = aliases_full.get_mut(&full_key) {
                         if let Some((ref lk_full, _)) = last_nname_key
                             && lk_full == &full_key

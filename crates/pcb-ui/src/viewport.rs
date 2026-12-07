@@ -455,9 +455,9 @@ fn paint_primitive_highlight(
             ..
         } => {
             let c = xform_pt(*center);
-            let r_px =
-                ((parent_xform.scale_dim(*finished_diameter_nm) as f64 * 0.5 * px_per_nm) as f32)
-                    .max(2.0);
+            let r_px = ((parent_xform.scale_dim(*finished_diameter_nm) as f64 * 0.5 * px_per_nm)
+                as f32)
+                .max(2.0);
             painter.circle_filled(c, r_px, fill_color);
             painter.circle_stroke(c, r_px, edge_stroke);
         }
@@ -806,14 +806,8 @@ fn paint_arc_highlight(
     }
     for i in 0..steps {
         let base = (i * 2) as u32;
-        mesh.indices.extend_from_slice(&[
-            base,
-            base + 1,
-            base + 2,
-            base + 1,
-            base + 3,
-            base + 2,
-        ]);
+        mesh.indices
+            .extend_from_slice(&[base, base + 1, base + 2, base + 1, base + 3, base + 2]);
     }
 
     if full_circle {
@@ -836,8 +830,17 @@ fn paint_arc_highlight(
         let end_cap = build_endcap_arc(p_end, outer_last, end_outward, r_px, cap_steps);
         let start_cap = build_endcap_arc(p_start, inner_pts[0], start_outward, r_px, cap_steps);
 
-        append_fan_to_mesh(&mut mesh, p_end, outer_last, &end_cap, inner_last, fill_color);
-        append_fan_to_mesh(&mut mesh, p_start, inner_pts[0], &start_cap, outer_pts[0], fill_color);
+        append_fan_to_mesh(
+            &mut mesh, p_end, outer_last, &end_cap, inner_last, fill_color,
+        );
+        append_fan_to_mesh(
+            &mut mesh,
+            p_start,
+            inner_pts[0],
+            &start_cap,
+            outer_pts[0],
+            fill_color,
+        );
         painter.add(Shape::mesh(mesh));
 
         let mut outline = Vec::with_capacity(outer_pts.len() + inner_pts.len() + cap_steps * 2);
@@ -945,7 +948,13 @@ fn paint_aperture_highlight(
             if hole_r > 0.5 && hole_r < r_px {
                 let outer = circle_ring_screen(c, r_px, 40);
                 let hole = circle_ring_screen(c, hole_r, 32);
-                paint_polygon_with_holes_highlight(painter, &outer, &[hole], fill_color, edge_stroke);
+                paint_polygon_with_holes_highlight(
+                    painter,
+                    &outer,
+                    &[hole],
+                    fill_color,
+                    edge_stroke,
+                );
             } else {
                 painter.circle_filled(c, r_px, fill_color);
                 painter.circle_stroke(c, r_px, edge_stroke);
@@ -1015,7 +1024,13 @@ fn paint_aperture_highlight(
                     .iter()
                     .map(|h| h.iter().copied().map(to_screen).collect())
                     .collect();
-                paint_polygon_with_holes_highlight(painter, &outer, &holes, fill_color, edge_stroke);
+                paint_polygon_with_holes_highlight(
+                    painter,
+                    &outer,
+                    &holes,
+                    fill_color,
+                    edge_stroke,
+                );
             }
         }
     }
@@ -1052,16 +1067,16 @@ fn build_obround_local_ring(width_nm: i64, height_nm: i64, cap_steps: usize) -> 
         let r = height_nm as f64 * 0.5;
         let dx = (width_nm - height_nm) as f64 * 0.5;
         for i in 0..=cap_steps {
-            let a = -std::f64::consts::FRAC_PI_2
-                + (i as f64 / cap_steps as f64) * std::f64::consts::PI;
+            let a =
+                -std::f64::consts::FRAC_PI_2 + (i as f64 / cap_steps as f64) * std::f64::consts::PI;
             pts.push(PointNm::new(
                 (dx + a.cos() * r).round() as i64,
                 (a.sin() * r).round() as i64,
             ));
         }
         for i in 0..=cap_steps {
-            let a = std::f64::consts::FRAC_PI_2
-                + (i as f64 / cap_steps as f64) * std::f64::consts::PI;
+            let a =
+                std::f64::consts::FRAC_PI_2 + (i as f64 / cap_steps as f64) * std::f64::consts::PI;
             pts.push(PointNm::new(
                 (-dx + a.cos() * r).round() as i64,
                 (a.sin() * r).round() as i64,
@@ -1243,7 +1258,12 @@ pub fn paint_p2p_ruler(
         nm_to_mm(dy_nm),
         angle_deg
     );
-    paint_hud_pill(painter, Pos2::new(0.5 * (p0.x + p1.x), 0.5 * (p0.y + p1.y) - 18.0), &label, col);
+    paint_hud_pill(
+        painter,
+        Pos2::new(0.5 * (p0.x + p1.x), 0.5 * (p0.y + p1.y) - 18.0),
+        &label,
+        col,
+    );
 }
 
 /// Paint Minimum Edge-to-Edge Gap vector and HUD readout.
@@ -1275,7 +1295,12 @@ pub fn paint_edge_gap_ruler(
             nm_to_mil(gap_nm)
         )
     };
-    paint_hud_pill(painter, Pos2::new(0.5 * (p0.x + p1.x), 0.5 * (p0.y + p1.y) - 18.0), &label, col);
+    paint_hud_pill(
+        painter,
+        Pos2::new(0.5 * (p0.x + p1.x), 0.5 * (p0.y + p1.y) - 18.0),
+        &label,
+        col,
+    );
 }
 
 /// Paint toggleable IPC-D-356 test-point markers, selected-net node halos, and MST ratsnest flylines.
@@ -1346,8 +1371,20 @@ pub fn paint_netlist_overlay(
                 let r = 4.5;
                 let st = Stroke::new(1.2, col);
                 painter.circle_stroke(pos, r, st);
-                painter.line_segment([pos + Vec2::new(-r - 1.5, 0.0), pos + Vec2::new(r + 1.5, 0.0)], st);
-                painter.line_segment([pos + Vec2::new(0.0, -r - 1.5), pos + Vec2::new(0.0, r + 1.5)], st);
+                painter.line_segment(
+                    [
+                        pos + Vec2::new(-r - 1.5, 0.0),
+                        pos + Vec2::new(r + 1.5, 0.0),
+                    ],
+                    st,
+                );
+                painter.line_segment(
+                    [
+                        pos + Vec2::new(0.0, -r - 1.5),
+                        pos + Vec2::new(0.0, r + 1.5),
+                    ],
+                    st,
+                );
             } else {
                 let r = 3.5;
                 painter.rect_stroke(
@@ -1410,8 +1447,17 @@ fn paint_hud_pill(painter: &Painter, center: Pos2, text: &str, border: Color32) 
     let galley = painter.layout_no_wrap(text.to_owned(), FontId::monospace(12.0), Color32::WHITE);
     let size = galley.size() + egui::vec2(12.0, 6.0);
     let pill_rect = Rect::from_center_size(center, size);
-    painter.rect_filled(pill_rect, 4.0, Color32::from_rgba_unmultiplied(15, 18, 24, 225));
-    painter.rect_stroke(pill_rect, 4.0, Stroke::new(1.0, border), egui::StrokeKind::Outside);
+    painter.rect_filled(
+        pill_rect,
+        4.0,
+        Color32::from_rgba_unmultiplied(15, 18, 24, 225),
+    );
+    painter.rect_stroke(
+        pill_rect,
+        4.0,
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Outside,
+    );
     painter.galley(pill_rect.min + egui::vec2(6.0, 3.0), galley, Color32::WHITE);
 }
 

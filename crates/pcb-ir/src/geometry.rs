@@ -101,9 +101,7 @@ pub enum PrimitiveKind {
         width_nm: i64,
     },
     /// Lossless `G36/G37` contours (normalized via `pcb-geom` at consumer arc tolerance).
-    Region {
-        contours: Vec<Contour>,
-    },
+    Region { contours: Vec<Contour> },
     DrillHit {
         center: PointNm,
         finished_diameter_nm: i64,

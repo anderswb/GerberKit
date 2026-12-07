@@ -447,7 +447,8 @@ impl<'a> GerberParser<'a> {
             .map(|s| s.replace(['\r', '\n'], "").trim().to_owned())
             .filter(|s| !s.is_empty())
             .collect();
-        self.macros.insert(name.clone(), MacroTemplate { name, statements });
+        self.macros
+            .insert(name.clone(), MacroTemplate { name, statements });
     }
 
     fn handle_single_extended_cmd(&mut self, cmd: &[u8]) {
@@ -597,10 +598,7 @@ impl<'a> GerberParser<'a> {
         let Some(after_d) = rest.strip_prefix('D') else {
             return;
         };
-        let digits_len = after_d
-            .bytes()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
+        let digits_len = after_d.bytes().take_while(|b| b.is_ascii_digit()).count();
         if digits_len == 0 {
             return;
         }
@@ -625,17 +623,29 @@ impl<'a> GerberParser<'a> {
         let shape = match name {
             "C" if !params.is_empty() => ApertureShape::Circle {
                 diameter_nm: self.dim_to_nm(params[0]),
-                hole_diameter_nm: params.get(1).copied().filter(|&v| v > 0.0).map(|v| self.dim_to_nm(v)),
+                hole_diameter_nm: params
+                    .get(1)
+                    .copied()
+                    .filter(|&v| v > 0.0)
+                    .map(|v| self.dim_to_nm(v)),
             },
             "R" if params.len() >= 2 => ApertureShape::Rectangle {
                 width_nm: self.dim_to_nm(params[0]),
                 height_nm: self.dim_to_nm(params[1]),
-                hole_diameter_nm: params.get(2).copied().filter(|&v| v > 0.0).map(|v| self.dim_to_nm(v)),
+                hole_diameter_nm: params
+                    .get(2)
+                    .copied()
+                    .filter(|&v| v > 0.0)
+                    .map(|v| self.dim_to_nm(v)),
             },
             "O" if params.len() >= 2 => ApertureShape::Obround {
                 width_nm: self.dim_to_nm(params[0]),
                 height_nm: self.dim_to_nm(params[1]),
-                hole_diameter_nm: params.get(2).copied().filter(|&v| v > 0.0).map(|v| self.dim_to_nm(v)),
+                hole_diameter_nm: params
+                    .get(2)
+                    .copied()
+                    .filter(|&v| v > 0.0)
+                    .map(|v| self.dim_to_nm(v)),
             },
             "P" if params.len() >= 2 => ApertureShape::Polygon {
                 outer_diameter_nm: self.dim_to_nm(params[0]),
@@ -645,7 +655,11 @@ impl<'a> GerberParser<'a> {
                     .copied()
                     .map(|deg| ((deg * 1_000_000.0).round() as i64).rem_euclid(360_000_000) as i32)
                     .unwrap_or(0),
-                hole_diameter_nm: params.get(3).copied().filter(|&v| v > 0.0).map(|v| self.dim_to_nm(v)),
+                hole_diameter_nm: params
+                    .get(3)
+                    .copied()
+                    .filter(|&v| v > 0.0)
+                    .map(|v| self.dim_to_nm(v)),
             },
             _ => {
                 if let Some(tmpl) = self.macros.get(name).cloned() {
@@ -1167,7 +1181,8 @@ impl<'a> GerberParser<'a> {
                         format!("Zero-size aperture D{d_code} flashed on physical layer"),
                     );
                 }
-                let meta_id = self.build_object_meta(Some(ap_meta_id), Some(FeatureKind::Pad), false);
+                let meta_id =
+                    self.build_object_meta(Some(ap_meta_id), Some(FeatureKind::Pad), false);
 
                 // Gerber drill layer mapping: circular D03 flashes -> DrillHit
                 if let LayerRole::Drill { plated, span, .. } = self.layer.role
@@ -1203,7 +1218,10 @@ impl<'a> GerberParser<'a> {
                     },
                 });
             }
-            ApertureEntry::Block { block_id, meta_id: ap_meta_id } => {
+            ApertureEntry::Block {
+                block_id,
+                meta_id: ap_meta_id,
+            } => {
                 let meta_id = self.build_object_meta(Some(ap_meta_id), None, false);
                 self.push_primitive(Primitive {
                     polarity: Polarity::Dark,
@@ -1220,35 +1238,48 @@ impl<'a> GerberParser<'a> {
         }
     }
 
-    fn emit_stroke(
-        &mut self,
-        start: PointNm,
-        end: PointNm,
-        i_nm: i64,
-        j_nm: i64,
-        _has_ij: bool,
-    ) {
+    fn emit_stroke(&mut self, start: PointNm, end: PointNm, i_nm: i64, j_nm: i64, _has_ij: bool) {
         let Some(ApertureEntry::Standard(ap_id)) = self.current_aperture else {
             return;
         };
         #[derive(Clone, Copy)]
         enum StrokeShape {
             Circle(i64),
-            Rect { width_nm: i64, height_nm: i64 },
-            Obround { width_nm: i64, height_nm: i64 },
-            Polygon { outer_diameter_nm: i64, vertices: u16, rotation_udeg: i32 },
+            Rect {
+                width_nm: i64,
+                height_nm: i64,
+            },
+            Obround {
+                width_nm: i64,
+                height_nm: i64,
+            },
+            Polygon {
+                outer_diameter_nm: i64,
+                vertices: u16,
+                rotation_udeg: i32,
+            },
             Macro,
         }
         let (d_code, is_zero, ap_meta_id, stroke_shape) = {
             let ap = &self.layer.apertures[ap_id.0 as usize];
             let shape = match ap.shape {
                 ApertureShape::Circle { diameter_nm, .. } => StrokeShape::Circle(diameter_nm),
-                ApertureShape::Rectangle { width_nm, height_nm, .. } => {
-                    StrokeShape::Rect { width_nm, height_nm }
-                }
-                ApertureShape::Obround { width_nm, height_nm, .. } => {
-                    StrokeShape::Obround { width_nm, height_nm }
-                }
+                ApertureShape::Rectangle {
+                    width_nm,
+                    height_nm,
+                    ..
+                } => StrokeShape::Rect {
+                    width_nm,
+                    height_nm,
+                },
+                ApertureShape::Obround {
+                    width_nm,
+                    height_nm,
+                    ..
+                } => StrokeShape::Obround {
+                    width_nm,
+                    height_nm,
+                },
                 ApertureShape::Polygon {
                     outer_diameter_nm,
                     vertices,
@@ -1294,14 +1325,15 @@ impl<'a> GerberParser<'a> {
                 InterpMode::Linear => Some(ContourSegment::Line { start, end }),
                 InterpMode::CircularCw | InterpMode::CircularCcw => {
                     let cw = self.interp == InterpMode::CircularCw;
-                    self.resolve_arc_center(start, end, i_nm, j_nm, cw)
-                        .map(|(center, full_circle)| ContourSegment::Arc {
+                    self.resolve_arc_center(start, end, i_nm, j_nm, cw).map(
+                        |(center, full_circle)| ContourSegment::Arc {
                             start,
                             end,
                             center,
                             clockwise: cw,
                             full_circle,
-                        })
+                        },
+                    )
                 }
             };
             if let Some(seg) = seg {
@@ -1337,8 +1369,12 @@ impl<'a> GerberParser<'a> {
                         },
                     });
                 }
-                StrokeShape::Rect { width_nm, height_nm } => {
-                    let contour = swept_rect_contour(start, end, width_nm, height_nm, self.transform);
+                StrokeShape::Rect {
+                    width_nm,
+                    height_nm,
+                } => {
+                    let contour =
+                        swept_rect_contour(start, end, width_nm, height_nm, self.transform);
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
@@ -1348,7 +1384,10 @@ impl<'a> GerberParser<'a> {
                         },
                     });
                 }
-                StrokeShape::Obround { width_nm, height_nm } => {
+                StrokeShape::Obround {
+                    width_nm,
+                    height_nm,
+                } => {
                     let contour =
                         swept_rect_contour(start, end, width_nm, height_nm, self.transform);
                     self.push_primitive(Primitive {
@@ -1397,9 +1436,7 @@ impl<'a> GerberParser<'a> {
                     self.resolve_arc_center(start, end, i_nm, j_nm, cw)
                 {
                     let width_nm = match stroke_shape {
-                        StrokeShape::Circle(diameter_nm) => {
-                            self.transform.scale_dim(diameter_nm)
-                        }
+                        StrokeShape::Circle(diameter_nm) => self.transform.scale_dim(diameter_nm),
                         StrokeShape::Rect { width_nm, .. }
                         | StrokeShape::Obround { width_nm, .. } => {
                             self.transform.scale_dim(width_nm)
@@ -1601,9 +1638,7 @@ impl<'a> GerberParser<'a> {
         };
         let total_digits = usize::from(int_digits) + usize::from(dec_digits);
         let value_i128: i128 = match self.zero_suppression {
-            ZeroSuppression::Leading | ZeroSuppression::None => {
-                digits.parse::<i128>().unwrap_or(0)
-            }
+            ZeroSuppression::Leading | ZeroSuppression::None => digits.parse::<i128>().unwrap_or(0),
             ZeroSuppression::Trailing => {
                 let mut padded = digits.to_owned();
                 while padded.len() < total_digits {

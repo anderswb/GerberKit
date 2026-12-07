@@ -97,7 +97,10 @@ pub fn segment_to_segment_closest(
             let cx = (b0.x - a0.x) as f64;
             let cy = (b0.y - a0.y) as f64;
             let t = ((cx * by - cy * bx) / denom).clamp(0.0, 1.0);
-            PointNm::new(a0.x + (t * ax).round() as i64, a0.y + (t * ay).round() as i64)
+            PointNm::new(
+                a0.x + (t * ax).round() as i64,
+                a0.y + (t * ay).round() as i64,
+            )
         } else {
             // Collinear overlap: pick an endpoint that lies on the other segment
             if on_segment_bbox(a0, b0, b1) {
@@ -237,8 +240,14 @@ pub fn arc_centerline_bbox(
     let r_i64 = r.ceil() as i64;
     if full_circle {
         return BBoxNm::new(
-            PointNm::new(center.x.saturating_sub(r_i64), center.y.saturating_sub(r_i64)),
-            PointNm::new(center.x.saturating_add(r_i64), center.y.saturating_add(r_i64)),
+            PointNm::new(
+                center.x.saturating_sub(r_i64),
+                center.y.saturating_sub(r_i64),
+            ),
+            PointNm::new(
+                center.x.saturating_add(r_i64),
+                center.y.saturating_add(r_i64),
+            ),
         );
     }
 
@@ -251,7 +260,10 @@ pub fn arc_centerline_bbox(
     let end_ang = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
 
     let cardinals = [
-        (0.0_f64, PointNm::new(center.x.saturating_add(r_i64), center.y)),
+        (
+            0.0_f64,
+            PointNm::new(center.x.saturating_add(r_i64), center.y),
+        ),
         (
             std::f64::consts::FRAC_PI_2,
             PointNm::new(center.x, center.y.saturating_add(r_i64)),
@@ -311,11 +323,7 @@ pub fn point_to_arc_closest(
 
     let ds = (p.dist_sq(start) as f64).sqrt();
     let de = (p.dist_sq(end) as f64).sqrt();
-    if ds <= de {
-        (start, ds)
-    } else {
-        (end, de)
-    }
+    if ds <= de { (start, ds) } else { (end, de) }
 }
 
 #[inline]

@@ -10,11 +10,17 @@ use pcb_ir::{
 use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 
-/// Actions emitted by the Layers panel back to [`GerberKitApp`].
+/// Actions emitted by the Layers panel back to `GerberKitApp`.
 #[derive(Debug)]
 pub enum LayerPanelAction {
-    Reorder { from: usize, to: usize },
-    OverrideExcellon { layer_idx: usize, format: ExcellonFormat },
+    Reorder {
+        from: usize,
+        to: usize,
+    },
+    OverrideExcellon {
+        layer_idx: usize,
+        format: ExcellonFormat,
+    },
     Solo(usize),
     Preset(LayerPreset),
 }
@@ -105,10 +111,17 @@ pub fn show_layers_panel(
                 let (vis_icon, vis_tint) = if disp.visible {
                     (Icon::Eye, ui.visuals().text_color())
                 } else {
-                    (Icon::EyeOff, ui.visuals().weak_text_color().gamma_multiply(0.55))
+                    (
+                        Icon::EyeOff,
+                        ui.visuals().weak_text_color().gamma_multiply(0.55),
+                    )
                 };
                 if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false)
-                    .on_hover_text(if disp.visible { "Hide layer" } else { "Show layer" })
+                    .on_hover_text(if disp.visible {
+                        "Hide layer"
+                    } else {
+                        "Show layer"
+                    })
                     .clicked()
                 {
                     disp.visible = !disp.visible;
@@ -296,7 +309,10 @@ pub fn show_layers_panel(
                             });
                         }
                         if ui
-                            .add_enabled(idx + 1 < layer_count, egui::Button::new("Move Down").small())
+                            .add_enabled(
+                                idx + 1 < layer_count,
+                                egui::Button::new("Move Down").small(),
+                            )
                             .clicked()
                         {
                             actions.push(LayerPanelAction::Reorder {
@@ -321,21 +337,39 @@ pub fn apply_layer_preset(board: &Board, layer_displays: &mut [LayerDisplay], pr
             LayerPreset::Off => false,
             LayerPreset::Top => matches!(
                 layer.role,
-                LayerRole::Copper { side: CopperSide::Top, .. }
-                    | LayerRole::SolderMask { side: Side::Top, .. }
-                    | LayerRole::Silkscreen { side: Side::Top, .. }
-                    | LayerRole::Paste { side: Side::Top }
-                    | LayerRole::Component { side: Side::Top, .. }
+                LayerRole::Copper {
+                    side: CopperSide::Top,
+                    ..
+                } | LayerRole::SolderMask {
+                    side: Side::Top,
+                    ..
+                } | LayerRole::Silkscreen {
+                    side: Side::Top,
+                    ..
+                } | LayerRole::Paste { side: Side::Top }
+                    | LayerRole::Component {
+                        side: Side::Top,
+                        ..
+                    }
                     | LayerRole::Outline { .. }
                     | LayerRole::Drill { .. }
             ),
             LayerPreset::Bottom => matches!(
                 layer.role,
-                LayerRole::Copper { side: CopperSide::Bottom, .. }
-                    | LayerRole::SolderMask { side: Side::Bottom, .. }
-                    | LayerRole::Silkscreen { side: Side::Bottom, .. }
-                    | LayerRole::Paste { side: Side::Bottom }
-                    | LayerRole::Component { side: Side::Bottom, .. }
+                LayerRole::Copper {
+                    side: CopperSide::Bottom,
+                    ..
+                } | LayerRole::SolderMask {
+                    side: Side::Bottom,
+                    ..
+                } | LayerRole::Silkscreen {
+                    side: Side::Bottom,
+                    ..
+                } | LayerRole::Paste { side: Side::Bottom }
+                    | LayerRole::Component {
+                        side: Side::Bottom,
+                        ..
+                    }
                     | LayerRole::Outline { .. }
                     | LayerRole::Drill { .. }
             ),
@@ -355,11 +389,15 @@ fn layer_type_badge(layer: &Layer) -> String {
     match layer.role {
         LayerRole::Copper { index, .. } => format!("GBR CU L{index}"),
         LayerRole::Outline { .. } => "GBR OL".into(),
-        LayerRole::Silkscreen { side: Side::Top, .. } => "GBR SS T".into(),
+        LayerRole::Silkscreen {
+            side: Side::Top, ..
+        } => "GBR SS T".into(),
         LayerRole::Silkscreen {
             side: Side::Bottom, ..
         } => "GBR SS B".into(),
-        LayerRole::SolderMask { side: Side::Top, .. } => "GBR SM T".into(),
+        LayerRole::SolderMask {
+            side: Side::Top, ..
+        } => "GBR SM T".into(),
         LayerRole::SolderMask {
             side: Side::Bottom, ..
         } => "GBR SM B".into(),
@@ -371,7 +409,9 @@ fn layer_type_badge(layer: &Layer) -> String {
         LayerRole::Drawing(DrawingKind::Fabrication) => "GBR FAB".into(),
         LayerRole::Drawing(DrawingKind::Mechanical) => "GBR MECH".into(),
         LayerRole::Drawing(_) => "GBR DRW".into(),
-        LayerRole::Component { side: Side::Top, .. } => "PNP T".into(),
+        LayerRole::Component {
+            side: Side::Top, ..
+        } => "PNP T".into(),
         LayerRole::Component {
             side: Side::Bottom, ..
         } => "PNP B".into(),
@@ -405,10 +445,16 @@ fn layer_group_id(role: LayerRole) -> u8 {
     match role {
         LayerRole::Drill { .. } => 0,
         LayerRole::Outline { .. } => 1,
-        LayerRole::Component { side: Side::Top, .. } => 2,
-        LayerRole::Silkscreen { side: Side::Top, .. } => 3,
+        LayerRole::Component {
+            side: Side::Top, ..
+        } => 2,
+        LayerRole::Silkscreen {
+            side: Side::Top, ..
+        } => 3,
         LayerRole::Paste { side: Side::Top } => 4,
-        LayerRole::SolderMask { side: Side::Top, .. } => 5,
+        LayerRole::SolderMask {
+            side: Side::Top, ..
+        } => 5,
         LayerRole::Copper { .. } => 6,
         LayerRole::SolderMask {
             side: Side::Bottom, ..

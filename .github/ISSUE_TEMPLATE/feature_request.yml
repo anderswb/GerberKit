@@ -1,0 +1,26 @@
+name: Feature Request
+description: Propose a new capability, format support, DRC check, or UX improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Workflow Need
+      description: What PCB engineering or CAM inspection workflow is currently missing or painful?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the feature, UX, or format support you would like to see.
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: References & Prior Art
+      description: Links to format specifications (e.g. Ucamco, IPC-D-356, ODB++, IPC-2581) or existing docs in `docs/`.

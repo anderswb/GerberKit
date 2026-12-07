@@ -11,8 +11,8 @@ use crate::realistic::{RealisticMaterialUniform, RealisticStyle, RenderMode};
 use super::cam_pass::{collect_block_ops, push_aligned_uniform, scissor_from_rebased_bounds};
 use super::{
     ActivePipeline, BoardRenderer, CameraUniform, DrawTransformUniform, MAX_LAYER_SLOT,
-    PreparedLayerPlan, RecordedOp, RenderKey, STENCIL_PROFILE_BIT,
-    VisibleLayerKey, create_block_tf_bg,
+    PreparedLayerPlan, RecordedOp, RenderKey, STENCIL_PROFILE_BIT, VisibleLayerKey,
+    create_block_tf_bg,
 };
 
 impl BoardRenderer {
@@ -553,11 +553,7 @@ impl BoardRenderer {
                         active_pipeline = Some(ActivePipeline::FullscreenAdd);
                     }
                     if active_tf_offset != Some(plan.layer_tf_offset) {
-                        pass.set_bind_group(
-                            1,
-                            &self.block_tf_bind_group,
-                            &[plan.layer_tf_offset],
-                        );
+                        pass.set_bind_group(1, &self.block_tf_bind_group, &[plan.layer_tf_offset]);
                         active_tf_offset = Some(plan.layer_tf_offset);
                     }
                     pass.draw(0..3, 0..1);
@@ -606,11 +602,7 @@ impl BoardRenderer {
                                     bound_mesh_layer = None;
                                 }
                                 if active_tf_offset != Some(tf_offset) {
-                                    pass.set_bind_group(
-                                        1,
-                                        &self.block_tf_bind_group,
-                                        &[tf_offset],
-                                    );
+                                    pass.set_bind_group(1, &self.block_tf_bind_group, &[tf_offset]);
                                     active_tf_offset = Some(tf_offset);
                                 }
                                 pass.draw(0..6, start..(start + count));
@@ -642,11 +634,7 @@ impl BoardRenderer {
                                     bound_sdf_layer = None;
                                 }
                                 if active_tf_offset != Some(tf_offset) {
-                                    pass.set_bind_group(
-                                        1,
-                                        &self.block_tf_bind_group,
-                                        &[tf_offset],
-                                    );
+                                    pass.set_bind_group(1, &self.block_tf_bind_group, &[tf_offset]);
                                     active_tf_offset = Some(tf_offset);
                                 }
                                 pass.draw_indexed(
@@ -680,9 +668,7 @@ impl BoardRenderer {
         self.has_rendered_content = true;
         self.rendered_key = Some(render_key);
     }
-
 }
-
 
 fn drill_pierces_side(span: LayerSpan, side: Side, max_copper_idx: u16) -> bool {
     match span {

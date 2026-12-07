@@ -260,7 +260,7 @@ impl BoardRenderer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
                     min_binding_size: wgpu::BufferSize::new(
-                        size_of::<DrawTransformUniform>() as u64,
+                        size_of::<DrawTransformUniform>() as u64
                     ),
                 },
                 count: None,
@@ -306,7 +306,7 @@ impl BoardRenderer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: false,
                     min_binding_size: wgpu::BufferSize::new(
-                        size_of::<RealisticMaterialUniform>() as u64,
+                        size_of::<RealisticMaterialUniform>() as u64
                     ),
                 },
                 count: None,
@@ -803,7 +803,6 @@ impl BoardRenderer {
         }
     }
 
-
     /// Blit the cached resolved `4x` MSAA RGBA texture into an active `wgpu::RenderPass`.
     pub fn composite_into_pass(&self, pass: &mut wgpu::RenderPass<'_>) {
         if !self.has_rendered_content {
@@ -897,7 +896,11 @@ impl BoardRenderer {
     }
 
     fn ensure_targets(&mut self, device: &wgpu::Device, width: u32, height: u32) {
-        if self.targets.as_ref().is_some_and(|t| t.size == (width, height)) {
+        if self
+            .targets
+            .as_ref()
+            .is_some_and(|t| t.size == (width, height))
+        {
             return;
         }
         let size = wgpu::Extent3d {
@@ -978,7 +981,6 @@ impl BoardRenderer {
         self.rendered_key = None;
     }
 }
-
 
 fn upload_layer_gpu(device: &wgpu::Device, data: LayerGpuData) -> LayerGpuResources {
     let sdf_buffer = (!data.sdf_instances.is_empty()).then(|| {

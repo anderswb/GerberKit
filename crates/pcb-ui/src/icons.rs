@@ -100,7 +100,13 @@ pub fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool) -> Respon
 }
 
 /// Compact icon-only button with an explicit tint (e.g. dimmed `EyeOff`, subtle disclosure chevron).
-pub fn tinted_icon_button(ui: &mut Ui, icon: Icon, size: f32, tint: Color32, selected: bool) -> Response {
+pub fn tinted_icon_button(
+    ui: &mut Ui,
+    icon: Icon,
+    size: f32,
+    tint: Color32,
+    selected: bool,
+) -> Response {
     ui.add(
         egui::Button::image(icon.image(size, tint))
             .selected(selected)

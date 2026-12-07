@@ -86,7 +86,9 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
         || lower_text.contains("pick and place data")
         || lower_text.contains("altium designer pick and place")
         || (lower_text.contains("refdes") && lower_text.contains("footprint"))
-        || (lower_text.contains("designator") && lower_text.contains("mid x") && lower_text.contains("mid y"))
+        || (lower_text.contains("designator")
+            && lower_text.contains("mid x")
+            && lower_text.contains("mid y"))
     {
         return DetectedFileKind::PickAndPlace;
     }
@@ -227,7 +229,9 @@ pub fn classify_file(
         && let Some(attr) = match_gbrjob_file(job, relative_path)
         && let Some(role) = attr.role
     {
-        let pol = attr.file_polarity.unwrap_or_else(|| default_polarity_for_role(role));
+        let pol = attr
+            .file_polarity
+            .unwrap_or_else(|| default_polarity_for_role(role));
         return (role, pol, DetectionSource::GbrJob);
     }
 
@@ -408,8 +412,8 @@ pub fn classify_filename(
             || basename.contains("_np.")
             || basename.contains("non_plated")
             || basename.contains("non-plated");
-        let explicitly_plated = !explicitly_non_plated
-            && (basename.contains("pth") || basename.contains("plated"));
+        let explicitly_plated =
+            !explicitly_non_plated && (basename.contains("pth") || basename.contains("plated"));
         let plated = if drill_kind == DrillLayerKind::Rout {
             explicitly_plated
         } else {
@@ -490,7 +494,9 @@ pub fn classify_filename(
 
     // Drill map / drill drawing (must precede copper heuristics for e.g. `dd.pho`, `dd001024.pho`)
     if stem == "dd"
-        || (stem.starts_with("dd") && stem.len() >= 4 && stem[2..].bytes().all(|b| b.is_ascii_digit()))
+        || (stem.starts_with("dd")
+            && stem.len() >= 4
+            && stem[2..].bytes().all(|b| b.is_ascii_digit()))
         || basename.contains("nclegend")
         || basename.contains("drillmap")
         || basename.contains("drill_map")
@@ -555,7 +561,9 @@ pub fn classify_filename(
                 );
             }
         }
-        if let Some(rest) = stem.strip_prefix("sst").or_else(|| stem.strip_prefix("ssb"))
+        if let Some(rest) = stem
+            .strip_prefix("sst")
+            .or_else(|| stem.strip_prefix("ssb"))
             && rest.len() >= 4
             && rest.bytes().all(|b| b.is_ascii_digit())
         {
@@ -616,7 +624,12 @@ pub fn classify_filename(
         || basename.ends_with("-top.pho")
         || basename.ends_with("-l1.pho")
         || basename.ends_with("_l1.pho")
-        || (ext == "pho" && stem.ends_with("-1") && !stem.contains("mask") && !stem.contains("silk") && !stem.contains("paste") && !stem.contains("stencil"))
+        || (ext == "pho"
+            && stem.ends_with("-1")
+            && !stem.contains("mask")
+            && !stem.contains("silk")
+            && !stem.contains("paste")
+            && !stem.contains("stencil"))
     {
         return (
             LayerRole::Copper {
@@ -1022,7 +1035,11 @@ fn parse_drill_span(stem: &str) -> Option<LayerSpan> {
     None
 }
 
-fn parse_inner_copper_index(stem: &str, basename: &str, ext: &str) -> Option<(u16, Option<pcb_ir::CopperKind>)> {
+fn parse_inner_copper_index(
+    stem: &str,
+    basename: &str,
+    ext: &str,
+) -> Option<(u16, Option<pcb_ir::CopperKind>)> {
     if let Some(rest) = ext
         .strip_prefix("gp")
         .or_else(|| ext.strip_prefix("gl"))
@@ -1060,7 +1077,9 @@ fn parse_inner_copper_index(stem: &str, basename: &str, ext: &str) -> Option<(u1
     // PADS / generic numbered copper stems: `l2`, `l02`, `lay2`, `layer2`, `layer_2`, `metal-02`, `art02`, `art002`, `lyr2`
     let tail = stem.rsplit(['-', '_']).next().unwrap_or(stem);
     for candidate in [stem, tail] {
-        for pfx in ["layer-", "layer_", "layer", "metal-", "metal_", "metal", "lay", "lyr", "art", "l"] {
+        for pfx in [
+            "layer-", "layer_", "layer", "metal-", "metal_", "metal", "lay", "lyr", "art", "l",
+        ] {
             if let Some(rest) = candidate.strip_prefix(pfx)
                 && !rest.is_empty()
                 && rest.bytes().all(|b| b.is_ascii_digit())
@@ -1193,11 +1212,15 @@ pub fn default_display_for_role(role: LayerRole) -> LayerDisplay {
             ];
             (INNER_PALETTE[(index as usize) % INNER_PALETTE.len()], 0.80)
         }
-        LayerRole::SolderMask { side: Side::Top, .. } => ([140, 88, 188], 0.55),
+        LayerRole::SolderMask {
+            side: Side::Top, ..
+        } => ([140, 88, 188], 0.55),
         LayerRole::SolderMask {
             side: Side::Bottom, ..
         } => ([88, 168, 138], 0.55),
-        LayerRole::Silkscreen { side: Side::Top, .. } => ([238, 232, 178], 0.90),
+        LayerRole::Silkscreen {
+            side: Side::Top, ..
+        } => ([238, 232, 178], 0.90),
         LayerRole::Silkscreen {
             side: Side::Bottom, ..
         } => ([180, 214, 232], 0.85),

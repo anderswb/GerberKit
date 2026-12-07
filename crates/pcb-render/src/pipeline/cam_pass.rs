@@ -8,9 +8,9 @@ use crate::mesh::{Affine2D, DrawItem, LayerGpuData};
 use crate::realistic::{RealisticStyle, RenderMode};
 
 use super::{
-    ActivePipeline, BoardRenderer, CameraUniform, DrawTransformUniform,
-    MAX_BLOCK_RECURSION_DEPTH, MAX_LAYER_SLOT, PreparedLayerPlan, RecordedOp, RenderKey,
-    STENCIL_PROFILE_BIT, VisibleLayerKey, create_block_tf_bg,
+    ActivePipeline, BoardRenderer, CameraUniform, DrawTransformUniform, MAX_BLOCK_RECURSION_DEPTH,
+    MAX_LAYER_SLOT, PreparedLayerPlan, RecordedOp, RenderKey, STENCIL_PROFILE_BIT, VisibleLayerKey,
+    create_block_tf_bg,
 };
 
 impl BoardRenderer {
@@ -182,8 +182,14 @@ impl BoardRenderer {
 
             let scissor = if clip_to_profile {
                 let pg = self.profile_gpu.as_ref().expect("profile checked");
-                match scissor_from_rebased_bounds(pg.bounds.0, pg.bounds.1, center_f32, camera, w, h)
-                {
+                match scissor_from_rebased_bounds(
+                    pg.bounds.0,
+                    pg.bounds.1,
+                    center_f32,
+                    camera,
+                    w,
+                    h,
+                ) {
                     Some(sc) => sc,
                     None => continue,
                 }
@@ -461,11 +467,7 @@ impl BoardRenderer {
                         active_pipeline = Some(ActivePipeline::FullscreenPaint);
                     }
                     if active_tf_offset != Some(plan.layer_tf_offset) {
-                        pass.set_bind_group(
-                            1,
-                            &self.block_tf_bind_group,
-                            &[plan.layer_tf_offset],
-                        );
+                        pass.set_bind_group(1, &self.block_tf_bind_group, &[plan.layer_tf_offset]);
                         active_tf_offset = Some(plan.layer_tf_offset);
                     }
                     pass.draw(0..3, 0..1);
@@ -476,7 +478,6 @@ impl BoardRenderer {
         self.has_rendered_content = true;
         self.rendered_key = Some(render_key);
     }
-
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -785,4 +786,3 @@ pub(super) fn push_aligned_uniform<T: Pod>(buf: &mut Vec<u8>, align: usize, valu
     }
     offset
 }
-

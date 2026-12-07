@@ -29,3 +29,8 @@
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Python (helper scripts)
+__pycache__/
+*.py[cod]
+.venv/

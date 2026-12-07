@@ -162,7 +162,9 @@ fn extract_atoms(
         PrimitiveKind::Region { contours } => {
             if let Ok(polys) = normalize_region_contours(contours, DRC_ARC_TOL_NM) {
                 for poly in polys {
-                    out.push(GeomAtom::Polygon(transform_polygon(&poly, offset, transform)));
+                    out.push(GeomAtom::Polygon(transform_polygon(
+                        &poly, offset, transform,
+                    )));
                 }
             }
         }
@@ -301,7 +303,9 @@ fn extract_aperture_atoms(
         }
         ApertureShape::Macro(m) => {
             for poly in &m.polygons {
-                out.push(GeomAtom::Polygon(transform_polygon(poly, offset, transform)));
+                out.push(GeomAtom::Polygon(transform_polygon(
+                    poly, offset, transform,
+                )));
             }
         }
     }
@@ -482,7 +486,8 @@ fn atom_pair_gap(a: &GeomAtom, b: &GeomAtom) -> EdgeGapResult {
                 radius_nm: rb,
             },
         ) => {
-            let (pb, d) = point_to_arc_closest(*ca, *start, *end, *center, *clockwise, *full_circle);
+            let (pb, d) =
+                point_to_arc_closest(*ca, *start, *end, *center, *clockwise, *full_circle);
             let gap = d - (ra + rb);
             if gap <= 0.0 {
                 EdgeGapResult {
@@ -755,7 +760,9 @@ fn polygon_to_polygon_gap(pa: &PolygonNm, pb: &PolygonNm) -> EdgeGapResult {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pcb_ir::{ApertureDef, ApertureId, CopperSide, LayerId, LayerRole, MetaId, Polarity, MM_NM};
+    use pcb_ir::{
+        ApertureDef, ApertureId, CopperSide, LayerId, LayerRole, MM_NM, MetaId, Polarity,
+    };
 
     #[test]
     fn circle_to_circle_edge_gap_is_exact() {

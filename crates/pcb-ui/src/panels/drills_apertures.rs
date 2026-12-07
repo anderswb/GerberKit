@@ -57,9 +57,10 @@ impl DrillsAndAperturesStats {
                         span,
                         ..
                     } => {
-                        let entry = drill_stats
-                            .entry((*width_nm, *plated))
-                            .or_insert((0, 0, Some(*span)));
+                        let entry =
+                            drill_stats
+                                .entry((*width_nm, *plated))
+                                .or_insert((0, 0, Some(*span)));
                         entry.1 += 1;
                     }
                     PrimitiveKind::Flash { aperture_id, .. } => {
@@ -164,7 +165,11 @@ pub fn show_drills_panel(
                     nm_to_mil(dia_nm)
                 );
                 if ui.selectable_label(selected, label).clicked() {
-                    *highlight = if selected { ToolHighlight::None } else { target };
+                    *highlight = if selected {
+                        ToolHighlight::None
+                    } else {
+                        target
+                    };
                     *zoom_cursor = 0;
                 }
             }
@@ -200,22 +205,29 @@ pub fn show_apertures_panel(
                 .get(layer_idx)
                 .map(Vec::as_slice)
                 .unwrap_or(&[]);
-            ui.collapsing(format!("{} ({})", layer.name, layer.apertures.len()), |ui| {
-                for (ap_idx, ap) in layer.apertures.iter().enumerate() {
-                    let target = ToolHighlight::Aperture {
-                        layer_idx,
-                        aperture_id: ap.id,
-                    };
-                    let selected = *highlight == target;
-                    let desc = aperture_summary(&ap.shape);
-                    let cnt = counts.get(ap_idx).copied().unwrap_or(0);
-                    let label = format!("D{}  {desc}  ({cnt}×)", ap.d_code);
-                    if ui.selectable_label(selected, label).clicked() {
-                        *highlight = if selected { ToolHighlight::None } else { target };
-                        *zoom_cursor = 0;
+            ui.collapsing(
+                format!("{} ({})", layer.name, layer.apertures.len()),
+                |ui| {
+                    for (ap_idx, ap) in layer.apertures.iter().enumerate() {
+                        let target = ToolHighlight::Aperture {
+                            layer_idx,
+                            aperture_id: ap.id,
+                        };
+                        let selected = *highlight == target;
+                        let desc = aperture_summary(&ap.shape);
+                        let cnt = counts.get(ap_idx).copied().unwrap_or(0);
+                        let label = format!("D{}  {desc}  ({cnt}×)", ap.d_code);
+                        if ui.selectable_label(selected, label).clicked() {
+                            *highlight = if selected {
+                                ToolHighlight::None
+                            } else {
+                                target
+                            };
+                            *zoom_cursor = 0;
+                        }
                     }
-                }
-            });
+                },
+            );
         }
         if !any_apertures {
             ui.weak("No Gerber apertures found.");

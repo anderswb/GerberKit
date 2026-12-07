@@ -15,7 +15,10 @@ use thiserror::Error;
 use tracing::debug;
 
 use crate::allegro::AllegroCompanionData;
-use crate::{Ipc356HeaderSummary, Ipc356ParseOptions, classify, excellon, gerber, ipc356, loader, pnp, profile};
+use crate::{
+    Ipc356HeaderSummary, Ipc356ParseOptions, classify, excellon, gerber, ipc356, loader, pnp,
+    profile,
+};
 
 #[derive(Debug, Error)]
 pub enum ImportError {
@@ -175,7 +178,8 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
                 &mut warnings,
             );
             // Respect staged polarity when not explicitly overridden by %TF.FilePolarity
-            if layer.file_polarity == FilePolarity::Positive && sf.polarity == FilePolarity::Negative
+            if layer.file_polarity == FilePolarity::Positive
+                && sf.polarity == FilePolarity::Negative
             {
                 layer.file_polarity = sf.polarity;
             }
@@ -400,7 +404,8 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
                 }
                 if board.bbox.is_none() {
                     board.bbox = netlist.bbox;
-                    board.board_origin_nm = netlist.bbox.map_or(pcb_ir::PointNm::ZERO, BBoxNm::center);
+                    board.board_origin_nm =
+                        netlist.bbox.map_or(pcb_ir::PointNm::ZERO, BBoxNm::center);
                 }
                 board.netlist = Some(netlist);
             }
@@ -571,11 +576,7 @@ fn profile_from_ipc356_outlines(
     })
 }
 
-fn remap_netlist_symbols(
-    nl: &mut LogicalNetlist,
-    src: &SymbolInterner,
-    dst: &mut SymbolInterner,
-) {
+fn remap_netlist_symbols(nl: &mut LogicalNetlist, src: &SymbolInterner, dst: &mut SymbolInterner) {
     let mut sym_map: Vec<Option<SymbolId>> = vec![None; src.len() + 1];
     let mut remap = |id: SymbolId| -> SymbolId {
         let idx = id.get() as usize;

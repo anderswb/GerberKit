@@ -48,7 +48,8 @@ pub fn find_nearest_snap(
             let replace = match best {
                 None => true,
                 Some((best_d2, best_t)) => {
-                    d2 < best_d2 || (d2 == best_d2 && snap_priority(kind) < snap_priority(best_t.kind))
+                    d2 < best_d2
+                        || (d2 == best_d2 && snap_priority(kind) < snap_priority(best_t.kind))
                 }
             };
             if replace {
@@ -204,8 +205,7 @@ fn snap_priority(kind: SnapKind) -> u8 {
 fn visit_contour_vertices(contour: &Contour, cb: &mut impl FnMut(PointNm)) {
     for seg in &contour.segments {
         match *seg {
-            ContourSegment::Line { start, end }
-            | ContourSegment::Arc { start, end, .. } => {
+            ContourSegment::Line { start, end } | ContourSegment::Arc { start, end, .. } => {
                 cb(start);
                 cb(end);
             }
@@ -254,9 +254,7 @@ fn visit_primitive_for_snap(
         PrimitiveKind::DrillSlot { path, .. } => {
             if let (Some(first), Some(last)) = (path.first(), path.last()) {
                 let s = match *first {
-                    ContourSegment::Line { start, .. } | ContourSegment::Arc { start, .. } => {
-                        start
-                    }
+                    ContourSegment::Line { start, .. } | ContourSegment::Arc { start, .. } => start,
                 };
                 let e = match *last {
                     ContourSegment::Line { end, .. } | ContourSegment::Arc { end, .. } => end,
@@ -279,13 +277,7 @@ fn visit_primitive_for_snap(
             if let Some(block) = layer.blocks.get(block_id.0 as usize) {
                 let combined_off = xform(*b_off);
                 let combined_xf = transform.compose(*b_xf);
-                visit_primitives_for_snap(
-                    &block.primitives,
-                    layer,
-                    combined_off,
-                    combined_xf,
-                    cb,
-                );
+                visit_primitives_for_snap(&block.primitives, layer, combined_off, combined_xf, cb);
             }
         }
         PrimitiveKind::Region { .. } => {}
@@ -295,7 +287,9 @@ fn visit_primitive_for_snap(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pcb_ir::{ApertureDef, ApertureId, ApertureShape, CopperSide, LayerRole, MetaId, Polarity, MM_NM};
+    use pcb_ir::{
+        ApertureDef, ApertureId, ApertureShape, CopperSide, LayerRole, MM_NM, MetaId, Polarity,
+    };
 
     #[test]
     fn snaps_to_nearest_pad_center() {

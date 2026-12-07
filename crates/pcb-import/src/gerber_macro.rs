@@ -106,7 +106,14 @@ pub fn evaluate_macro(
                 let cy = vals[4];
                 let rot_deg = vals[5];
                 if w > 0.0 && h > 0.0 {
-                    let ring = rect_ring(cx - w * 0.5, cy - h * 0.5, cx + w * 0.5, cy + h * 0.5, rot_deg, units);
+                    let ring = rect_ring(
+                        cx - w * 0.5,
+                        cy - h * 0.5,
+                        cx + w * 0.5,
+                        cy + h * 0.5,
+                        rot_deg,
+                        units,
+                    );
                     apply_primitive_rings(&mut acc, vec![ring], exposure);
                 }
             }
@@ -196,8 +203,8 @@ pub fn evaluate_macro(
                     if inner_dia > 0.0 {
                         let inner_ring = circle_ring(cx, cy, inner_dia * 0.5, rot_deg, units);
                         if let Ok(inner_polys) = simplify_ring(&inner_ring) {
-                            ring_polys =
-                                boolean_diff_polygons(&ring_polys, &inner_polys).unwrap_or(ring_polys);
+                            ring_polys = boolean_diff_polygons(&ring_polys, &inner_polys)
+                                .unwrap_or(ring_polys);
                         }
                     }
                     acc = boolean_union_polygons(&acc, &ring_polys).unwrap_or(acc);
@@ -535,17 +542,17 @@ mod tests {
         let sym = interner.intern("CUTOUT");
         let tmpl = MacroTemplate {
             name: "CUTOUT".into(),
-            statements: vec![
-                "21,1,$1,$1,0,0,0".into(),
-                "1,1-$2,$1/2,0,0,0".into(),
-            ],
+            statements: vec!["21,1,$1,$1,0,0,0".into(), "1,1-$2,$1/2,0,0,0".into()],
         };
         // $1 = 4mm, $2 = 1 -> exposure = 1 - 1 = 0 (clear circle of dia 2mm in center)
         let geom = evaluate_macro(&tmpl, sym, &[4.0, 1.0], Units::Millimeters);
         assert_eq!(geom.polygons.len(), 1);
         assert_eq!(geom.polygons[0].holes.len(), 1);
         assert!(!point_in_polygon(PointNm::ZERO, &geom.polygons[0]));
-        assert!(point_in_polygon(PointNm::new(1_500_000, 0), &geom.polygons[0]));
+        assert!(point_in_polygon(
+            PointNm::new(1_500_000, 0),
+            &geom.polygons[0]
+        ));
     }
 
     #[test]

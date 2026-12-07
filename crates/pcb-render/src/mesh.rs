@@ -6,7 +6,10 @@ use lyon_tessellation::path::Path;
 use lyon_tessellation::{
     BuffersBuilder, FillOptions, FillRule, FillTessellator, FillVertex, VertexBuffers,
 };
-use pcb_geom::{RENDER_ARC_TOL_NM, boolean_diff_polygons, linearize_contour, normalize_region_contours, simplify_ring};
+use pcb_geom::{
+    RENDER_ARC_TOL_NM, boolean_diff_polygons, linearize_contour, normalize_region_contours,
+    simplify_ring,
+};
 use pcb_ir::{
     ApertureDef, ApertureShape, ApertureTransform, BlockDef, BlockId, BoardProfile, CapStyle,
     ContourSegment, Layer, MirrorMode, PointNm, Polarity, PolygonNm, Primitive, PrimitiveKind,
@@ -393,7 +396,13 @@ pub fn build_profile_gpu_data(
     let mut tess = FillTessellator::new();
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    let bounds = tessellate_polygons(&mut tess, &polys, board_origin_nm, &mut vertices, &mut indices)?;
+    let bounds = tessellate_polygons(
+        &mut tess,
+        &polys,
+        board_origin_nm,
+        &mut vertices,
+        &mut indices,
+    )?;
     if indices.is_empty() {
         return None;
     }
@@ -534,7 +543,14 @@ fn build_stream(
                     continue;
                 }
                 expand_opt_bounds(&mut stream_bounds, bmin, bmax);
-                push_direct_mesh_run(&mut items, prim.polarity, index_start, index_count, bmin, bmax);
+                push_direct_mesh_run(
+                    &mut items,
+                    prim.polarity,
+                    index_start,
+                    index_count,
+                    bmin,
+                    bmax,
+                );
             }
             PrimitiveKind::DrillHit {
                 center,
@@ -702,8 +718,7 @@ fn build_standard_flash_sdf(
                 return Some((inst, p0, p0));
             }
             let r = ((diameter_nm as f64) * 0.5 * s) as f32;
-            let hole_r = hole_diameter_nm
-                .map_or(0.0, |h| ((h.max(0) as f64) * 0.5 * s) as f32);
+            let hole_r = hole_diameter_nm.map_or(0.0, |h| ((h.max(0) as f64) * 0.5 * s) as f32);
             let inst = SdfInstance {
                 kind: SDF_CIRCLE,
                 flags: 0,
@@ -733,8 +748,7 @@ fn build_standard_flash_sdf(
             };
             let hw = ((width_nm as f64) * 0.5 * s) as f32;
             let hh = ((height_nm as f64) * 0.5 * s) as f32;
-            let hole_r = hole_diameter_nm
-                .map_or(0.0, |h| ((h.max(0) as f64) * 0.5 * s) as f32);
+            let hole_r = hole_diameter_nm.map_or(0.0, |h| ((h.max(0) as f64) * 0.5 * s) as f32);
             let rot = transform.rotation_radians() as f32;
             let (sin, cos) = rot.sin_cos();
             let ex = hw * cos.abs() + hh * sin.abs();
@@ -758,8 +772,7 @@ fn build_standard_flash_sdf(
                 return None;
             }
             let r = ((outer_diameter_nm as f64) * 0.5 * s) as f32;
-            let hole_r = hole_diameter_nm
-                .map_or(0.0, |h| ((h.max(0) as f64) * 0.5 * s) as f32);
+            let hole_r = hole_diameter_nm.map_or(0.0, |h| ((h.max(0) as f64) * 0.5 * s) as f32);
 
             // Apply Scale -> Mirror -> Rotate around (0, 0) to the polygon's starting vertex angle.
             let canon = transform.canonicalize();
@@ -897,7 +910,10 @@ fn build_trace_arc_sdf(
         } else if delta <= 0.0 {
             delta += std::f64::consts::TAU;
         }
-        (start_ang + 0.5 * delta, (0.5 * delta.abs()).min(std::f64::consts::PI))
+        (
+            start_ang + 0.5 * delta,
+            (0.5 * delta.abs()).min(std::f64::consts::PI),
+        )
     };
 
     let (sin_mid, cos_mid) = mid_ang.sin_cos();
@@ -987,10 +1003,7 @@ fn add_ring_to_path(
 
 #[inline]
 fn rebase_point(p: PointNm, origin_nm: PointNm) -> [f32; 2] {
-    [
-        (p.x - origin_nm.x) as f32,
-        (p.y - origin_nm.y) as f32,
-    ]
+    [(p.x - origin_nm.x) as f32, (p.y - origin_nm.y) as f32]
 }
 
 #[inline]

@@ -20,7 +20,10 @@ impl RTreeObject for IndexedPadstack {
     type Envelope = AABB<[i64; 2]>;
 
     fn envelope(&self) -> Self::Envelope {
-        AABB::from_corners([self.bbox.min.x, self.bbox.min.y], [self.bbox.max.x, self.bbox.max.y])
+        AABB::from_corners(
+            [self.bbox.min.x, self.bbox.min.y],
+            [self.bbox.max.x, self.bbox.max.y],
+        )
     }
 }
 
@@ -78,8 +81,14 @@ impl NetlistSpatialIndex {
         tol_nm: i64,
     ) -> Vec<usize> {
         let env = AABB::from_corners(
-            [point_nm.x.saturating_sub(tol_nm), point_nm.y.saturating_sub(tol_nm)],
-            [point_nm.x.saturating_add(tol_nm), point_nm.y.saturating_add(tol_nm)],
+            [
+                point_nm.x.saturating_sub(tol_nm),
+                point_nm.y.saturating_sub(tol_nm),
+            ],
+            [
+                point_nm.x.saturating_add(tol_nm),
+                point_nm.y.saturating_add(tol_nm),
+            ],
         );
         let bottom = netlist.copper_layer_count;
 
@@ -115,7 +124,10 @@ fn padstack_half_extent_nm(ps: &NetlistPadstack) -> i64 {
         let pr = match pt.pad_shape {
             NetlistPadShape::Circle { diameter_nm } => diameter_nm / 2,
             NetlistPadShape::RoundOrSquare { size_nm } => size_nm / 2,
-            NetlistPadShape::Rectangle { width_nm, height_nm } => width_nm.max(height_nm) / 2,
+            NetlistPadShape::Rectangle {
+                width_nm,
+                height_nm,
+            } => width_nm.max(height_nm) / 2,
             NetlistPadShape::Unknown | NetlistPadShape::RawB(_) => 0,
         };
         if pr > r {
@@ -125,11 +137,7 @@ fn padstack_half_extent_nm(ps: &NetlistPadstack) -> i64 {
     r
 }
 
-fn padstack_matches_role(
-    ps: &NetlistPadstack,
-    role: LayerRole,
-    bottom_layer: Option<u16>,
-) -> bool {
+fn padstack_matches_role(ps: &NetlistPadstack, role: LayerRole, bottom_layer: Option<u16>) -> bool {
     match role {
         LayerRole::Drill { .. } => ps.hole.is_some(),
         LayerRole::Copper {
@@ -261,7 +269,8 @@ pub fn auto_register_netlist_to_drills(
             .iter()
             .filter(|&&p| {
                 let q = PointNm::new(p.x + off.x, p.y + off.y);
-                let env = AABB::from_corners([q.x - tol_nm, q.y - tol_nm], [q.x + tol_nm, q.y + tol_nm]);
+                let env =
+                    AABB::from_corners([q.x - tol_nm, q.y - tol_nm], [q.x + tol_nm, q.y + tol_nm]);
                 tree.locate_in_envelope_intersecting(&env)
                     .any(|d| dist_sq_i128(d.0, q) <= tol_sq)
             })
@@ -350,7 +359,9 @@ mod tests {
                     span: None,
                     points: smallvec![NetlistPadPoint {
                         resolved_layer: ResolvedLayer::Top,
-                        pad_shape: NetlistPadShape::Circle { diameter_nm: 600_000 },
+                        pad_shape: NetlistPadShape::Circle {
+                            diameter_nm: 600_000
+                        },
                         rotation_udeg: None,
                         rotation_sense_known: false,
                         solder_mask_open: Some(true),
@@ -373,7 +384,9 @@ mod tests {
                     span: Some((1, 4)),
                     points: smallvec![NetlistPadPoint {
                         resolved_layer: ResolvedLayer::Both,
-                        pad_shape: NetlistPadShape::Circle { diameter_nm: 500_000 },
+                        pad_shape: NetlistPadShape::Circle {
+                            diameter_nm: 500_000
+                        },
                         rotation_udeg: None,
                         rotation_sense_known: false,
                         solder_mask_open: Some(false),

@@ -10,7 +10,6 @@ use crate::Units;
 
 use super::{DiagCollector, UnitsMode};
 
-
 pub(super) struct ParsedTestRecord {
     pub(super) raw_net: String,
     pub(super) component: Option<String>,
@@ -40,14 +39,13 @@ pub(super) fn parse_test_record(
     diag: &mut DiagCollector<'_>,
 ) -> Option<ParsedTestRecord> {
     if !force_level2
-        && let Some(rec) = try_parse_level1(line, opcode, kind, units, is_rev_b, line_no, interner, diag)
+        && let Some(rec) =
+            try_parse_level1(line, opcode, kind, units, is_rev_b, line_no, interner, diag)
     {
         return Some(rec);
     }
 
-    if let Some((rec, shift)) =
-        try_parse_level2(line, opcode, kind, units, line_no, diag)
-    {
+    if let Some((rec, shift)) = try_parse_level2(line, opcode, kind, units, line_no, diag) {
         diag.emit(
             "W-SHIFT",
             WarningSeverity::Warning,
@@ -130,7 +128,11 @@ fn try_parse_level1(
                 "Hole diameter hit 4-digit clamp (9999)".into(),
             );
         }
-        let plating = match slice_cols(line, 38, 38).trim().to_ascii_uppercase().as_str() {
+        let plating = match slice_cols(line, 38, 38)
+            .trim()
+            .to_ascii_uppercase()
+            .as_str()
+        {
             "P" => true,
             "U" => false,
             _ => !matches!(kind, Ipc356RecordKind::ToolingHole),
@@ -237,7 +239,10 @@ fn try_parse_level2(
         let (num_part, plate_ch) = if let Some(last) = trimmed.chars().last()
             && matches!(last, 'P' | 'p' | 'U' | 'u')
         {
-            (&trimmed[..trimmed.len() - 1], Some(last.to_ascii_uppercase()))
+            (
+                &trimmed[..trimmed.len() - 1],
+                Some(last.to_ascii_uppercase()),
+            )
         } else {
             (trimmed, None)
         };
@@ -462,7 +467,9 @@ fn parse_feature_tail(
 fn classify_pad_shape(pad_x: Option<i64>, pad_y: Option<i64>) -> NetlistPadShape {
     match (pad_x, pad_y) {
         (Some(x), None | Some(0)) if x > 0 => NetlistPadShape::Circle { diameter_nm: x },
-        (Some(x), Some(y)) if x > 0 && y > 0 && x == y => NetlistPadShape::RoundOrSquare { size_nm: x },
+        (Some(x), Some(y)) if x > 0 && y > 0 && x == y => {
+            NetlistPadShape::RoundOrSquare { size_nm: x }
+        }
         (Some(x), Some(y)) if x > 0 && y > 0 => NetlistPadShape::Rectangle {
             width_nm: x,
             height_nm: y,
@@ -519,7 +526,11 @@ pub(super) fn parse_099_probe(line: &str, units: UnitsMode) -> Option<AssignedPr
     })
 }
 
-pub(super) fn parse_309_step(line: &str, image_number: u16, units: UnitsMode) -> Option<PanelImageTransform> {
+pub(super) fn parse_309_step(
+    line: &str,
+    image_number: u16,
+    units: UnitsMode,
+) -> Option<PanelImageTransform> {
     let mirror_x = slice_cols(line, 5, 6).trim().eq_ignore_ascii_case("MY");
     let rot_str = slice_cols(line, 8, 11).trim();
     let rotation_cw_deg = rot_str
@@ -610,7 +621,12 @@ fn parse_aperture_token(tok: &str, units: UnitsMode) -> Option<(i64, Option<i64>
     }
 }
 
-fn parse_modal_xy_token(tok: &str, prev_x: i64, prev_y: i64, units: UnitsMode) -> Option<(i64, i64)> {
+fn parse_modal_xy_token(
+    tok: &str,
+    prev_x: i64,
+    prev_y: i64,
+    units: UnitsMode,
+) -> Option<(i64, i64)> {
     let mut x = prev_x;
     let mut y = prev_y;
     let mut matched = false;
@@ -647,7 +663,9 @@ pub(super) fn parse_390_size(s: &str, units: UnitsMode) -> Option<(i64, i64)> {
     let rest = rest.trim_start();
     // Spec notes Y marker in col 45 is sometimes printed as 'X'
     let sy = if let Some(r) = rest.strip_prefix(['Y', 'y', 'X', 'x']) {
-        consume_unsigned_size(r, units).map(|(v, _, _)| v).unwrap_or(sx)
+        consume_unsigned_size(r, units)
+            .map(|(v, _, _)| v)
+            .unwrap_or(sx)
     } else {
         sx
     };
@@ -897,7 +915,13 @@ fn parse_layer_span(s: &str) -> Option<(u16, u16)> {
     let (a_str, rest) = (&after_first[..idx], &after_first[idx + 1..]);
     let b_str = rest.trim_start_matches(['L', 'l', '-']);
     let a: u16 = a_str.trim().parse().ok()?;
-    let b: u16 = b_str.trim().chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()?;
+    let b: u16 = b_str
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .ok()?;
     Some((a.min(b), a.max(b)))
 }
 
@@ -924,4 +948,3 @@ fn clean_ref_or_pin(s: &str) -> Option<String> {
         Some(s.to_owned())
     }
 }
-

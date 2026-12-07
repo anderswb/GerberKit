@@ -43,11 +43,7 @@ impl GerberKitApp {
                                 .first()
                                 .map(|p| p.display().to_string())
                                 .unwrap_or_default();
-                            if ui
-                                .button(&entry.label)
-                                .on_hover_text(hover)
-                                .clicked()
-                            {
+                            if ui.button(&entry.label).on_hover_text(hover).clicked() {
                                 ui.close();
                                 self.stage_import_paths(&entry.paths);
                             }
@@ -102,10 +98,7 @@ impl GerberKitApp {
                     self.palette_open = true;
                 }
                 if ui
-                    .add(
-                        egui::Button::new("Command Palette...")
-                            .shortcut_text(&kb.command_palette),
-                    )
+                    .add(egui::Button::new("Command Palette...").shortcut_text(&kb.command_palette))
                     .clicked()
                 {
                     ui.close();
@@ -273,7 +266,10 @@ impl GerberKitApp {
                         ui.separator();
                         for &color in SolderMaskColor::ALL {
                             if ui
-                                .radio(self.realistic_style.mask_color == Some(color), color.label())
+                                .radio(
+                                    self.realistic_style.mask_color == Some(color),
+                                    color.label(),
+                                )
                                 .clicked()
                             {
                                 self.realistic_style.mask_color = Some(color);
@@ -472,5 +468,4 @@ impl GerberKitApp {
             });
         });
     }
-
 }

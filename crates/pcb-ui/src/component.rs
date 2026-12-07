@@ -222,24 +222,13 @@ fn detect_part_kind_and_group(
     {
         let mid = segment_midpoint(start, end);
         let cross_members = find_pnp_cross_members(
-            board,
-            layer,
-            prim_idx,
-            start,
-            end,
-            width_nm,
-            aper_fn,
-            refdes_sym,
+            board, layer, prim_idx, start, end, width_nm, aper_fn, refdes_sym,
         );
         if cross_members.len() >= 2 {
             return (ComponentPartKind::PnpOriginCross, Some(mid), cross_members);
         }
         if aper_fn == Some(AperFunction::ComponentMain) {
-            return (
-                ComponentPartKind::PnpOriginCross,
-                Some(mid),
-                vec![prim_idx],
-            );
+            return (ComponentPartKind::PnpOriginCross, Some(mid), vec![prim_idx]);
         }
     }
 
@@ -346,9 +335,7 @@ fn find_pnp_cross_members(
             continue;
         }
         let PrimitiveKind::TraceSegment {
-            start: os,
-            end: oe,
-            ..
+            start: os, end: oe, ..
         } = other.kind
         else {
             continue;
@@ -469,7 +456,10 @@ mod tests {
         assert_eq!(resolved.refdes.as_deref(), Some("U1"));
         assert_eq!(resolved.value.as_deref(), Some("10k"));
         assert_eq!(resolved.footprint.as_deref(), Some("R_0603"));
-        assert_eq!(resolved.origin_nm, Some(PointNm::new(10_000_000, 20_000_000)));
+        assert_eq!(
+            resolved.origin_nm,
+            Some(PointNm::new(10_000_000, 20_000_000))
+        );
         assert_eq!(resolved.group_primitives, vec![(0, 0), (0, 1)]);
 
         // Selecting the second arm produces the exact same group

@@ -21,7 +21,8 @@ impl GerberKitApp {
             self.trigger_file_import();
             return;
         }
-        if shortcut_pressed(ctx, "Ctrl+R") || ctx.input(|i| i.key_pressed(Key::F5) && i.modifiers.is_none())
+        if shortcut_pressed(ctx, "Ctrl+R")
+            || ctx.input(|i| i.key_pressed(Key::F5) && i.modifiers.is_none())
         {
             self.reload_board(ctx.clone());
             return;
@@ -42,7 +43,12 @@ impl GerberKitApp {
             self.copy_selected_feature(ctx);
             return;
         }
-        if ctx.input(|i| i.modifiers.command && !i.modifiers.shift && !i.modifiers.alt && i.key_pressed(Key::Comma)) {
+        if ctx.input(|i| {
+            i.modifiers.command
+                && !i.modifiers.shift
+                && !i.modifiers.alt
+                && i.key_pressed(Key::Comma)
+        }) {
             if self.settings_dialog.open {
                 self.settings_dialog.cancel_and_close();
             } else {
@@ -162,7 +168,6 @@ impl GerberKitApp {
             }
         }
     }
-
 }
 
 fn shortcut_pressed(ctx: &egui::Context, binding: &str) -> bool {

@@ -95,7 +95,11 @@ fn main() -> ExitCode {
         if r.skipped {
             skipped += 1;
             if verbose {
-                println!("SKIP  {} ({})", r.id, r.skip_reason.as_deref().unwrap_or(""));
+                println!(
+                    "SKIP  {} ({})",
+                    r.id,
+                    r.skip_reason.as_deref().unwrap_or("")
+                );
             }
             continue;
         }

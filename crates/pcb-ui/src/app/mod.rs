@@ -15,8 +15,8 @@ use pcb_geom::{
     EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget, find_nearest_snap_indexed,
     min_edge_gap,
 };
-use pcb_import::allegro::AllegroCompanionData;
 use pcb_import::ImportMode;
+use pcb_import::allegro::AllegroCompanionData;
 use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{Board, LayerDisplay, NetRef, ParseWarning, PointNm, WarningSeverity};
 use pcb_render::{
@@ -28,11 +28,10 @@ use crate::config::{DisplayUnit, FitMode, PanMode, ThemeMode, UserConfig};
 use crate::icons::{Icon, app_logo, icon_button, icon_text_button, tinted_icon_button};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    DrillsAndAperturesStats, InspectorAction, NcLayerSource,
-    NetsPanelAction, NetsPanelFilter, PaletteAction, ToolHighlight,
-    collect_highlighted_features, format_selected_feature_summary, primitive_kind_title,
-    show_apertures_panel, show_command_palette, show_drills_panel, show_inspector_panel,
-    show_layers_panel, show_nets_panel,
+    DrillsAndAperturesStats, InspectorAction, NcLayerSource, NetsPanelAction, NetsPanelFilter,
+    PaletteAction, ToolHighlight, collect_highlighted_features, format_selected_feature_summary,
+    primitive_kind_title, show_apertures_panel, show_command_palette, show_drills_panel,
+    show_inspector_panel, show_layers_panel, show_nets_panel,
 };
 use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
 use crate::viewport::{
@@ -263,7 +262,6 @@ impl GerberKitApp {
         self.startup_warnings.len() + self.board.as_ref().map_or(0, |b| b.warnings.len())
     }
 
-
     fn clear_selection_and_tools(&mut self) {
         self.overlap_stack.clear();
         self.overlap_index = 0;
@@ -337,7 +335,6 @@ impl GerberKitApp {
         }
     }
 
-
     fn show_toast(&mut self, msg: impl Into<String>) {
         self.status_toast = Some((msg.into(), Instant::now()));
     }
@@ -398,7 +395,6 @@ impl GerberKitApp {
             self.camera.fit_bbox(padded, w_px, h_px, 0.08);
         }
     }
-
 
     fn zoom_viewport(&mut self, factor: f64) {
         if self.board.is_none() {
@@ -507,7 +503,11 @@ impl GerberKitApp {
     }
 
     fn apply_opacity_to_loaded_board(&mut self) {
-        let opacity = self.config.appearance.default_layer_opacity.clamp(0.05, 1.0);
+        let opacity = self
+            .config
+            .appearance
+            .default_layer_opacity
+            .clamp(0.05, 1.0);
         for disp in &mut self.layer_displays {
             disp.opacity = opacity;
         }
@@ -546,9 +546,7 @@ impl GerberKitApp {
             egui::CursorGrab::Confined,
         ));
         #[cfg(not(target_os = "windows"))]
-        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(
-            egui::CursorGrab::Locked,
-        ));
+        ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::Locked));
     }
 
     fn end_camera_roam(&mut self, ctx: &egui::Context, restore_cursor: bool) {
@@ -602,7 +600,6 @@ impl GerberKitApp {
         }
         hits
     }
-
 }
 
 impl eframe::App for GerberKitApp {
@@ -704,15 +701,9 @@ impl eframe::App for GerberKitApp {
                     }
                     ui.separator();
                     let is_realistic = self.render_mode == RenderMode::Realistic2D;
-                    if icon_text_button(
-                        ui,
-                        Icon::CircuitBoard,
-                        14.0,
-                        "Realistic (R)",
-                        is_realistic,
-                    )
-                    .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
-                    .clicked()
+                    if icon_text_button(ui, Icon::CircuitBoard, 14.0, "Realistic (R)", is_realistic)
+                        .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
+                        .clicked()
                     {
                         self.render_mode = if is_realistic {
                             RenderMode::CamXRay
@@ -782,14 +773,8 @@ impl eframe::App for GerberKitApp {
                         });
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_text_button(
-                            ui,
-                            Icon::Search,
-                            14.0,
-                            "Jump / Search (Ctrl+K)",
-                            false,
-                        )
-                        .clicked()
+                        if icon_text_button(ui, Icon::Search, 14.0, "Jump / Search (Ctrl+K)", false)
+                            .clicked()
                         {
                             self.palette_open = true;
                         }
@@ -829,10 +814,7 @@ impl eframe::App for GerberKitApp {
                     (RenderMode::Realistic2D, true) => "BOTTOM REALISTIC",
                 });
                 ui.separator();
-                ui.monospace(format!(
-                    "{:.2} µm/px",
-                    self.camera.nm_per_pixel / 1000.0
-                ));
+                ui.monospace(format!("{:.2} µm/px", self.camera.nm_per_pixel / 1000.0));
                 if let Some((msg, at)) = &self.status_toast {
                     if at.elapsed() < Duration::from_secs(3) {
                         ui.separator();
@@ -912,7 +894,10 @@ impl eframe::App for GerberKitApp {
                                     WarningSeverity::Info => Color32::from_rgb(130, 190, 255),
                                 };
                                 ui.colored_label(sev_col, format!("[{:?}]", w.severity));
-                                if ui.small_button(&w.file).on_hover_text("Filter by file").clicked()
+                                if ui
+                                    .small_button(&w.file)
+                                    .on_hover_text("Filter by file")
+                                    .clicked()
                                 {
                                     self.diagnostics_file_filter = w.file.clone();
                                 }
@@ -942,15 +927,17 @@ impl eframe::App for GerberKitApp {
             .resizable(false)
             .exact_size(52.0)
             .frame(
-                egui::Frame::side_top_panel(ui.style())
-                    .inner_margin(egui::Margin::symmetric(4, 6)),
+                egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(4, 6)),
             )
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     let rail_tab = |ui: &mut egui::Ui, active: bool, text: &str, tip: &str| {
                         ui.add(
-                            egui::Button::selectable(active, egui::RichText::new(text).strong().small())
-                                .wrap_mode(egui::TextWrapMode::Extend),
+                            egui::Button::selectable(
+                                active,
+                                egui::RichText::new(text).strong().small(),
+                            )
+                            .wrap_mode(egui::TextWrapMode::Extend),
                         )
                         .on_hover_text(tip)
                     };
@@ -1060,9 +1047,10 @@ impl eframe::App for GerberKitApp {
                     LeftTab::Drills | LeftTab::Apertures => {
                         let is_drills = self.left_tab == LeftTab::Drills;
                         if let Some(board) = &self.board {
-                            let stats_dirty = self.cached_stats_key.as_ref().is_none_or(
-                                |(gen_id, revs)| *gen_id != self.board_gen || *revs != self.layer_revs,
-                            );
+                            let stats_dirty =
+                                self.cached_stats_key.as_ref().is_none_or(|(gen_id, revs)| {
+                                    *gen_id != self.board_gen || *revs != self.layer_revs
+                                });
                             if stats_dirty {
                                 self.cached_stats = DrillsAndAperturesStats::compute(board);
                                 self.cached_stats_key =
@@ -1204,7 +1192,7 @@ impl eframe::App for GerberKitApp {
                         ui.add(app_logo(72.0));
                         ui.add_space(8.0);
                         ui.heading(format!("GerberKit v{}", env!("CARGO_PKG_VERSION")));
-                        ui.weak("A. Brandt Consult");
+                        ui.weak("Anders Brandt");
                         ui.add_space(6.0);
                         ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...");
                     });
@@ -1531,38 +1519,37 @@ impl eframe::App for GerberKitApp {
                             let Some(prim) = layer.primitives.get(pi) else {
                                 continue;
                             };
-                            let label = if let Some(comp) =
-                                resolve_component_selection(board, li, pi)
-                            {
-                                if let Some(refdes) = &comp.refdes {
-                                    format!(
-                                        "{} — {refdes} ({})",
-                                        comp.part_kind.label(),
-                                        layer.name
-                                    )
-                                } else {
-                                    format!("{} — {}", comp.part_kind.label(), layer.name)
-                                }
-                            } else {
-                                let net_s = if prim.meta_id.is_none() {
-                                    String::new()
-                                } else {
-                                    match &board.meta.get(prim.meta_id).nets {
-                                        NetRef::Nets(syms) => syms
-                                            .first()
-                                            .and_then(|&s| board.interner.resolve(s))
-                                            .map(|n| format!(" [{n}]"))
-                                            .unwrap_or_default(),
-                                        _ => String::new(),
+                            let label =
+                                if let Some(comp) = resolve_component_selection(board, li, pi) {
+                                    if let Some(refdes) = &comp.refdes {
+                                        format!(
+                                            "{} — {refdes} ({})",
+                                            comp.part_kind.label(),
+                                            layer.name
+                                        )
+                                    } else {
+                                        format!("{} — {}", comp.part_kind.label(), layer.name)
                                     }
+                                } else {
+                                    let net_s = if prim.meta_id.is_none() {
+                                        String::new()
+                                    } else {
+                                        match &board.meta.get(prim.meta_id).nets {
+                                            NetRef::Nets(syms) => syms
+                                                .first()
+                                                .and_then(|&s| board.interner.resolve(s))
+                                                .map(|n| format!(" [{n}]"))
+                                                .unwrap_or_default(),
+                                            _ => String::new(),
+                                        }
+                                    };
+                                    format!(
+                                        "{} — {}{}",
+                                        primitive_kind_title(&prim.kind),
+                                        layer.name,
+                                        net_s
+                                    )
                                 };
-                                format!(
-                                    "{} — {}{}",
-                                    primitive_kind_title(&prim.kind),
-                                    layer.name,
-                                    net_s
-                                )
-                            };
                             let selected = i == self.overlap_index;
                             let resp = ui.selectable_label(selected, label);
                             if resp.hovered() {

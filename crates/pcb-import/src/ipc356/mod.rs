@@ -32,8 +32,8 @@ mod tests;
 use pass1::run_pass1;
 use records::{
     decode_lines, is_3x7_or_307, parse_099_probe, parse_309_step, parse_390_size,
-    parse_conductor_tokens, parse_test_record, parse_xy_pair, record_kind_for_opcode,
-    slice_cols, slice_from, strip_prefix_ci,
+    parse_conductor_tokens, parse_test_record, parse_xy_pair, record_kind_for_opcode, slice_cols,
+    slice_from, strip_prefix_ci,
 };
 
 /// Options controlling IPC-D-356 parsing behavior.
@@ -132,12 +132,10 @@ pub fn is_ipc356_content(bytes: &[u8]) -> bool {
         }
         non_blank += 1;
         let b = raw.as_bytes();
-        let is_cp = matches!(b.first(), Some(b'C' | b'c' | b'P' | b'p'))
-            && (b.len() == 1 || b[1] == b' ');
-        let is_3dig = b.len() >= 3
-            && b[0].is_ascii_digit()
-            && b[1].is_ascii_digit()
-            && b[2].is_ascii_digit();
+        let is_cp =
+            matches!(b.first(), Some(b'C' | b'c' | b'P' | b'p')) && (b.len() == 1 || b[1] == b' ');
+        let is_3dig =
+            b.len() >= 3 && b[0].is_ascii_digit() && b[1].is_ascii_digit() && b[2].is_ascii_digit();
         if is_cp || is_3dig {
             valid_prefix += 1;
         }
@@ -174,7 +172,10 @@ pub fn scan_ipc356_header(bytes: &[u8]) -> Ipc356HeaderSummary {
     Ipc356HeaderSummary {
         declared_revision: pass1.declared_rev,
         inferred_revision: Some(pass1.inferred_rev),
-        units: pass1.units_mode.map(UnitsMode::base_units).or(pass1.comment_units),
+        units: pass1
+            .units_mode
+            .map(UnitsMode::base_units)
+            .or(pass1.comment_units),
         units_inferred: pass1.units_mode.is_none(),
         writer: pass1.writer,
         writer_evidence: pass1.writer_evidence,
@@ -208,7 +209,13 @@ pub fn parse_ipc356(
     let mut diag = DiagCollector::new(&source_filename, options.strict);
 
     // Pass 1: Parameters, comments, aliases, fingerprints, revision detection
-    let pass1 = run_pass1(&lines, options.units_override, &source_filename, options.strict, warnings);
+    let pass1 = run_pass1(
+        &lines,
+        options.units_override,
+        &source_filename,
+        options.strict,
+        warnings,
+    );
 
     let rev = pass1.declared_rev.unwrap_or(pass1.inferred_rev);
     if let Some(decl) = pass1.declared_rev
@@ -237,7 +244,10 @@ pub fn parse_ipc356(
             WarningSeverity::Warning,
             WarningCategory::InferredFormat,
             None,
-            format!("No P  UNITS directive; inferred {:?} from comment header", cu),
+            format!(
+                "No P  UNITS directive; inferred {:?} from comment header",
+                cu
+            ),
         );
         UnitsMode::from_override(cu)
     } else {
@@ -410,15 +420,7 @@ pub fn parse_ipc356(
                 let opcode: u16 = s.parse().unwrap_or(317);
                 let kind = record_kind_for_opcode(opcode);
                 match parse_test_record(
-                    line,
-                    opcode,
-                    kind,
-                    units_mode,
-                    is_rev_b,
-                    has_tab,
-                    line_no,
-                    interner,
-                    &mut diag,
+                    line, opcode, kind, units_mode, is_rev_b, has_tab, line_no, interner, &mut diag,
                 ) {
                     Some(parsed) => {
                         record_layer_max(&mut max_layer_seen, parsed.access, parsed.span);
@@ -471,15 +473,7 @@ pub fn parse_ipc356(
                     _ => Ipc356RecordKind::ThroughHole,
                 };
                 if let Some(parsed) = parse_test_record(
-                    line,
-                    opcode,
-                    kind,
-                    units_mode,
-                    is_rev_b,
-                    has_tab,
-                    line_no,
-                    interner,
-                    &mut diag,
+                    line, opcode, kind, units_mode, is_rev_b, has_tab, line_no, interner, &mut diag,
                 ) {
                     record_layer_max(&mut max_layer_seen, parsed.access, parsed.span);
                     if let Some(pidx) = last_primary_padstack {
@@ -500,7 +494,10 @@ pub fn parse_ipc356(
                         // specific surface layer, or mask (avoid duplicating drill-only 017 lines
                         // when parent already has surface pads).
                         let has_surface_info = parsed.pad_shape != NetlistPadShape::Unknown
-                            || !matches!(parsed.access, Ipc356TestAccess::BothSides | Ipc356TestAccess::Unknown)
+                            || !matches!(
+                                parsed.access,
+                                Ipc356TestAccess::BothSides | Ipc356TestAccess::Unknown
+                            )
                             || parsed.solder_mask.is_some();
                         if has_surface_info {
                             parent.points.push(RawPointDraft {
@@ -655,7 +652,8 @@ pub fn parse_ipc356(
                         WarningSeverity::Warning,
                         WarningCategory::Syntax,
                         Some(line_no),
-                        "Unrecognised token in 378/078 conductor stream (ending current chain)".into(),
+                        "Unrecognised token in 378/078 conductor stream (ending current chain)"
+                            .into(),
                     );
                 }
                 conductors_draft.push(draft);
@@ -815,8 +813,8 @@ pub fn parse_ipc356(
                     .strip_prefix(['A', 'a', 'L', 'l'])
                     .and_then(|d| d.parse::<u16>().ok())
                     .unwrap_or(1);
-                let pos1 = parse_xy_pair(slice_cols(line, 23, 38), units_mode)
-                    .unwrap_or(PointNm::ZERO);
+                let pos1 =
+                    parse_xy_pair(slice_cols(line, 23, 38), units_mode).unwrap_or(PointNm::ZERO);
                 let kind = slice_cols(line, 40, 40)
                     .chars()
                     .next()
@@ -870,12 +868,16 @@ pub fn parse_ipc356(
                     .strip_prefix(['L', 'l'])
                     .and_then(|d| d.parse::<u16>().ok())
                     .unwrap_or(0);
-                let position_nm = parse_xy_pair(slice_cols(line, 23, 38), units_mode)
-                    .unwrap_or(PointNm::ZERO);
+                let position_nm =
+                    parse_xy_pair(slice_cols(line, 23, 38), units_mode).unwrap_or(PointNm::ZERO);
                 let size_nm = parse_390_size(slice_cols(line, 40, 49), units_mode);
                 let raw_tail = slice_from(line, 50).trim().to_owned();
                 non_test_features.push(Ipc356NonTestFeature {
-                    feature_type: interner.intern(if ftype.is_empty() { "NON_TEST" } else { ftype }),
+                    feature_type: interner.intern(if ftype.is_empty() {
+                        "NON_TEST"
+                    } else {
+                        ftype
+                    }),
                     layer,
                     position_nm,
                     size_nm,
@@ -1130,7 +1132,8 @@ pub fn parse_ipc356(
                         WarningSeverity::Warning,
                         WarningCategory::Syntax,
                         Some(pt.source_line),
-                        "Two test points at identical location and layer belong to different nets".into(),
+                        "Two test points at identical location and layer belong to different nets"
+                            .into(),
                     );
                 } else {
                     seen_points.insert((ps.position_nm, resolved_layer), net_idx);
@@ -1161,13 +1164,9 @@ pub fn parse_ipc356(
         nets[net_idx as usize].padstack_indices.push(ps_idx);
 
         // Resolve optional CNAME/PNAME/C PIN aliases
-        let comp_resolved = ps.component.map(|c| {
-            pass1
-                .cname_aliases
-                .get(&c)
-                .cloned()
-                .unwrap_or(c)
-        });
+        let comp_resolved = ps
+            .component
+            .map(|c| pass1.cname_aliases.get(&c).cloned().unwrap_or(c));
         let pin_resolved = ps.pin.map(|p| {
             if let Some(ref c) = comp_resolved
                 && let Some(real_p) = pass1.pin_aliases.get(&(c.clone(), p.clone()))
@@ -1289,7 +1288,11 @@ pub fn parse_ipc356(
             .unwrap_or(n1);
         passives.push(NetlistPassive {
             kind: p.kind,
-            name: interner.intern(if p.name.is_empty() { "PASSIVE" } else { &p.name }),
+            name: interner.intern(if p.name.is_empty() {
+                "PASSIVE"
+            } else {
+                &p.name
+            }),
             layer: p.layer,
             terminals: [(n1, p.pos1), (n2, p.pos2.unwrap_or(p.pos1))],
             raw_values: p.raw_values,
@@ -1411,15 +1414,17 @@ fn resolve_solder_mask_open(
             (ResolvedLayer::Bottom, SolderMaskCode::S1) => false,
             _ => code != SolderMaskCode::S0,
         }),
-        SolderMaskConvention::MaskPresence | SolderMaskConvention::Unknown => Some(match (layer, code) {
-            (_, SolderMaskCode::S0) => true,
-            (_, SolderMaskCode::S3) => false,
-            (ResolvedLayer::Top, SolderMaskCode::S1) => false,
-            (ResolvedLayer::Top, SolderMaskCode::S2) => true,
-            (ResolvedLayer::Bottom, SolderMaskCode::S2) => false,
-            (ResolvedLayer::Bottom, SolderMaskCode::S1) => true,
-            _ => code != SolderMaskCode::S3,
-        }),
+        SolderMaskConvention::MaskPresence | SolderMaskConvention::Unknown => {
+            Some(match (layer, code) {
+                (_, SolderMaskCode::S0) => true,
+                (_, SolderMaskCode::S3) => false,
+                (ResolvedLayer::Top, SolderMaskCode::S1) => false,
+                (ResolvedLayer::Top, SolderMaskCode::S2) => true,
+                (ResolvedLayer::Bottom, SolderMaskCode::S2) => false,
+                (ResolvedLayer::Bottom, SolderMaskCode::S1) => true,
+                _ => code != SolderMaskCode::S3,
+            })
+        }
     }
 }
 

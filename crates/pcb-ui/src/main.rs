@@ -43,6 +43,16 @@ fn main() -> eframe::Result {
     let native_options = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Wgpu,
+        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            // BoardRenderer caches static frames via RenderKey and eframe repaints reactively
+            // on input events (0% idle GPU), so AutoNoVsync + latency 1 eliminates Fifo VSync
+            // stalls behind the hardware cursor while Windows DWM keeps windowed output tear-free.
+            surface: eframe::egui_wgpu::SurfaceConfig {
+                present_mode: wgpu::PresentMode::AutoNoVsync,
+                desired_maximum_frame_latency: Some(1),
+            },
+            ..Default::default()
+        },
         ..Default::default()
     };
 

@@ -193,7 +193,10 @@ pub struct RealisticStyle {
 
 impl RealisticStyle {
     /// Resolve effective `(SolderMaskColor, SurfaceFinish)` combining explicit overrides and `.gbrjob` specs.
-    pub fn resolve_materials(&self, specs: Option<&BoardSpecs>) -> (SolderMaskColor, SurfaceFinish) {
+    pub fn resolve_materials(
+        &self,
+        specs: Option<&BoardSpecs>,
+    ) -> (SolderMaskColor, SurfaceFinish) {
         let mask = self.mask_color.unwrap_or_else(|| {
             specs
                 .and_then(|s| s.solder_mask_color.as_deref())
@@ -515,7 +518,10 @@ mod tests {
 
         // 1. Outside board (corner 5,5) -> black background
         let outside = img.get_pixel(5, 5).0;
-        assert!(outside[0] < 5 && outside[1] < 5 && outside[2] < 5, "outside={outside:?}");
+        assert!(
+            outside[0] < 5 && outside[1] < 5 && outside[2] < 5,
+            "outside={outside:?}"
+        );
 
         // 2. Drill hole center (120, 120) -> punched black background
         let hole = img.get_pixel(120, 120).0;
@@ -530,11 +536,17 @@ mod tests {
 
         // 4. Masked FR4 at (60, 120) (x = -6mm, y = 0) -> dark green
         let mask_fr4 = img.get_pixel(60, 120).0;
-        assert!(mask_fr4[1] > mask_fr4[0] && mask_fr4[1] > mask_fr4[2], "mask_fr4={mask_fr4:?}");
+        assert!(
+            mask_fr4[1] > mask_fr4[0] && mask_fr4[1] > mask_fr4[2],
+            "mask_fr4={mask_fr4:?}"
+        );
 
         // 5. Masked copper trace at (120, 170) (x = 0, y = -5mm) -> brighter green than mask_fr4
         let mask_cu = img.get_pixel(120, 170).0;
-        assert!(mask_cu[1] > mask_fr4[1] + 25, "mask_cu={mask_cu:?} vs mask_fr4={mask_fr4:?}");
+        assert!(
+            mask_cu[1] > mask_fr4[1] + 25,
+            "mask_cu={mask_cu:?} vs mask_fr4={mask_fr4:?}"
+        );
 
         // 6. White silkscreen on mask at (120, 70) (x = 0, y = +5mm) -> bright neutral white
         let silk_px = img.get_pixel(120, 70).0;
@@ -575,7 +587,10 @@ mod tests {
             pos_pad_silk[0] > 200 && pos_pad_silk[1] > 200 && pos_pad_silk[2] > 200,
             "pos_pad_silk={pos_pad_silk:?}"
         );
-        assert!(pos_fr4[0] > 70 && pos_fr4[1] > 70 && pos_fr4[2] < 80, "pos_fr4={pos_fr4:?}");
+        assert!(
+            pos_fr4[0] > 70 && pos_fr4[1] > 70 && pos_fr4[2] < 80,
+            "pos_fr4={pos_fr4:?}"
+        );
     }
 
     #[test]
@@ -588,12 +603,12 @@ mod tests {
             if matches!(info.device_type, wgpu::DeviceType::Cpu) {
                 continue;
             }
-            let Ok((device, queue)) = pollster::block_on(adapter.request_device(
-                &wgpu::DeviceDescriptor {
+            let Ok((device, queue)) =
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                     label: Some("pcb_multi_backend_check"),
                     ..Default::default()
-                },
-            )) else {
+                }))
+            else {
                 continue;
             };
             let _renderer =

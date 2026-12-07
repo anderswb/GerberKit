@@ -37,10 +37,7 @@ impl PointNm {
     /// Rebase this point relative to an `i64` origin before converting to `f32` GPU space.
     #[inline]
     pub fn rebase_to_f32(self, origin: Self) -> [f32; 2] {
-        [
-            (self.x - origin.x) as f32,
-            (self.y - origin.y) as f32,
-        ]
+        [(self.x - origin.x) as f32, (self.y - origin.y) as f32]
     }
 }
 
@@ -155,6 +152,9 @@ mod tests {
     fn far_origin_dist_sq_does_not_overflow() {
         let a = PointNm::new(1_000_000_000_000, 0);
         let b = PointNm::new(2_000_000_000_000, 0);
-        assert_eq!(a.dist_sq(b), 1_000_000_000_000_i128 * 1_000_000_000_000_i128);
+        assert_eq!(
+            a.dist_sq(b),
+            1_000_000_000_000_i128 * 1_000_000_000_000_i128
+        );
     }
 }

@@ -5,9 +5,7 @@
 use std::collections::HashMap;
 
 use pcb_ir::coords::{inch_to_nm, mm_to_nm};
-use pcb_ir::{
-    CopperSide, DrawingKind, FilePolarity, LayerRole, Side,
-};
+use pcb_ir::{CopperSide, DrawingKind, FilePolarity, LayerRole, Side};
 
 use crate::{ExcellonFormat, Units, ZeroSuppression};
 
@@ -199,8 +197,14 @@ pub fn parse_nc_tools_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroTo
         else {
             continue;
         };
-        let tol_plus_nm = cols.get(3).and_then(|s| s.parse::<f64>().ok()).map(|v| to_nm(v, units));
-        let tol_minus_nm = cols.get(4).and_then(|s| s.parse::<f64>().ok()).map(|v| to_nm(v, units));
+        let tol_plus_nm = cols
+            .get(3)
+            .and_then(|s| s.parse::<f64>().ok())
+            .map(|v| to_nm(v, units));
+        let tol_minus_nm = cols
+            .get(4)
+            .and_then(|s| s.parse::<f64>().ok())
+            .map(|v| to_nm(v, units));
         map.insert(
             tool_num,
             AllegroToolRecord {
@@ -259,7 +263,10 @@ pub fn parse_allegro_g04_header(bytes: &[u8]) -> Option<AllegroG04Header> {
 
     for raw_line in text.lines() {
         let line = raw_line.trim();
-        let Some(rest) = line.strip_prefix("G04").or_else(|| line.strip_prefix("g04")) else {
+        let Some(rest) = line
+            .strip_prefix("G04")
+            .or_else(|| line.strip_prefix("g04"))
+        else {
             if in_record {
                 break;
             }
@@ -500,7 +507,9 @@ pub fn parse_ipc356_copper_count(bytes: &[u8]) -> Option<u16> {
 /// Extract leading layer number from Allegro `ETCH/` sublayer names like `L2_GROUND`,
 /// `L10_SIGNAL`, `LAYER3`, `LYR4_PWR`.
 fn extract_leading_layer_number(s: &str) -> Option<u16> {
-    for pfx in ["LAYER_", "LAYER-", "LAYER", "LYR_", "LYR-", "LYR", "L_", "L-", "L"] {
+    for pfx in [
+        "LAYER_", "LAYER-", "LAYER", "LYR_", "LYR-", "LYR", "L_", "L-", "L",
+    ] {
         if let Some(rest) = s.strip_prefix(pfx) {
             let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
             if !digits.is_empty()
@@ -584,7 +593,10 @@ mod tests {
     fn allegro_soldermask_positive_mode_maps_to_semantic_negative_polarity() {
         let pos_film = AllegroG04Header {
             film_name: Some("SOLDERMASK_TOP".into()),
-            layers: vec!["PIN/SOLDERMASK_TOP".into(), "VIA CLASS/SOLDERMASK_TOP".into()],
+            layers: vec![
+                "PIN/SOLDERMASK_TOP".into(),
+                "VIA CLASS/SOLDERMASK_TOP".into(),
+            ],
             mode: Some(FilePolarity::Positive),
             ..Default::default()
         };

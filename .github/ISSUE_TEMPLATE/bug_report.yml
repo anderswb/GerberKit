@@ -1,0 +1,51 @@
+name: Bug Report
+description: Report a parsing, rendering, geometry, or UI bug in GerberKit.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please do **not** attach confidential or proprietary customer PCB files — minimal anonymized snippets are ideal.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear and concise summary of what went wrong and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      description: Exact steps to trigger the issue.
+      placeholder: |
+        1. Open/import ...
+        2. Toggle / click ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: input
+    id: eda
+    attributes:
+      label: EDA Tool & Export Format (if applicable)
+      placeholder: "e.g. KiCad 8 Gerber X2, Altium 24 RS-274X + IPC-D-356A, Allegro 23.1 .art"
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment (OS, Version, GPU/Backend)
+      description: Copy from Help → About GerberKit if available.
+      placeholder: "e.g. Windows 11, GerberKit 0.1.0, Intel Iris Xe (Vulkan)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Screenshots / Minimal Fixture
+      description: Paste any terminal logs, Diagnostics panel warnings, or minimal anonymized Gerber/Excellon/IPC-356 snippet.
+      render: text

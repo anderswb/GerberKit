@@ -70,136 +70,143 @@ pub fn show_command_palette(
 
             // 2. Search layers, components, and nets
             if let Some(board) = board {
-                egui::ScrollArea::vertical().max_height(280.0).show(ui, |ui| {
-                    let mut shown = 0usize;
+                egui::ScrollArea::vertical()
+                    .max_height(280.0)
+                    .show(ui, |ui| {
+                        let mut shown = 0usize;
 
-                    // Matching layers
-                    for (li, layer) in board.layers.iter().enumerate() {
-                        if q_low.is_empty()
-                            || layer.name.to_ascii_lowercase().contains(&q_low)
-                            || layer.source_filename.to_ascii_lowercase().contains(&q_low)
-                        {
-                            if ui
-                                .selectable_label(false, format!("[Layer] {}", layer.name))
-                                .clicked()
+                        // Matching layers
+                        for (li, layer) in board.layers.iter().enumerate() {
+                            if q_low.is_empty()
+                                || layer.name.to_ascii_lowercase().contains(&q_low)
+                                || layer.source_filename.to_ascii_lowercase().contains(&q_low)
                             {
-                                action = Some(PaletteAction::FocusLayer(li));
-                            }
-                            shown += 1;
-                            if shown >= 30 {
-                                break;
-                            }
-                        }
-                    }
-
-                    // Matching IPC-356 logical nets & pins (when query is non-empty)
-                    if !q_low.is_empty()
-                        && shown < 40
-                        && let Some(nl) = &board.netlist
-                    {
-                        for (ni, net) in nl.nets.iter().enumerate() {
-                            if net.kind == NetKind::Unconnected {
-                                continue;
-                            }
-                            if let Some(name) = board.interner.resolve(net.name)
-                                && name.to_ascii_lowercase().contains(&q_low)
-                            {
-                                let label = format!(
-                                    "[IPC Net] {name} ({} nodes)",
-                                    net.padstack_indices.len()
-                                );
-                                if ui.selectable_label(false, label).clicked() {
-                                    action = Some(PaletteAction::SelectNet(ni as u32));
+                                if ui
+                                    .selectable_label(false, format!("[Layer] {}", layer.name))
+                                    .clicked()
+                                {
+                                    action = Some(PaletteAction::FocusLayer(li));
                                 }
                                 shown += 1;
+                                if shown >= 30 {
+                                    break;
+                                }
+                            }
+                        }
+
+                        // Matching IPC-356 logical nets & pins (when query is non-empty)
+                        if !q_low.is_empty()
+                            && shown < 40
+                            && let Some(nl) = &board.netlist
+                        {
+                            for (ni, net) in nl.nets.iter().enumerate() {
+                                if net.kind == NetKind::Unconnected {
+                                    continue;
+                                }
+                                if let Some(name) = board.interner.resolve(net.name)
+                                    && name.to_ascii_lowercase().contains(&q_low)
+                                {
+                                    let label = format!(
+                                        "[IPC Net] {name} ({} nodes)",
+                                        net.padstack_indices.len()
+                                    );
+                                    if ui.selectable_label(false, label).clicked() {
+                                        action = Some(PaletteAction::SelectNet(ni as u32));
+                                    }
+                                    shown += 1;
+                                    if shown >= 40 {
+                                        break;
+                                    }
+                                }
+                            }
+                            if shown < 40 {
+                                for ps in &nl.padstacks {
+                                    let Some(cs) = ps.component else {
+                                        continue;
+                                    };
+                                    let Some(comp) = board.interner.resolve(cs) else {
+                                        continue;
+                                    };
+                                    let pin = ps
+                                        .pin
+                                        .and_then(|s| board.interner.resolve(s))
+                                        .unwrap_or("");
+                                    let full_pin = if pin.is_empty() {
+                                        comp.to_owned()
+                                    } else {
+                                        format!("{comp}.{pin}")
+                                    };
+                                    if full_pin.to_ascii_lowercase().contains(&q_low) {
+                                        let net_s = nl
+                                            .nets
+                                            .get(ps.net_idx as usize)
+                                            .and_then(|n| board.interner.resolve(n.name))
+                                            .unwrap_or("?");
+                                        let label = format!("[IPC Pin] {full_pin} ({net_s})");
+                                        if ui.selectable_label(false, label).clicked() {
+                                            action = Some(PaletteAction::JumpToPoint(
+                                                nl.registered_position(ps),
+                                            ));
+                                        }
+                                        shown += 1;
+                                        if shown >= 40 {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Matching components / nets (only when query is non-empty)
+                        if !q_low.is_empty() && shown < 40 {
+                            for (li, layer) in board.layers.iter().enumerate() {
+                                for (pi, prim) in layer.primitives.iter().enumerate() {
+                                    if prim.meta_id.is_none() {
+                                        continue;
+                                    }
+                                    let meta = board.meta.get(prim.meta_id);
+                                    let mut matched_label: Option<String> = None;
+                                    if let Some(cs) = meta.component_ref
+                                        && let Some(c) = board.interner.resolve(cs)
+                                        && c.to_ascii_lowercase().contains(&q_low)
+                                    {
+                                        matched_label =
+                                            Some(format!("[Comp] {c} ({})", layer.name));
+                                    } else if let NetRef::Nets(syms) = &meta.nets {
+                                        for &s in syms {
+                                            if let Some(n) = board.interner.resolve(s)
+                                                && n.to_ascii_lowercase().contains(&q_low)
+                                            {
+                                                matched_label =
+                                                    Some(format!("[Net] {n} ({})", layer.name));
+                                                break;
+                                            }
+                                        }
+                                    }
+
+                                    if let Some(label) = matched_label
+                                        && let Some(bb) =
+                                            pcb_geom::compute_primitive_bbox(prim, layer)
+                                    {
+                                        if ui.selectable_label(false, label).clicked() {
+                                            action = Some(PaletteAction::SelectFeature(
+                                                li,
+                                                pi,
+                                                bb.center(),
+                                            ));
+                                        }
+                                        shown += 1;
+                                        if shown >= 40 {
+                                            break;
+                                        }
+                                    }
+                                }
                                 if shown >= 40 {
                                     break;
                                 }
                             }
                         }
-                        if shown < 40 {
-                            for ps in &nl.padstacks {
-                                let Some(cs) = ps.component else {
-                                    continue;
-                                };
-                                let Some(comp) = board.interner.resolve(cs) else {
-                                    continue;
-                                };
-                                let pin = ps
-                                    .pin
-                                    .and_then(|s| board.interner.resolve(s))
-                                    .unwrap_or("");
-                                let full_pin = if pin.is_empty() {
-                                    comp.to_owned()
-                                } else {
-                                    format!("{comp}.{pin}")
-                                };
-                                if full_pin.to_ascii_lowercase().contains(&q_low) {
-                                    let net_s = nl
-                                        .nets
-                                        .get(ps.net_idx as usize)
-                                        .and_then(|n| board.interner.resolve(n.name))
-                                        .unwrap_or("?");
-                                    let label = format!("[IPC Pin] {full_pin} ({net_s})");
-                                    if ui.selectable_label(false, label).clicked() {
-                                        action = Some(PaletteAction::JumpToPoint(
-                                            nl.registered_position(ps),
-                                        ));
-                                    }
-                                    shown += 1;
-                                    if shown >= 40 {
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Matching components / nets (only when query is non-empty)
-                    if !q_low.is_empty() && shown < 40 {
-                        for (li, layer) in board.layers.iter().enumerate() {
-                            for (pi, prim) in layer.primitives.iter().enumerate() {
-                                if prim.meta_id.is_none() {
-                                    continue;
-                                }
-                                let meta = board.meta.get(prim.meta_id);
-                                let mut matched_label: Option<String> = None;
-                                if let Some(cs) = meta.component_ref
-                                    && let Some(c) = board.interner.resolve(cs)
-                                    && c.to_ascii_lowercase().contains(&q_low)
-                                {
-                                    matched_label = Some(format!("[Comp] {c} ({})", layer.name));
-                                } else if let NetRef::Nets(syms) = &meta.nets {
-                                    for &s in syms {
-                                        if let Some(n) = board.interner.resolve(s)
-                                            && n.to_ascii_lowercase().contains(&q_low)
-                                        {
-                                            matched_label =
-                                                Some(format!("[Net] {n} ({})", layer.name));
-                                            break;
-                                        }
-                                    }
-                                }
-
-                                if let Some(label) = matched_label
-                                    && let Some(bb) = pcb_geom::compute_primitive_bbox(prim, layer)
-                                {
-                                    if ui.selectable_label(false, label).clicked() {
-                                        action =
-                                            Some(PaletteAction::SelectFeature(li, pi, bb.center()));
-                                    }
-                                    shown += 1;
-                                    if shown >= 40 {
-                                        break;
-                                    }
-                                }
-                            }
-                            if shown >= 40 {
-                                break;
-                            }
-                        }
-                    }
-                });
+                    });
             }
         });
 

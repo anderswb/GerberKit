@@ -7,10 +7,10 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use pcb_geom::{LayerSpatialIndex, NetlistSpatialIndex};
 use pcb_import::excellon::parse_excellon_with_companion;
-use pcb_import::{
-    DetectedFileKind, ImportMode, ImportPlan, import_plan, merge_board, stage_paths,
+use pcb_import::{DetectedFileKind, ImportMode, ImportPlan, import_plan, merge_board, stage_paths};
+use pcb_ir::{
+    LayerDisplay, LayerRole, ParseWarning, PrimitiveKind, WarningCategory, WarningSeverity,
 };
-use pcb_ir::{LayerDisplay, LayerRole, ParseWarning, PrimitiveKind, WarningCategory, WarningSeverity};
 use rayon::prelude::*;
 
 use crate::panels::{LayerPanelAction, NcLayerSource, apply_layer_preset};
@@ -56,55 +56,53 @@ impl GerberKitApp {
         self.pending_import_paths = source_paths;
 
         std::thread::spawn(move || {
-            let result = import_plan(&plan)
-                .map_err(|e| e.to_string())
-                .map(|board| {
-                    // Build per-layer spatial R-trees in parallel via rayon off the UI thread
-                    let spatial_indices: Vec<LayerSpatialIndex> = board
-                        .layers
-                        .par_iter()
-                        .map(LayerSpatialIndex::from_layer)
-                        .collect();
+            let result = import_plan(&plan).map_err(|e| e.to_string()).map(|board| {
+                // Build per-layer spatial R-trees in parallel via rayon off the UI thread
+                let spatial_indices: Vec<LayerSpatialIndex> = board
+                    .layers
+                    .par_iter()
+                    .map(LayerSpatialIndex::from_layer)
+                    .collect();
 
-                    // Map NC drill/rout raw bytes & formats to each parsed layer for live overrides
-                    let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
-                    for sf in &plan.files {
-                        if sf.include
-                            && matches!(
-                                sf.kind,
-                                DetectedFileKind::NcDrill | DetectedFileKind::NcRout
-                            )
-                            && let Some(fmt) = sf.format
-                        {
-                            nc_by_file.insert(
-                                sf.relative_path.clone(),
-                                NcLayerSource {
-                                    bytes: sf.bytes.clone(),
-                                    format: fmt,
-                                },
-                            );
-                        }
+                // Map NC drill/rout raw bytes & formats to each parsed layer for live overrides
+                let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
+                for sf in &plan.files {
+                    if sf.include
+                        && matches!(
+                            sf.kind,
+                            DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+                        )
+                        && let Some(fmt) = sf.format
+                    {
+                        nc_by_file.insert(
+                            sf.relative_path.clone(),
+                            NcLayerSource {
+                                bytes: sf.bytes.clone(),
+                                format: fmt,
+                            },
+                        );
                     }
-                    let nc_sources = board
-                        .layers
-                        .iter()
-                        .map(|l| nc_by_file.get(&l.source_filename).cloned())
-                        .collect();
+                }
+                let nc_sources = board
+                    .layers
+                    .iter()
+                    .map(|l| nc_by_file.get(&l.source_filename).cloned())
+                    .collect();
 
-                    let netlist_index = board
-                        .netlist
-                        .as_ref()
-                        .map(NetlistSpatialIndex::from_netlist);
+                let netlist_index = board
+                    .netlist
+                    .as_ref()
+                    .map(NetlistSpatialIndex::from_netlist);
 
-                    CompletedImport {
-                        board,
-                        spatial_indices,
-                        netlist_index,
-                        nc_sources,
-                        companion: plan.companion.clone(),
-                        mode,
-                    }
-                });
+                CompletedImport {
+                    board,
+                    spatial_indices,
+                    netlist_index,
+                    nc_sources,
+                    companion: plan.companion.clone(),
+                    mode,
+                }
+            });
             let _ = tx.send(result);
             ctx.request_repaint();
         });
@@ -139,7 +137,11 @@ impl GerberKitApp {
 
         match result {
             Ok(mut done) => {
-                let default_opacity = self.config.appearance.default_layer_opacity.clamp(0.05, 1.0);
+                let default_opacity = self
+                    .config
+                    .appearance
+                    .default_layer_opacity
+                    .clamp(0.05, 1.0);
                 for layer in &mut done.board.layers {
                     layer.display.color_rgb = self.config.layer_colors.color_for_role(layer.role);
                     layer.display.opacity = default_opacity;
@@ -183,7 +185,9 @@ impl GerberKitApp {
                     if done.companion.nc_param.is_some() {
                         self.companion.nc_param = done.companion.nc_param;
                     }
-                    self.companion.drill_tools.extend(done.companion.drill_tools);
+                    self.companion
+                        .drill_tools
+                        .extend(done.companion.drill_tools);
                     self.companion.rout_tools.extend(done.companion.rout_tools);
 
                     // Reuse worker-built spatial indices and NC sources aligned by incoming_destinations
@@ -242,7 +246,6 @@ impl GerberKitApp {
         }
     }
 
-
     pub(super) fn trigger_file_import(&mut self) {
         if let Some(files) = rfd::FileDialog::new()
             .set_title("Import Gerber / Excellon / Zip Package")
@@ -260,7 +263,6 @@ impl GerberKitApp {
             self.stage_import_paths(&[folder]);
         }
     }
-
 
     pub(super) fn reload_board(&mut self, ctx: egui::Context) {
         if self.last_import_paths.is_empty() || self.pending_import.is_some() {
@@ -285,7 +287,6 @@ impl GerberKitApp {
             }
         }
     }
-
 
     pub(super) fn apply_layer_actions(&mut self, actions: Vec<LayerPanelAction>) {
         for action in actions {
@@ -410,5 +411,4 @@ impl GerberKitApp {
             }
         }
     }
-
 }

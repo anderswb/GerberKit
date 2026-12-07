@@ -174,9 +174,7 @@ impl MetaTable {
 
     #[inline]
     pub fn get(&self, id: MetaId) -> &FeatureMeta {
-        self.entries
-            .get(id.0 as usize)
-            .unwrap_or(&self.entries[0])
+        self.entries.get(id.0 as usize).unwrap_or(&self.entries[0])
     }
 
     #[inline]

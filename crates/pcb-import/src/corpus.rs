@@ -154,7 +154,11 @@ pub fn extract_archive_raw_files(
     };
 
     let mut current_bytes = bytes;
-    let segments: Vec<&str> = nested.split("::").map(str::trim).filter(|s| !s.is_empty()).collect();
+    let segments: Vec<&str> = nested
+        .split("::")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
 
     for (idx, seg) in segments.iter().enumerate() {
         let is_last = idx + 1 == segments.len();
@@ -183,12 +187,11 @@ fn extract_single_entry(
     display_path: &Path,
     target: &str,
 ) -> Result<Vec<u8>, ImportError> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(|source| {
-        ImportError::Zip {
+    let mut archive =
+        zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(|source| ImportError::Zip {
             path: display_path.to_path_buf(),
             source,
-        }
-    })?;
+        })?;
     let target_low = target.to_ascii_lowercase();
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|source| ImportError::Zip {
@@ -202,10 +205,12 @@ fn extract_single_entry(
         let name_low = name.to_ascii_lowercase();
         if name_low == target_low || name_low.ends_with(&format!("/{target_low}")) {
             let mut buf = Vec::new();
-            entry.read_to_end(&mut buf).map_err(|source| ImportError::Io {
-                path: display_path.to_path_buf(),
-                source,
-            })?;
+            entry
+                .read_to_end(&mut buf)
+                .map_err(|source| ImportError::Io {
+                    path: display_path.to_path_buf(),
+                    source,
+                })?;
             return Ok(buf);
         }
     }
@@ -217,12 +222,11 @@ fn read_zip_bytes(
     display_path: &Path,
     prefix: Option<&str>,
 ) -> Result<Vec<RawSourceFile>, ImportError> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(|source| {
-        ImportError::Zip {
+    let mut archive =
+        zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(|source| ImportError::Zip {
             path: display_path.to_path_buf(),
             source,
-        }
-    })?;
+        })?;
     let prefix_low = prefix.map(|p| format!("{}/", p.to_ascii_lowercase()));
     let mut out = Vec::new();
     for i in 0..archive.len() {
@@ -252,10 +256,12 @@ fn read_zip_bytes(
             continue;
         }
         let mut buf = Vec::new();
-        entry.read_to_end(&mut buf).map_err(|source| ImportError::Io {
-            path: display_path.to_path_buf(),
-            source,
-        })?;
+        entry
+            .read_to_end(&mut buf)
+            .map_err(|source| ImportError::Io {
+                path: display_path.to_path_buf(),
+                source,
+            })?;
         out.push(RawSourceFile {
             relative_path: rel,
             bytes: buf,
@@ -281,10 +287,7 @@ fn roles_match(expected: LayerRole, actual: LayerRole) -> bool {
                 kind: ak,
             },
         ) => ei == ai && es == as_ && (ek.is_none() || ek == ak),
-        (
-            LayerRole::Outline { .. },
-            LayerRole::Outline { .. },
-        ) => true,
+        (LayerRole::Outline { .. }, LayerRole::Outline { .. }) => true,
         (
             LayerRole::Drill {
                 plated: ep,
