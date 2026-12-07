@@ -1,0 +1,22 @@
+[package]
+name = "pcb-diff"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Exact integer-polygon Gerber & drill revision diff engine for GerberKit"
+
+[dependencies]
+pcb-ir.workspace = true
+pcb-geom.workspace = true
+rayon.workspace = true
+rstar.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+pcb-import.workspace = true
+
+[lints]
+workspace = true

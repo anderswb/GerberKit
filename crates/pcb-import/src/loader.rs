@@ -208,6 +208,7 @@ pub fn stage_raw_files(
             ipc356_header,
             ipc356_units_override: None,
             detection_source,
+            compare_old_layer: None,
             bytes: rf.bytes,
         });
     }

@@ -17,7 +17,7 @@ use pcb_ir::{
     ApertureShape, ApertureTransform, BBoxNm, Board, CapStyle, ContourSegment, Layer, LayerDisplay,
     PointNm, PolygonNm, Primitive, PrimitiveKind, ResolvedLayer,
 };
-use pcb_render::{BoardRenderer, Camera2D, RealisticStyle, RenderMode};
+use pcb_render::{BoardRenderer, Camera2D, DiffRenderItem, DiffStyle, RealisticStyle, RenderMode};
 
 use crate::config::{AppearanceConfig, CanvasBackgroundMode, DisplayUnit};
 
@@ -26,6 +26,16 @@ pub struct PcbGpuResource {
     pub renderer: BoardRenderer,
     pub synced_board_gen: u64,
     pub synced_layer_revs: Vec<u64>,
+    pub synced_diff_board_gen: u64,
+}
+
+/// Optional Diff Mode payload attached to [`BoardViewportCallback`].
+pub struct DiffViewportPayload {
+    pub board_new: Arc<Board>,
+    pub board_new_gen: u64,
+    pub alignment_nm: PointNm,
+    pub items: Vec<DiffRenderItem>,
+    pub style: DiffStyle,
 }
 
 /// Per-frame `egui-wgpu` paint callback rendering the active [`Board`] via [`BoardRenderer`].
@@ -39,6 +49,7 @@ pub struct BoardViewportCallback {
     pub use_msaa: bool,
     pub render_mode: RenderMode,
     pub realistic_style: RealisticStyle,
+    pub diff_payload: Option<DiffViewportPayload>,
 }
 
 impl egui_wgpu::CallbackTrait for BoardViewportCallback {
@@ -76,17 +87,40 @@ impl egui_wgpu::CallbackTrait for BoardViewportCallback {
             }
         }
 
-        res.renderer.prepare_frame_with_mode(
-            device,
-            queue,
-            egui_encoder,
-            &self.camera,
-            &self.board,
-            Some(&self.layer_displays),
-            self.use_msaa,
-            self.render_mode,
-            self.realistic_style,
-        );
+        if let Some(diff) = &self.diff_payload {
+            if res.synced_diff_board_gen != diff.board_new_gen {
+                res.renderer.sync_diff_board(device, &diff.board_new);
+                res.synced_diff_board_gen = diff.board_new_gen;
+            }
+            res.renderer.prepare_diff_frame(
+                device,
+                queue,
+                egui_encoder,
+                &self.camera,
+                &self.board,
+                &diff.board_new,
+                diff.alignment_nm,
+                &diff.items,
+                diff.style,
+                self.use_msaa,
+            );
+        } else {
+            if res.synced_diff_board_gen != 0 {
+                res.renderer.clear_diff_board();
+                res.synced_diff_board_gen = 0;
+            }
+            res.renderer.prepare_frame_with_mode(
+                device,
+                queue,
+                egui_encoder,
+                &self.camera,
+                &self.board,
+                Some(&self.layer_displays),
+                self.use_msaa,
+                self.render_mode,
+                self.realistic_style,
+            );
+        }
 
         Vec::new()
     }
@@ -123,6 +157,7 @@ pub fn init_gpu_resource(cc: &eframe::CreationContext<'_>) -> Option<wgpu::Adapt
             renderer,
             synced_board_gen: 0,
             synced_layer_revs: Vec::new(),
+            synced_diff_board_gen: 0,
         });
     Some(info)
 }
@@ -1525,4 +1560,36 @@ fn cached_net_mst(
         *cache = Some((key, edges.clone()));
         edges
     })
+}
+
+/// Draw a crisp highlight box (for active `DiffRegion`) or target crosshair (for `DrillDiffItem`)
+/// on top of the Diff Mode canvas.
+pub fn paint_diff_highlight(
+    painter: &Painter,
+    rect: Rect,
+    camera: &Camera2D,
+    ppp: f32,
+    bbox: Option<BBoxNm>,
+    point: Option<PointNm>,
+) {
+    let accent = Color32::from_rgb(250, 204, 21);
+    if let Some(bb) = bbox {
+        let p0 = world_to_screen(bb.min, camera, rect, ppp);
+        let p1 = world_to_screen(bb.max, camera, rect, ppp);
+        let r = Rect::from_two_pos(p0, p1).expand(6.0);
+        painter.rect_stroke(r, 2.0, Stroke::new(2.0, accent), egui::StrokeKind::Outside);
+        painter.rect_filled(r, 2.0, Color32::from_rgba_unmultiplied(250, 204, 21, 28));
+    }
+    if let Some(pt) = point {
+        let sp = world_to_screen(pt, camera, rect, ppp);
+        painter.circle_stroke(sp, 12.0, Stroke::new(2.0, accent));
+        painter.line_segment(
+            [Pos2::new(sp.x - 16.0, sp.y), Pos2::new(sp.x + 16.0, sp.y)],
+            Stroke::new(1.5, accent),
+        );
+        painter.line_segment(
+            [Pos2::new(sp.x, sp.y - 16.0), Pos2::new(sp.x, sp.y + 16.0)],
+            Stroke::new(1.5, accent),
+        );
+    }
 }

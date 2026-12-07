@@ -1,16 +1,117 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! Native desktop PCB CAM viewer entry point (`gerberkit`).
 
 mod app;
 mod component;
 mod config;
+mod diff_mode;
 mod icons;
 mod import_dialog;
 mod panels;
 mod settings_dialog;
 mod viewport;
+mod widgets;
 
+use std::backtrace::Backtrace;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use tracing_subscriber::EnvFilter;
+
+use crate::config::UserConfig;
+
+/// Structured crash report formatter (designed to be reused by a future "Report Issue" button).
+fn format_crash_report(info: &std::panic::PanicHookInfo<'_>, backtrace: &Backtrace) -> String {
+    let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+        (*s).to_string()
+    } else if let Some(s) = info.payload().downcast_ref::<String>() {
+        s.clone()
+    } else {
+        "Unknown panic payload".to_string()
+    };
+    let location = info
+        .location()
+        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+        .unwrap_or_else(|| "unknown location".to_string());
+    let thread_name = std::thread::current()
+        .name()
+        .unwrap_or("unnamed")
+        .to_string();
+
+    format!(
+        "GerberKit Crash Report\n\
+         ======================\n\
+         Version:  {}\n\
+         OS/Arch:  {} / {}\n\
+         Thread:   {}\n\
+         Location: {}\n\
+         Message:  {}\n\n\
+         Backtrace:\n{}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        thread_name,
+        location,
+        payload,
+        backtrace,
+    )
+}
+
+fn crash_log_path() -> PathBuf {
+    UserConfig::config_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("crash.log")
+}
+
+fn install_panic_hook() {
+    static IN_PANIC: AtomicBool = AtomicBool::new(false);
+    let default_hook = std::panic::take_hook();
+
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+
+        // Guard against recursive panics inside the hook
+        if IN_PANIC.swap(true, Ordering::SeqCst) {
+            return;
+        }
+
+        let backtrace = Backtrace::force_capture();
+        let report = format_crash_report(info, &backtrace);
+
+        let log_path = crash_log_path();
+        let saved_note = if let Some(parent) = log_path.parent()
+            && std::fs::create_dir_all(parent).is_ok()
+            && std::fs::write(&log_path, &report).is_ok()
+        {
+            format!(
+                "A full crash log has been saved to:\n{}",
+                log_path.display()
+            )
+        } else {
+            "Could not write crash.log to disk.".to_string()
+        };
+
+        let summary = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "An unexpected error occurred.".to_string()
+        };
+
+        let _ = rfd::MessageDialog::new()
+            .set_level(rfd::MessageLevel::Error)
+            .set_title("GerberKit — Unexpected Error")
+            .set_description(format!(
+                "GerberKit encountered a fatal error and needs to close.\n\n\
+                 {summary}\n\n\
+                 {saved_note}"
+            ))
+            .set_buttons(rfd::MessageButtons::Ok)
+            .show();
+    }));
+}
 
 fn load_app_icon() -> Option<egui::IconData> {
     let png_bytes = include_bytes!("../assets/gerberkit-icon-256.png");
@@ -24,6 +125,8 @@ fn load_app_icon() -> Option<egui::IconData> {
 }
 
 fn main() -> eframe::Result {
+    install_panic_hook();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),

@@ -11,6 +11,8 @@ pub enum RenderMode {
     CamXRay,
     /// Physically inspired 2D PCB preview (FR4 substrate, solder mask, pad finish, silkscreen, drills).
     Realistic2D,
+    /// Gerber Revision Diff view (Old / New / Overlay / Diff Only with per-pair compositing).
+    Diff,
 }
 
 /// Solder mask resist color preset.

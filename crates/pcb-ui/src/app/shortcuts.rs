@@ -3,11 +3,18 @@
 use egui::Key;
 use pcb_render::RenderMode;
 
+use crate::diff_mode::SnapAlignState;
+
 use super::{GerberKitApp, RulerMode};
 
 impl GerberKitApp {
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() || self.settings_dialog.is_capturing_key() {
+            return;
+        }
+        // Block main-window shortcuts while Welcome or About modal is open
+        // (`egui::Modal::should_close` handles Escape dismissal).
+        if self.welcome_modal_open || self.about_modal_open {
             return;
         }
         let kb = self.config.keybindings.clone();
@@ -88,16 +95,19 @@ impl GerberKitApp {
             return;
         }
         if shortcut_pressed(ctx, &kb.cancel) {
+            if let Some(session) = &mut self.diff_session
+                && session.snap_align != SnapAlignState::Off
+            {
+                session.snap_align = SnapAlignState::Off;
+                self.show_toast("2-Point Snap Alignment cancelled");
+                return;
+            }
             if self.roam_pan.active {
                 self.end_camera_roam(ctx, true);
             } else if self.settings_dialog.handle_escape() {
                 // handled
             } else if self.shortcuts_modal_open {
                 self.shortcuts_modal_open = false;
-            } else if self.welcome_modal_open {
-                self.dismiss_welcome_modal();
-            } else if self.about_modal_open {
-                self.about_modal_open = false;
             } else if self.palette_open {
                 self.palette_open = false;
             } else if self.overlap_popup_pos.is_some() {
@@ -120,7 +130,43 @@ impl GerberKitApp {
             self.render_mode = match self.render_mode {
                 RenderMode::CamXRay => RenderMode::Realistic2D,
                 RenderMode::Realistic2D => RenderMode::CamXRay,
+                RenderMode::Diff => RenderMode::Diff,
             };
+        }
+
+        // Diff Mode shortcuts: N/P next/prev change, Space blink Old↔New, 1/2/3 channel toggles
+        if self.diff_session.is_some() {
+            if ctx.input(|i| i.key_pressed(Key::N) && i.modifiers.is_none()) {
+                self.apply_diff_action(crate::diff_mode::DiffUiAction::StepRegion(1), ctx);
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::P) && i.modifiers.is_none()) {
+                self.apply_diff_action(crate::diff_mode::DiffUiAction::StepRegion(-1), ctx);
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(Key::Space) && i.modifiers.is_none())
+                && let Some(session) = &mut self.diff_session
+            {
+                session.auto_blink_hz = None;
+                let next_new = !session.style.blink_override.unwrap_or(false);
+                session.blink_show_new = next_new;
+                session.style.blink_override = Some(next_new);
+                return;
+            }
+            if let Some(session) = &mut self.diff_session {
+                if ctx.input(|i| i.key_pressed(Key::Num1) && i.modifiers.is_none()) {
+                    session.style.show_added = !session.style.show_added;
+                    return;
+                }
+                if ctx.input(|i| i.key_pressed(Key::Num2) && i.modifiers.is_none()) {
+                    session.style.show_removed = !session.style.show_removed;
+                    return;
+                }
+                if ctx.input(|i| i.key_pressed(Key::Num3) && i.modifiers.is_none()) {
+                    session.style.show_unchanged = !session.style.show_unchanged;
+                    return;
+                }
+            }
         }
         if shortcut_pressed(ctx, &kb.ruler_cycle_mode) {
             let next = match self.ruler_mode {

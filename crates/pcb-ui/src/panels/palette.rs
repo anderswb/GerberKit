@@ -30,7 +30,6 @@ pub fn show_command_palette(
         .collapsible(false)
         .resizable(true)
         .default_width(480.0)
-        .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 64.0))
         .open(&mut keep_open)
         .show(ctx, |ui| {
             let resp = ui.add(

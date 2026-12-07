@@ -253,123 +253,140 @@ pub fn show_settings_dialog(
     let mut save_clicked = false;
     let mut cancel_clicked = false;
 
-    egui::Window::new("Settings")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(true)
-        .default_size([720.0, 510.0])
-        .min_size([580.0, 380.0])
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                // Left category sidebar
-                ui.vertical(|ui| {
-                    ui.set_width(168.0);
-                    for cat in SettingsCategory::ALL {
-                        let selected = state.category == cat;
-                        if sidebar_icon_button(ui, 162.0, 26.0, cat.icon(), cat.label(), selected)
-                            .clicked()
-                        {
-                            state.category = cat;
-                            state.capturing_binding = None;
-                        }
+    let mut render_contents = |ui: &mut egui::Ui| {
+        ui.horizontal(|ui| {
+            // Left category sidebar
+            ui.vertical(|ui| {
+                ui.set_width(168.0);
+                for cat in SettingsCategory::ALL {
+                    let selected = state.category == cat;
+                    if sidebar_icon_button(ui, 162.0, 26.0, cat.icon(), cat.label(), selected)
+                        .clicked()
+                    {
+                        state.category = cat;
+                        state.capturing_binding = None;
                     }
-                });
-
-                ui.separator();
-
-                // Right category content
-                ui.vertical(|ui| {
-                    ui.set_min_height(370.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("settings_content_scroll")
-                        .auto_shrink([false, false])
-                        .max_height(390.0)
-                        .show(ui, |ui| match state.category {
-                            SettingsCategory::Navigation => {
-                                show_navigation_tab(ui, &mut draft.viewport);
-                            }
-                            SettingsCategory::Units => {
-                                show_units_tab(ui, &mut draft.units);
-                            }
-                            SettingsCategory::Appearance => {
-                                show_appearance_tab(
-                                    ui,
-                                    &mut draft.appearance,
-                                    has_board,
-                                    &mut state.apply_opacity_on_save,
-                                );
-                            }
-                            SettingsCategory::LayerColors => {
-                                show_layer_colors_tab(
-                                    ui,
-                                    &mut draft.layer_colors,
-                                    has_board,
-                                    &mut state.apply_colors_on_save,
-                                );
-                            }
-                            SettingsCategory::Keybindings => {
-                                show_keybindings_tab(
-                                    ui,
-                                    &mut draft.keybindings,
-                                    &mut state.capturing_binding,
-                                );
-                            }
-                        });
-                });
+                }
             });
 
             ui.separator();
 
-            // Footer actions
-            ui.horizontal(|ui| {
-                let hover_path = UserConfig::config_path()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "config.toml".to_owned());
-                if ui
-                    .button("Open config.toml")
-                    .on_hover_text(hover_path)
-                    .clicked()
-                {
-                    outcome.open_config_file = true;
-                }
-                if ui.button("Reset Section").clicked() {
-                    match state.category {
+            // Right category content
+            ui.vertical(|ui| {
+                ui.set_min_height(370.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("settings_content_scroll")
+                    .auto_shrink([false, false])
+                    .max_height(390.0)
+                    .show(ui, |ui| match state.category {
                         SettingsCategory::Navigation => {
-                            draft.viewport = ViewportConfig::default();
+                            show_navigation_tab(ui, &mut draft.viewport);
                         }
                         SettingsCategory::Units => {
-                            draft.units = UnitsConfig::default();
+                            show_units_tab(ui, &mut draft.units);
                         }
                         SettingsCategory::Appearance => {
-                            draft.appearance = AppearanceConfig::default();
+                            show_appearance_tab(
+                                ui,
+                                &mut draft.appearance,
+                                has_board,
+                                &mut state.apply_opacity_on_save,
+                            );
                         }
                         SettingsCategory::LayerColors => {
-                            draft.layer_colors = LayerColorsConfig::default();
+                            show_layer_colors_tab(
+                                ui,
+                                &mut draft.layer_colors,
+                                has_board,
+                                &mut state.apply_colors_on_save,
+                            );
                         }
                         SettingsCategory::Keybindings => {
-                            draft.keybindings = KeybindingsConfig::default();
-                            state.capturing_binding = None;
+                            show_keybindings_tab(
+                                ui,
+                                &mut draft.keybindings,
+                                &mut state.capturing_binding,
+                            );
                         }
-                    }
-                }
-                if ui.button("Reset All").clicked() {
-                    let recent = draft.recent_imports.clone();
-                    *draft = UserConfig::default();
-                    draft.recent_imports = recent;
-                    state.capturing_binding = None;
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Save & Apply").clicked() {
-                        save_clicked = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel_clicked = true;
-                    }
-                });
+                    });
             });
         });
+
+        ui.separator();
+
+        // Footer actions
+        ui.horizontal(|ui| {
+            let hover_path = UserConfig::config_path()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "config.toml".to_owned());
+            if ui
+                .button("Open config.toml")
+                .on_hover_text(hover_path)
+                .clicked()
+            {
+                outcome.open_config_file = true;
+            }
+            if ui.button("Reset Section").clicked() {
+                match state.category {
+                    SettingsCategory::Navigation => {
+                        draft.viewport = ViewportConfig::default();
+                    }
+                    SettingsCategory::Units => {
+                        draft.units = UnitsConfig::default();
+                    }
+                    SettingsCategory::Appearance => {
+                        draft.appearance = AppearanceConfig::default();
+                    }
+                    SettingsCategory::LayerColors => {
+                        draft.layer_colors = LayerColorsConfig::default();
+                    }
+                    SettingsCategory::Keybindings => {
+                        draft.keybindings = KeybindingsConfig::default();
+                        state.capturing_binding = None;
+                    }
+                }
+            }
+            if ui.button("Reset All").clicked() {
+                let recent = draft.recent_imports.clone();
+                *draft = UserConfig::default();
+                draft.recent_imports = recent;
+                state.capturing_binding = None;
+            }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Save & Apply").clicked() {
+                    save_clicked = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel_clicked = true;
+                }
+            });
+        });
+    };
+
+    ctx.show_viewport_immediate(
+        egui::ViewportId::from_hash_of("gerberkit_settings_viewport"),
+        egui::ViewportBuilder::default()
+            .with_title("Settings")
+            .with_inner_size([720.0, 510.0])
+            .with_min_inner_size([580.0, 380.0]),
+        |ui, class| {
+            if class == egui::ViewportClass::Immediate {
+                if ui.ctx().input(|i| i.viewport().close_requested()) {
+                    open = false;
+                }
+                egui::CentralPanel::default().show(ui, &mut render_contents);
+            } else {
+                egui::Window::new("Settings")
+                    .open(&mut open)
+                    .collapsible(false)
+                    .resizable(true)
+                    .default_size([720.0, 510.0])
+                    .min_size([580.0, 380.0])
+                    .show(ui.ctx(), &mut render_contents);
+            }
+        },
+    );
 
     if save_clicked {
         if let Some(mut committed) = state.draft.take() {

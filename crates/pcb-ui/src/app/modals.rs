@@ -5,6 +5,31 @@ use crate::icons::app_logo;
 
 use super::GerberKitApp;
 
+fn centered_viewport_builder(
+    ctx: &egui::Context,
+    title: &str,
+    size: [f32; 2],
+    resizable: bool,
+) -> egui::ViewportBuilder {
+    let mut builder = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_inner_size(size)
+        .with_resizable(resizable);
+    if !resizable {
+        builder = builder
+            .with_maximize_button(false)
+            .with_minimize_button(false);
+    }
+    if let Some(outer) = ctx.input(|i| i.viewport().outer_rect) {
+        let pos = egui::pos2(
+            outer.center().x - size[0] * 0.5,
+            outer.center().y - size[1] * 0.5,
+        );
+        builder = builder.with_position(pos);
+    }
+    builder
+}
+
 impl GerberKitApp {
     pub(super) fn show_shortcuts_modal(&mut self, ctx: &egui::Context) {
         if !self.shortcuts_modal_open {
@@ -12,12 +37,11 @@ impl GerberKitApp {
         }
         let kb = self.config.keybindings.clone();
         let mut open = self.shortcuts_modal_open;
-        egui::Window::new("Keyboard Shortcuts")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
+        let mut open_settings = false;
+        let pan_mode = self.config.viewport.pan_mode;
+
+        let mut render_contents = |ui: &mut egui::Ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
                 egui::Grid::new("shortcuts_grid")
                     .num_columns(2)
                     .spacing([24.0, 6.0])
@@ -50,7 +74,7 @@ impl GerberKitApp {
                             ("Clear Selection / Close Popup", &kb.cancel),
                             (
                                 "Pan Canvas",
-                                match self.config.viewport.pan_mode {
+                                match pan_mode {
                                     PanMode::CameraRoam => "Hold Middle Mouse (Camera Roam)",
                                     PanMode::CanvasDrag => "Middle Mouse Drag (Canvas Drag)",
                                 },
@@ -67,11 +91,35 @@ impl GerberKitApp {
                     ui.weak("Customize shortcuts and mouse controls in Settings.");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.button("Open Settings...").clicked() {
-                            self.settings_dialog.open = true;
+                            open_settings = true;
                         }
                     });
                 });
             });
+        };
+
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("gerberkit_shortcuts_viewport"),
+            centered_viewport_builder(ctx, "Keyboard Shortcuts", [480.0, 560.0], true),
+            |ui, class| {
+                if class == egui::ViewportClass::Immediate {
+                    if ui.ctx().input(|i| i.viewport().close_requested()) {
+                        open = false;
+                    }
+                    egui::CentralPanel::default().show(ui, &mut render_contents);
+                } else {
+                    egui::Window::new("Keyboard Shortcuts")
+                        .open(&mut open)
+                        .collapsible(false)
+                        .resizable(true)
+                        .default_width(480.0)
+                        .show(ui.ctx(), &mut render_contents);
+                }
+            },
+        );
+        if open_settings {
+            self.settings_dialog.open = true;
+        }
         self.shortcuts_modal_open = open;
     }
 
@@ -79,69 +127,72 @@ impl GerberKitApp {
         if !self.welcome_modal_open {
             return;
         }
-        let mut open = self.welcome_modal_open;
         let mut ok_clicked = false;
-        egui::Window::new("Welcome to GerberKit")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .fixed_size(egui::vec2(460.0, 0.0))
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(app_logo(64.0));
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("GerberKit").size(22.0).strong());
-                        ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
-                        ui.weak("Developed by Anders Brandt");
-                    });
-                });
 
-                ui.add_space(6.0);
-                ui.separator();
-                ui.add_space(4.0);
+        let modal = egui::Modal::new(egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
+            ui.set_width(460.0);
 
-                ui.label(
-                    "Native Rust + wgpu PCB CAM viewer, inspector, and verification workbench \
-                     for Gerber, Excellon/XNC, and IPC-D-356 manufacturing packages.",
-                );
-
+            ui.horizontal(|ui| {
+                ui.add(app_logo(64.0));
                 ui.add_space(8.0);
-                egui::Frame::group(ui.style())
-                    .inner_margin(egui::Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.strong("Notice & Disclaimer");
-                        ui.add_space(3.0);
-                        ui.label(
-                            egui::RichText::new(
-                                "This software is provided free of charge as open-source software \
-                                 (AGPL-3.0) and is provided \"AS IS\", without warranty \
-                                 of any kind, express or implied, including but not limited to \
-                                 warranties of merchantability, fitness for a particular purpose, \
-                                 or non-infringement. Always verify critical manufacturing files \
-                                 against your PCB fabricator's final engineering review.",
-                            )
-                            .small(),
-                        );
-                    });
-
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.welcome_dont_show_again, "Don't show this again");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(egui::Button::new("OK").min_size(egui::vec2(88.0, 26.0)))
-                            .clicked()
-                        {
-                            ok_clicked = true;
-                        }
-                    });
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("GerberKit").size(22.0).strong());
+                    ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+                    ui.weak("Developed by Anders Brandt");
                 });
             });
 
-        if ok_clicked || !open {
-            self.dismiss_welcome_modal();
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            egui::Frame::group(ui.style())
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new("Notice & Disclaimer")
+                            .size(15.0)
+                            .strong(),
+                    );
+                    ui.add_space(5.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "This software is provided free of charge as open-source software \
+                             (AGPL-3.0) and is provided \"AS IS\", without warranty \
+                             of any kind, express or implied, including but not limited to \
+                             warranties of merchantability, fitness for a particular purpose, \
+                             or non-infringement. Always verify critical manufacturing files \
+                             against your PCB fabricator's final engineering review.",
+                        )
+                        .size(14.0),
+                    );
+                });
+
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                let mut dont_show = !self.config.show_welcome_on_startup;
+                if ui
+                    .checkbox(&mut dont_show, "Don't show this again")
+                    .changed()
+                {
+                    self.config.show_welcome_on_startup = !dont_show;
+                    if let Err(err) = self.config.save() {
+                        tracing::warn!("Failed to save welcome screen preference: {err}");
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add(egui::Button::new("OK").min_size(egui::vec2(88.0, 26.0)))
+                        .clicked()
+                    {
+                        ok_clicked = true;
+                    }
+                });
+            });
+        });
+
+        if ok_clicked || modal.should_close() {
+            self.welcome_modal_open = false;
         }
     }
 
@@ -149,70 +200,79 @@ impl GerberKitApp {
         if !self.about_modal_open {
             return;
         }
-        let mut open = self.about_modal_open;
-        egui::Window::new("About GerberKit")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(app_logo(56.0));
-                    ui.add_space(8.0);
-                    ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("GerberKit").size(20.0).strong());
-                        ui.weak(format!(
-                            "Version {} · Anders Brandt",
-                            env!("CARGO_PKG_VERSION")
-                        ));
-                    });
+        let mut close_clicked = false;
+
+        let modal = egui::Modal::new(egui::Id::unique("gerberkit_about_modal")).show(ctx, |ui| {
+            ui.set_min_width(440.0);
+
+            ui.horizontal(|ui| {
+                ui.add(app_logo(56.0));
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new("GerberKit").size(20.0).strong());
+                    ui.weak(format!(
+                        "Version {} · Anders Brandt",
+                        env!("CARGO_PKG_VERSION")
+                    ));
                 });
-                ui.add_space(6.0);
-                ui.label(
-                    "Native Rust + wgpu PCB CAM viewer, inspector, and verification workbench.",
-                );
-                ui.separator();
-                egui::Grid::new("about_gpu_grid")
-                    .num_columns(2)
-                    .spacing([16.0, 4.0])
-                    .show(ui, |ui| {
-                        ui.weak("Author:");
-                        ui.label("Anders Brandt");
-                        ui.end_row();
-
-                        ui.weak("License:");
-                        ui.label("AGPL-3.0");
-                        ui.end_row();
-
-                        if let Some(info) = &self.gpu_info {
-                            ui.weak("GPU Adapter:");
-                            ui.monospace(&info.name);
-                            ui.end_row();
-
-                            ui.weak("Backend:");
-                            ui.monospace(format!("{:?} ({:?})", info.backend, info.device_type));
-                            ui.end_row();
-
-                            if !info.driver.is_empty() {
-                                ui.weak("Driver:");
-                                ui.monospace(format!("{} {}", info.driver, info.driver_info));
-                                ui.end_row();
-                            }
-                        } else {
-                            ui.weak("GPU Adapter:");
-                            ui.monospace("Unavailable");
-                            ui.end_row();
-                        }
-                        if let Some(cfg_path) = UserConfig::config_path() {
-                            ui.weak("Config:");
-                            ui.monospace(cfg_path.display().to_string());
-                            ui.end_row();
-                        }
-                        ui.weak("Icons:");
-                        ui.label("Lucide Icons (ISC License; Feather portions MIT)");
-                        ui.end_row();
-                    });
             });
-        self.about_modal_open = open;
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(4.0);
+            egui::Grid::new("about_gpu_grid")
+                .num_columns(2)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    ui.weak("Author:");
+                    ui.label("Anders Brandt");
+                    ui.end_row();
+
+                    ui.weak("License:");
+                    ui.label("AGPL-3.0");
+                    ui.end_row();
+
+                    if let Some(info) = &self.gpu_info {
+                        ui.weak("GPU Adapter:");
+                        ui.monospace(&info.name);
+                        ui.end_row();
+
+                        ui.weak("Backend:");
+                        ui.monospace(format!("{:?} ({:?})", info.backend, info.device_type));
+                        ui.end_row();
+
+                        if !info.driver.is_empty() {
+                            ui.weak("Driver:");
+                            ui.monospace(format!("{} {}", info.driver, info.driver_info));
+                            ui.end_row();
+                        }
+                    } else {
+                        ui.weak("GPU Adapter:");
+                        ui.monospace("Unavailable");
+                        ui.end_row();
+                    }
+                    if let Some(cfg_path) = UserConfig::config_path() {
+                        ui.weak("Config:");
+                        ui.monospace(cfg_path.display().to_string());
+                        ui.end_row();
+                    }
+                    ui.weak("Icons:");
+                    ui.label("Lucide Icons (ISC License; Feather portions MIT)");
+                    ui.end_row();
+                });
+
+            ui.add_space(12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::new("Close").min_size(egui::vec2(88.0, 26.0)))
+                    .clicked()
+                {
+                    close_clicked = true;
+                }
+            });
+        });
+
+        if close_clicked || modal.should_close() {
+            self.about_modal_open = false;
+        }
     }
 }

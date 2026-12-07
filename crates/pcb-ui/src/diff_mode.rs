@@ -1,0 +1,1247 @@
+//! Gerber Revision Diff session state, background `rayon` XOR worker, and Diff Mode UI panels.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+use egui::Color32;
+use pcb_diff::{
+    AlignmentOffset, DiffConfig, DiffRegion, DiffRegionKind, DrillChangeKind, DrillDiffItem,
+    DrillDiffSummary, LayerDiffResult, LayerDiffStatus, LayerPair, LayerPairKind,
+    ProfileAlignAnchor, auto_align_profile, compute_drill_diff, diff_layer_pair, match_layers,
+};
+use pcb_geom::LayerSpatialIndex;
+use pcb_ir::coords::{nm_to_mil, nm_to_mm};
+use pcb_ir::{BBoxNm, Board, LayerDisplay, PointNm};
+use pcb_render::{DiffPalette, DiffRenderItem, DiffStyle, DiffViewMode};
+use rayon::prelude::*;
+
+use crate::config::DisplayUnit;
+use crate::icons::{Icon, tinted_icon_button};
+use crate::import_dialog::role_short_label;
+use crate::widgets::{wheel_cycle_index, wheel_cycle_slice};
+
+/// Per-pair UI state in the Diff Layers panel.
+#[derive(Debug, Clone)]
+pub struct PairUiState {
+    pub visible: bool,
+    /// `None` inherits `DiffSessionState::global_mode`; `Some(m)` overrides for this pair only.
+    pub override_mode: Option<DiffViewMode>,
+    pub expanded: bool,
+}
+
+/// Interactive 2-point snap alignment state machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SnapAlignState {
+    #[default]
+    Off,
+    PickOld,
+    PickNew {
+        p_old: PointNm,
+    },
+}
+
+/// Filter chips for the bottom `Changes` drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChangesFilter {
+    #[default]
+    All,
+    Added,
+    Removed,
+    Modified,
+}
+
+enum DiffWorkerMsg {
+    DrillDiffReady(DrillDiffSummary),
+    LayerResultReady(LayerDiffResult),
+    AllComplete,
+}
+
+/// Actions emitted by Diff UI controls back to `GerberKitApp`.
+#[derive(Debug, Clone)]
+pub enum DiffUiAction {
+    JumpToBBox {
+        bbox: BBoxNm,
+        pair_id: Option<usize>,
+    },
+    JumpToPoint {
+        point: PointNm,
+    },
+    SwapRevisions,
+    ExitDiff,
+    StartSnapAlign,
+    CancelSnapAlign,
+    SetAlignment(AlignmentOffset),
+    RelinkPair {
+        rev_b: usize,
+        new_rev_a: Option<usize>,
+    },
+    StepRegion(isize),
+}
+
+/// Active Gerber Revision Diff session owned by `GerberKitApp`.
+pub struct DiffSessionState {
+    pub board_new: Arc<Board>,
+    pub board_new_gen: u64,
+    pub layer_displays_new: Vec<LayerDisplay>,
+    pub spatial_indices_new: Vec<LayerSpatialIndex>,
+
+    pub pairs: Vec<LayerPair>,
+    pub pair_states: Vec<PairUiState>,
+    pub manual_overrides: HashMap<usize, Option<usize>>,
+    pub solo_pair: Option<usize>,
+    pub pre_solo_visibility: Vec<bool>,
+
+    pub global_mode: DiffViewMode,
+    pub style: DiffStyle,
+    pub alignment: AlignmentOffset,
+    pub config: DiffConfig,
+
+    // Auto-blink timer state
+    pub auto_blink_hz: Option<f32>,
+    pub last_blink_toggle: Instant,
+    pub blink_show_new: bool,
+
+    // Interactive 2-point snap alignment
+    pub snap_align: SnapAlignState,
+
+    // Background XOR results
+    pub layer_results: HashMap<usize, LayerDiffResult>,
+    pub drill_diff: Option<DrillDiffSummary>,
+    worker_rx: Option<Receiver<DiffWorkerMsg>>,
+    worker_cancel: Arc<AtomicBool>,
+    pub worker_running: bool,
+
+    // Changes drawer & active highlight
+    pub changes_drawer_open: bool,
+    pub changes_filter: ChangesFilter,
+    pub changes_current_layer_only: bool,
+    pub selected_region: Option<(usize, usize)>,
+    pub selected_drill: Option<usize>,
+    pub highlight_bbox: Option<BBoxNm>,
+    pub highlight_point: Option<PointNm>,
+}
+
+impl DiffSessionState {
+    pub fn new(
+        board_old: &Arc<Board>,
+        board_new: Arc<Board>,
+        board_new_gen: u64,
+        spatial_indices_new: Vec<LayerSpatialIndex>,
+        manual_overrides: HashMap<usize, Option<usize>>,
+        ctx: egui::Context,
+    ) -> Self {
+        let layer_displays_new: Vec<LayerDisplay> =
+            board_new.layers.iter().map(|l| l.display).collect();
+        let pairs = match_layers(board_old, &board_new, &manual_overrides);
+        // Keep linked pairs AND unlinked Old layers visible by default as reference context.
+        let pair_states: Vec<PairUiState> = pairs
+            .iter()
+            .map(|_| PairUiState {
+                visible: true,
+                override_mode: None,
+                expanded: false,
+            })
+            .collect();
+
+        let mut session = Self {
+            board_new,
+            board_new_gen,
+            layer_displays_new,
+            spatial_indices_new,
+            pairs,
+            pair_states,
+            manual_overrides,
+            solo_pair: None,
+            pre_solo_visibility: Vec::new(),
+            global_mode: DiffViewMode::Overlay,
+            style: DiffStyle::default(),
+            alignment: AlignmentOffset::ZERO,
+            config: DiffConfig::default(),
+            auto_blink_hz: None,
+            last_blink_toggle: Instant::now(),
+            blink_show_new: false,
+            snap_align: SnapAlignState::Off,
+            layer_results: HashMap::new(),
+            drill_diff: None,
+            worker_rx: None,
+            worker_cancel: Arc::new(AtomicBool::new(false)),
+            worker_running: false,
+            changes_drawer_open: false,
+            changes_filter: ChangesFilter::All,
+            changes_current_layer_only: false,
+            selected_region: None,
+            selected_drill: None,
+            highlight_bbox: None,
+            highlight_point: None,
+        };
+        session.restart_worker(board_old, ctx);
+        session
+    }
+
+    /// Cancel any in-flight XOR worker cleanly.
+    pub fn cancel_worker(&mut self) {
+        self.worker_cancel.store(true, Ordering::Relaxed);
+        self.worker_rx = None;
+        self.worker_running = false;
+    }
+
+    /// Restart background `rayon` XOR + drill diff worker.
+    pub fn restart_worker(&mut self, board_old: &Arc<Board>, ctx: egui::Context) {
+        self.cancel_worker();
+        self.layer_results.clear();
+        self.drill_diff = None;
+        self.selected_region = None;
+        self.highlight_bbox = None;
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.worker_cancel = Arc::clone(&cancel);
+        let (tx, rx) = mpsc::channel();
+        self.worker_rx = Some(rx);
+        self.worker_running = true;
+
+        let ba = Arc::clone(board_old);
+        let bb = Arc::clone(&self.board_new);
+        let pairs = self.pairs.clone();
+        let alignment = self.alignment;
+        let config = self.config;
+
+        std::thread::spawn(move || {
+            if !cancel.load(Ordering::Relaxed) {
+                let drill = compute_drill_diff(&ba, &bb, alignment, &config);
+                let _ = tx.send(DiffWorkerMsg::DrillDiffReady(drill));
+                ctx.request_repaint();
+            }
+
+            pairs.par_iter().for_each(|pair| {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let res = diff_layer_pair(&ba, &bb, pair, alignment, &config, &cancel);
+                if !cancel.load(Ordering::Relaxed) {
+                    let _ = tx.send(DiffWorkerMsg::LayerResultReady(res));
+                    ctx.request_repaint();
+                }
+            });
+
+            if !cancel.load(Ordering::Relaxed) {
+                let _ = tx.send(DiffWorkerMsg::AllComplete);
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    /// Poll background worker messages; returns `true` if any new results arrived.
+    pub fn poll_worker(&mut self) -> bool {
+        let Some(rx) = &self.worker_rx else {
+            return false;
+        };
+        let mut changed = false;
+        loop {
+            match rx.try_recv() {
+                Ok(DiffWorkerMsg::DrillDiffReady(summary)) => {
+                    self.drill_diff = Some(summary);
+                    changed = true;
+                }
+                Ok(DiffWorkerMsg::LayerResultReady(res)) => {
+                    self.layer_results.insert(res.pair_id, res);
+                    changed = true;
+                }
+                Ok(DiffWorkerMsg::AllComplete) => {
+                    self.worker_running = false;
+                    self.worker_rx = None;
+                    changed = true;
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.worker_running = false;
+                    self.worker_rx = None;
+                    break;
+                }
+            }
+        }
+        changed
+    }
+
+    /// Advance auto-blink timer if enabled; returns `true` if blink state flipped.
+    pub fn tick_auto_blink(&mut self, ctx: &egui::Context) -> bool {
+        let Some(hz) = self.auto_blink_hz else {
+            return false;
+        };
+        let period = Duration::from_secs_f32((0.5 / hz).max(0.1));
+        let elapsed = self.last_blink_toggle.elapsed();
+        if elapsed >= period {
+            self.blink_show_new = !self.blink_show_new;
+            self.style.blink_override = Some(self.blink_show_new);
+            self.last_blink_toggle = Instant::now();
+            ctx.request_repaint_after(period);
+            true
+        } else {
+            ctx.request_repaint_after(period - elapsed);
+            false
+        }
+    }
+
+    /// Effective view mode for `pair_idx`.
+    pub fn effective_mode_for(&self, pair_idx: usize) -> DiffViewMode {
+        self.pair_states
+            .get(pair_idx)
+            .and_then(|s| s.override_mode)
+            .unwrap_or(self.global_mode)
+    }
+
+    /// Build the ordered list of visible [`DiffRenderItem`]s for `BoardRenderer::prepare_diff_frame`.
+    pub fn build_render_items(&self, old_displays: &[LayerDisplay]) -> Vec<DiffRenderItem> {
+        let mut out = Vec::new();
+        for (idx, pair) in self.pairs.iter().enumerate() {
+            if !self.pair_states.get(idx).is_some_and(|s| s.visible) {
+                continue;
+            }
+            let (old_layer, new_layer) = match pair.kind {
+                LayerPairKind::Matched { rev_a, rev_b } => (Some(rev_a), Some(rev_b)),
+                LayerPairKind::OnlyInA { rev_a } => (Some(rev_a), None),
+                LayerPairKind::OnlyInB { rev_b } => (None, Some(rev_b)),
+            };
+            let display_old = old_layer
+                .and_then(|i| old_displays.get(i).copied())
+                .unwrap_or_default();
+            let display_new = new_layer
+                .and_then(|i| self.layer_displays_new.get(i).copied())
+                .unwrap_or_default();
+            let effective_mode = match pair.kind {
+                LayerPairKind::Matched { .. } => self.effective_mode_for(idx),
+                LayerPairKind::OnlyInA { .. } => DiffViewMode::Old,
+                LayerPairKind::OnlyInB { .. } => DiffViewMode::New,
+            };
+            out.push(DiffRenderItem {
+                old_layer,
+                new_layer,
+                effective_mode,
+                display_old,
+                display_new,
+            });
+        }
+        out
+    }
+
+    /// Update manual link for `rev_b` -> `new_rev_a`, rebuild pairs, and restart XOR worker.
+    pub fn relink_pair(
+        &mut self,
+        board_old: &Arc<Board>,
+        rev_b: usize,
+        new_rev_a: Option<usize>,
+        ctx: egui::Context,
+    ) {
+        // Ensure 1-to-1 linking: if another rev_b claimed `new_rev_a`, unassign it.
+        if let Some(target_a) = new_rev_a {
+            self.manual_overrides
+                .retain(|&b, a| b == rev_b || *a != Some(target_a));
+        }
+        self.manual_overrides.insert(rev_b, new_rev_a);
+        self.pairs = match_layers(board_old, &self.board_new, &self.manual_overrides);
+        self.pair_states = self
+            .pairs
+            .iter()
+            .map(|_| PairUiState {
+                visible: true,
+                override_mode: None,
+                expanded: false,
+            })
+            .collect();
+        self.solo_pair = None;
+        self.pre_solo_visibility.clear();
+        self.restart_worker(board_old, ctx);
+    }
+
+    /// Toggle solo on `pair_idx`.
+    pub fn toggle_solo(&mut self, pair_idx: usize) {
+        if self.solo_pair == Some(pair_idx) {
+            if self.pre_solo_visibility.len() == self.pair_states.len() {
+                for (st, &vis) in self.pair_states.iter_mut().zip(&self.pre_solo_visibility) {
+                    st.visible = vis;
+                }
+            }
+            self.solo_pair = None;
+            self.pre_solo_visibility.clear();
+        } else {
+            if self.solo_pair.is_none() {
+                self.pre_solo_visibility = self.pair_states.iter().map(|s| s.visible).collect();
+            }
+            for (i, st) in self.pair_states.iter_mut().enumerate() {
+                st.visible = i == pair_idx;
+            }
+            self.solo_pair = Some(pair_idx);
+        }
+    }
+
+    /// Total detected XOR change regions across all completed layers.
+    pub fn total_region_count(&self) -> usize {
+        self.layer_results.values().map(|r| r.regions.len()).sum()
+    }
+
+    /// All filtered regions ordered by pair stackup order then region reading order.
+    pub fn filtered_regions(&self) -> Vec<(usize, &DiffRegion)> {
+        let mut out = Vec::new();
+        for (idx, pair) in self.pairs.iter().enumerate() {
+            if self.changes_current_layer_only
+                && !self.pair_states.get(idx).is_some_and(|s| s.visible)
+            {
+                continue;
+            }
+            if let Some(res) = self.layer_results.get(&pair.id) {
+                for reg in &res.regions {
+                    let pass = match self.changes_filter {
+                        ChangesFilter::All => true,
+                        ChangesFilter::Added => reg.kind == DiffRegionKind::Added,
+                        ChangesFilter::Removed => reg.kind == DiffRegionKind::Removed,
+                        ChangesFilter::Modified => reg.kind == DiffRegionKind::Modified,
+                    };
+                    if pass {
+                        out.push((pair.id, reg));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Step selection to next/previous filtered region and return its `(pair_id, bbox)`.
+    pub fn step_region(&mut self, delta: isize) -> Option<(usize, BBoxNm)> {
+        let list: Vec<(usize, usize, BBoxNm)> = self
+            .filtered_regions()
+            .into_iter()
+            .map(|(pid, r)| (pid, r.id, r.bbox))
+            .collect();
+        if list.is_empty() {
+            return None;
+        }
+        let cur_idx = self
+            .selected_region
+            .and_then(|sel| list.iter().position(|&(p, r, _)| (p, r) == sel));
+        let next_idx = match cur_idx {
+            Some(i) => (i as isize + delta).rem_euclid(list.len() as isize) as usize,
+            None => {
+                if delta >= 0 {
+                    0
+                } else {
+                    list.len() - 1
+                }
+            }
+        };
+        let (pid, rid, bbox) = list[next_idx];
+        self.selected_region = Some((pid, rid));
+        self.highlight_bbox = Some(bbox);
+        self.highlight_point = None;
+        Some((pid, bbox))
+    }
+}
+
+/// Slim contextual Diff Controls bar rendered directly above the viewport.
+pub fn show_diff_controls_bar(
+    ui: &mut egui::Ui,
+    session: &mut DiffSessionState,
+    board_old: &Board,
+    unit: DisplayUnit,
+) -> Vec<DiffUiAction> {
+    let mut actions = Vec::new();
+
+    ui.horizontal_wrapped(|ui| {
+        ui.strong("DIFF:");
+
+        // Global view mode segmented selector: Old | New | Overlay | Diff Only
+        for &mode in DiffViewMode::ALL {
+            let active = session.style.blink_override.is_none() && session.global_mode == mode;
+            if ui
+                .selectable_label(active, mode.label())
+                .on_hover_text(match mode {
+                    DiffViewMode::Old => "Show Old revision only",
+                    DiffViewMode::New => "Show New revision only",
+                    DiffViewMode::Overlay => "Show Added + Removed + dimmed Unchanged",
+                    DiffViewMode::DiffOnly => "Show ONLY Added + Removed (hide Unchanged)",
+                })
+                .clicked()
+            {
+                session.global_mode = mode;
+                session.auto_blink_hz = None;
+                session.style.blink_override = None;
+            }
+        }
+
+        ui.separator();
+
+        // Auto-blink selector
+        let blink_label = match session.auto_blink_hz {
+            None => "Blink: Off".to_string(),
+            Some(hz) => format!(
+                "Blink: {hz:.0}Hz ({})",
+                if session.blink_show_new { "New" } else { "Old" }
+            ),
+        };
+        let blink_resp = egui::ComboBox::from_id_salt("diff_auto_blink")
+            .selected_text(blink_label)
+            .width(128.0)
+            .truncate()
+            .show_ui(ui, |ui| {
+                if ui
+                    .selectable_label(session.auto_blink_hz.is_none(), "Off")
+                    .clicked()
+                {
+                    session.auto_blink_hz = None;
+                    session.style.blink_override = None;
+                }
+                for hz in [1.0f32, 2.0f32] {
+                    if ui
+                        .selectable_label(session.auto_blink_hz == Some(hz), format!("{hz:.0} Hz"))
+                        .clicked()
+                    {
+                        session.auto_blink_hz = Some(hz);
+                        session.last_blink_toggle = Instant::now();
+                        session.style.blink_override = Some(session.blink_show_new);
+                    }
+                }
+            });
+        let blink_opts: [Option<f32>; 3] = [None, Some(1.0), Some(2.0)];
+        if wheel_cycle_slice(
+            ui,
+            &blink_resp.response,
+            &mut session.auto_blink_hz,
+            &blink_opts,
+        ) {
+            if session.auto_blink_hz.is_some() {
+                session.last_blink_toggle = Instant::now();
+                session.style.blink_override = Some(session.blink_show_new);
+            } else {
+                session.style.blink_override = None;
+            }
+        }
+
+        ui.separator();
+
+        // Visibility channel chips
+        let add_col = match session.style.palette {
+            DiffPalette::ClassicRedGreen => Color32::from_rgb(0x22, 0xC5, 0x5E),
+            DiffPalette::ColorblindBlueOrange => Color32::from_rgb(0x00, 0x72, 0xB2),
+        };
+        let rem_col = match session.style.palette {
+            DiffPalette::ClassicRedGreen => Color32::from_rgb(0xEF, 0x44, 0x44),
+            DiffPalette::ColorblindBlueOrange => Color32::from_rgb(0xD5, 0x5E, 0x00),
+        };
+
+        if ui
+            .selectable_label(
+                session.style.show_added,
+                egui::RichText::new("+ Added").color(add_col),
+            )
+            .on_hover_text("Toggle Added material (Key 1)")
+            .clicked()
+        {
+            session.style.show_added = !session.style.show_added;
+        }
+        if ui
+            .selectable_label(
+                session.style.show_removed,
+                egui::RichText::new("- Removed").color(rem_col),
+            )
+            .on_hover_text("Toggle Removed material (Key 2)")
+            .clicked()
+        {
+            session.style.show_removed = !session.style.show_removed;
+        }
+        if ui
+            .selectable_label(session.style.show_unchanged, "= Unchanged")
+            .on_hover_text("Toggle Unchanged overlap in Overlay mode (Key 3)")
+            .clicked()
+        {
+            session.style.show_unchanged = !session.style.show_unchanged;
+        }
+
+        if session.global_mode == DiffViewMode::Overlay && session.style.show_unchanged {
+            ui.add(
+                egui::Slider::new(&mut session.style.unchanged_opacity, 0.05..=0.85)
+                    .show_value(false)
+                    .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
+            )
+            .on_hover_text("Unchanged overlap opacity");
+        }
+
+        // Colorblind palette toggle
+        let cb = session.style.palette == DiffPalette::ColorblindBlueOrange;
+        if ui
+            .selectable_label(cb, "CB")
+            .on_hover_text("Toggle Colorblind-safe Blue/Orange palette")
+            .clicked()
+        {
+            session.style.palette = if cb {
+                DiffPalette::ClassicRedGreen
+            } else {
+                DiffPalette::ColorblindBlueOrange
+            };
+        }
+
+        ui.separator();
+
+        // Alignment popover
+        let align_text = format!(
+            "Align: ({}, {})",
+            format_coord(session.alignment.dx_nm, unit),
+            format_coord(session.alignment.dy_nm, unit),
+        );
+        ui.menu_button(align_text, |ui| {
+            if ui.button("Reset Origin (0, 0)").clicked() {
+                actions.push(DiffUiAction::SetAlignment(AlignmentOffset::ZERO));
+                ui.close();
+            }
+            if ui.button("Auto-Align Profile (Bottom-Left)").clicked() {
+                if let Some(off) = auto_align_profile(
+                    board_old,
+                    &session.board_new,
+                    ProfileAlignAnchor::BottomLeft,
+                ) {
+                    actions.push(DiffUiAction::SetAlignment(off));
+                }
+                ui.close();
+            }
+            if ui.button("Auto-Align Profile (Center)").clicked() {
+                if let Some(off) =
+                    auto_align_profile(board_old, &session.board_new, ProfileAlignAnchor::Center)
+                {
+                    actions.push(DiffUiAction::SetAlignment(off));
+                }
+                ui.close();
+            }
+            ui.separator();
+            if session.snap_align == SnapAlignState::Off {
+                if ui.button("2-Point Snap Align…").clicked() {
+                    actions.push(DiffUiAction::StartSnapAlign);
+                    ui.close();
+                }
+            } else if ui.button("Cancel 2-Point Snap Align").clicked() {
+                actions.push(DiffUiAction::CancelSnapAlign);
+                ui.close();
+            }
+            ui.separator();
+            let mut dx_mm = nm_to_mm(session.alignment.dx_nm);
+            let mut dy_mm = nm_to_mm(session.alignment.dy_nm);
+            let mut changed = false;
+            ui.horizontal(|ui| {
+                ui.label("ΔX (mm):");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut dx_mm)
+                            .speed(0.05)
+                            .fixed_decimals(3),
+                    )
+                    .changed();
+            });
+            ui.horizontal(|ui| {
+                ui.label("ΔY (mm):");
+                changed |= ui
+                    .add(
+                        egui::DragValue::new(&mut dy_mm)
+                            .speed(0.05)
+                            .fixed_decimals(3),
+                    )
+                    .changed();
+            });
+            if changed {
+                actions.push(DiffUiAction::SetAlignment(AlignmentOffset {
+                    dx_nm: (dx_mm * 1_000_000.0).round() as i64,
+                    dy_nm: (dy_mm * 1_000_000.0).round() as i64,
+                }));
+            }
+        });
+
+        ui.separator();
+
+        // Change navigation
+        let total = session.total_region_count();
+        if ui
+            .small_button("◀ P")
+            .on_hover_text("Previous change (P)")
+            .clicked()
+        {
+            actions.push(DiffUiAction::StepRegion(-1));
+        }
+        let nav_label = if session.worker_running {
+            format!("{total}Δ…")
+        } else {
+            format!("{total}Δ")
+        };
+        if ui
+            .selectable_label(session.changes_drawer_open, nav_label)
+            .on_hover_text("Toggle Changes list drawer")
+            .clicked()
+        {
+            session.changes_drawer_open = !session.changes_drawer_open;
+        }
+        if ui
+            .small_button("N ▶")
+            .on_hover_text("Next change (N)")
+            .clicked()
+        {
+            actions.push(DiffUiAction::StepRegion(1));
+        }
+
+        ui.separator();
+
+        if ui
+            .small_button("Swap Old↔New")
+            .on_hover_text("Swap Old and New revisions")
+            .clicked()
+        {
+            actions.push(DiffUiAction::SwapRevisions);
+        }
+        if ui
+            .small_button("Exit Diff")
+            .on_hover_text("Return to single-board view")
+            .clicked()
+        {
+            actions.push(DiffUiAction::ExitDiff);
+        }
+    });
+
+    if session.snap_align != SnapAlignState::Off {
+        ui.horizontal(|ui| {
+            let prompt = match session.snap_align {
+                SnapAlignState::PickOld => {
+                    "2-Point Snap Align (1/2): Click a reference feature on the OLD board (Esc to cancel)"
+                }
+                SnapAlignState::PickNew { .. } => {
+                    "2-Point Snap Align (2/2): Click the matching feature on the NEW board (Esc to cancel)"
+                }
+                SnapAlignState::Off => "",
+            };
+            ui.colored_label(Color32::from_rgb(245, 190, 60), prompt);
+        });
+    }
+
+    actions
+}
+
+/// Diff-aware Layers panel with global Old/New/Overlay/Diff Only switcher, per-pair overrides,
+/// live XOR status pills, and expandable Old/New filenames + post-import re-linking.
+pub fn show_diff_layers_panel(
+    ui: &mut egui::Ui,
+    session: &mut DiffSessionState,
+    board_old: &Board,
+) -> Vec<DiffUiAction> {
+    let mut actions = Vec::new();
+
+    ui.strong("Diff Layers");
+
+    // Global Old / New / Overlay / Diff Only switcher right inside the Layers panel
+    ui.horizontal_wrapped(|ui| {
+        for &mode in DiffViewMode::ALL {
+            let active = session.style.blink_override.is_none() && session.global_mode == mode;
+            if ui.selectable_label(active, mode.label()).clicked() {
+                session.global_mode = mode;
+                session.auto_blink_hz = None;
+                session.style.blink_override = None;
+            }
+        }
+    });
+
+    // Quick visibility presets
+    ui.horizontal_wrapped(|ui| {
+        if ui
+            .small_button("Linked")
+            .on_hover_text("Show linked layer pairs only")
+            .clicked()
+        {
+            session.solo_pair = None;
+            for (i, p) in session.pairs.iter().enumerate() {
+                session.pair_states[i].visible = matches!(p.kind, LayerPairKind::Matched { .. });
+            }
+        }
+        if ui
+            .small_button("Changed")
+            .on_hover_text("Show only layer pairs with detected changes")
+            .clicked()
+        {
+            session.solo_pair = None;
+            for (i, p) in session.pairs.iter().enumerate() {
+                let changed = matches!(
+                    session.layer_results.get(&p.id).map(|r| &r.status),
+                    Some(LayerDiffStatus::Changed { .. })
+                );
+                session.pair_states[i].visible = changed;
+            }
+        }
+        if ui.small_button("All").clicked() {
+            session.solo_pair = None;
+            for st in &mut session.pair_states {
+                st.visible = true;
+            }
+        }
+        if ui.small_button("Off").clicked() {
+            session.solo_pair = None;
+            for st in &mut session.pair_states {
+                st.visible = false;
+            }
+        }
+        if ui
+            .small_button("Reset Modes")
+            .on_hover_text("Clear per-layer Old/New/Diff Only overrides")
+            .clicked()
+        {
+            for st in &mut session.pair_states {
+                st.override_mode = None;
+            }
+        }
+    });
+
+    ui.separator();
+
+    let pair_count = session.pairs.len();
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for idx in 0..pair_count {
+            let pair = session.pairs[idx].clone();
+            let is_solo = session.solo_pair == Some(idx);
+            let is_matched = matches!(pair.kind, LayerPairKind::Matched { .. });
+
+            ui.horizontal(|ui| {
+                // Expand chevron
+                let chev = if session.pair_states[idx].expanded {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronRight
+                };
+                if tinted_icon_button(ui, chev, 13.0, ui.visuals().weak_text_color(), false)
+                    .on_hover_text("Expand Old/New filenames & re-link")
+                    .clicked()
+                {
+                    session.pair_states[idx].expanded = !session.pair_states[idx].expanded;
+                }
+
+                // Eye toggle
+                let vis = session.pair_states[idx].visible;
+                let (vis_icon, vis_tint) = if vis {
+                    (Icon::Eye, ui.visuals().text_color())
+                } else {
+                    (
+                        Icon::EyeOff,
+                        ui.visuals().weak_text_color().gamma_multiply(0.55),
+                    )
+                };
+                if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false).clicked() {
+                    session.pair_states[idx].visible = !vis;
+                }
+
+                // Solo toggle
+                if ui
+                    .selectable_label(is_solo, "S")
+                    .on_hover_text("Solo this layer pair")
+                    .clicked()
+                {
+                    session.toggle_solo(idx);
+                }
+
+                // Per-pair mode override pill (for matched pairs)
+                if is_matched {
+                    let cur_override = session.pair_states[idx].override_mode;
+                    let pill_text = match cur_override {
+                        None => "Auto".to_string(),
+                        Some(m) => m.short_label().to_string(),
+                    };
+                    let mode_resp = egui::ComboBox::from_id_salt(("pair_mode", pair.id))
+                        .selected_text(pill_text)
+                        .width(62.0)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut session.pair_states[idx].override_mode,
+                                None,
+                                "Auto (Global)",
+                            );
+                            for &m in DiffViewMode::ALL {
+                                ui.selectable_value(
+                                    &mut session.pair_states[idx].override_mode,
+                                    Some(m),
+                                    m.label(),
+                                );
+                            }
+                        });
+                    const PAIR_MODE_OPTS: [Option<DiffViewMode>; 5] = [
+                        None,
+                        Some(DiffViewMode::Old),
+                        Some(DiffViewMode::New),
+                        Some(DiffViewMode::Overlay),
+                        Some(DiffViewMode::DiffOnly),
+                    ];
+                    wheel_cycle_slice(
+                        ui,
+                        &mode_resp.response,
+                        &mut session.pair_states[idx].override_mode,
+                        &PAIR_MODE_OPTS,
+                    );
+                }
+
+                // Pair label
+                let label_resp = ui.add(
+                    egui::Label::new(&pair.label)
+                        .truncate()
+                        .sense(egui::Sense::click()),
+                );
+                if label_resp.clicked() {
+                    if ui.input(|i| i.modifiers.alt) {
+                        session.toggle_solo(idx);
+                    } else {
+                        session.pair_states[idx].expanded = !session.pair_states[idx].expanded;
+                    }
+                }
+
+                // Status pill right-aligned
+                ui.with_layout(
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| match pair.kind {
+                        LayerPairKind::OnlyInA { .. } => {
+                            ui.colored_label(Color32::from_rgb(96, 165, 250), "Only Old");
+                        }
+                        LayerPairKind::OnlyInB { .. } => {
+                            ui.colored_label(Color32::from_rgb(192, 132, 252), "Only New");
+                        }
+                        LayerPairKind::Matched { .. } => {
+                            match session.layer_results.get(&pair.id).map(|r| &r.status) {
+                                None => {
+                                    ui.weak("…");
+                                }
+                                Some(LayerDiffStatus::Identical) => {
+                                    ui.colored_label(Color32::from_rgb(34, 197, 94), "Identical");
+                                }
+                                Some(LayerDiffStatus::Changed { region_count, .. }) => {
+                                    ui.colored_label(
+                                        Color32::from_rgb(245, 158, 11),
+                                        format!("{region_count}Δ"),
+                                    );
+                                }
+                                Some(LayerDiffStatus::Error(err)) => {
+                                    ui.colored_label(Color32::from_rgb(239, 68, 68), "Err")
+                                        .on_hover_text(err);
+                                }
+                                _ => {}
+                            }
+                        }
+                    },
+                );
+            });
+
+            if session.pair_states[idx].expanded {
+                ui.indent(("pair_details", pair.id), |ui| match pair.kind {
+                    LayerPairKind::Matched { rev_a, rev_b } => {
+                        let la = &board_old.layers[rev_a];
+                        let lb = &session.board_new.layers[rev_b];
+                        ui.small(format!("Old: {}", basename(&la.source_filename)));
+                        ui.small(format!("New: {}", basename(&lb.source_filename)));
+                        if pair.polarity_changed {
+                            ui.colored_label(
+                                Color32::from_rgb(245, 158, 11),
+                                "⚠ Polarity differs between Old and New",
+                            );
+                        }
+                        show_relink_combo(ui, pair.id, rev_b, Some(rev_a), board_old, &mut actions);
+                    }
+                    LayerPairKind::OnlyInA { rev_a } => {
+                        let la = &board_old.layers[rev_a];
+                        ui.small(format!("Old: {}", basename(&la.source_filename)));
+                        ui.weak("Unlinked Old layer (shown as reference context)");
+                    }
+                    LayerPairKind::OnlyInB { rev_b } => {
+                        let lb = &session.board_new.layers[rev_b];
+                        ui.small(format!("New: {}", basename(&lb.source_filename)));
+                        show_relink_combo(ui, pair.id, rev_b, None, board_old, &mut actions);
+                    }
+                });
+            }
+        }
+    });
+
+    actions
+}
+
+fn show_relink_combo(
+    ui: &mut egui::Ui,
+    pair_id: usize,
+    rev_b: usize,
+    current_rev_a: Option<usize>,
+    board_old: &Board,
+    actions: &mut Vec<DiffUiAction>,
+) {
+    let mut selected = current_rev_a;
+    let cur_text = match selected {
+        Some(oi) => board_old
+            .layers
+            .get(oi)
+            .map(|l| {
+                format!(
+                    "{} — {}",
+                    role_short_label(l.role),
+                    basename(&l.source_filename)
+                )
+            })
+            .unwrap_or_else(|| "(New Only)".into()),
+        None => "(New Only)".into(),
+    };
+    ui.horizontal(|ui| {
+        ui.small("Link Old:");
+        let resp = egui::ComboBox::from_id_salt(("relink_old", pair_id))
+            .selected_text(cur_text)
+            .width(170.0)
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut selected, None, "(New Only / Unlinked)");
+                for (oi, ol) in board_old.layers.iter().enumerate() {
+                    let lbl = format!(
+                        "{} — {}",
+                        role_short_label(ol.role),
+                        basename(&ol.source_filename)
+                    );
+                    ui.selectable_value(&mut selected, Some(oi), lbl);
+                }
+            });
+        // Options layout: index 0 = None, index (oi + 1) = Some(oi)
+        let cur_slot = selected.map_or(0, |oi| oi + 1);
+        if let Some(next_slot) =
+            wheel_cycle_index(ui, &resp.response, cur_slot, board_old.layers.len() + 1)
+        {
+            selected = if next_slot == 0 {
+                None
+            } else {
+                Some(next_slot - 1)
+            };
+        }
+    });
+    if selected != current_rev_a {
+        actions.push(DiffUiAction::RelinkPair {
+            rev_b,
+            new_rev_a: selected,
+        });
+    }
+}
+
+/// Left-rail `Drill Diff` tab showing tool histogram delta and clickable drill changes.
+pub fn show_drill_diff_panel(
+    ui: &mut egui::Ui,
+    session: &mut DiffSessionState,
+    unit: DisplayUnit,
+) -> Vec<DiffUiAction> {
+    let mut actions = Vec::new();
+    ui.strong("Drill & Rout Diff");
+
+    let Some(summary) = &session.drill_diff else {
+        ui.weak("Computing drill diff…");
+        return actions;
+    };
+
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(
+            Color32::from_rgb(34, 197, 94),
+            format!("+{} Added", summary.added_count),
+        );
+        ui.colored_label(
+            Color32::from_rgb(239, 68, 68),
+            format!("-{} Removed", summary.removed_count),
+        );
+        ui.colored_label(
+            Color32::from_rgb(245, 158, 11),
+            format!("{} Resized", summary.resized_count),
+        );
+        if summary.attribute_changed_count > 0 {
+            ui.colored_label(
+                Color32::from_rgb(168, 85, 247),
+                format!("{} Attr", summary.attribute_changed_count),
+            );
+        }
+    });
+    ui.separator();
+
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        if !summary.tool_deltas.is_empty() {
+            ui.small("Tool Histogram");
+            egui::Grid::new("drill_diff_tool_grid")
+                .striped(true)
+                .spacing([8.0, 2.0])
+                .show(ui, |ui| {
+                    ui.strong("Diam");
+                    ui.strong("PTH");
+                    ui.strong("Old");
+                    ui.strong("New");
+                    ui.strong("Δ");
+                    ui.end_row();
+                    for td in &summary.tool_deltas {
+                        let delta = td.count_b as isize - td.count_a as isize;
+                        ui.monospace(format_coord(td.diameter_nm, unit));
+                        ui.label(if td.plated { "PTH" } else { "NPTH" });
+                        ui.monospace(td.count_a.to_string());
+                        ui.monospace(td.count_b.to_string());
+                        let delta_text = if delta > 0 {
+                            format!("+{delta}")
+                        } else {
+                            delta.to_string()
+                        };
+                        let col = if delta > 0 {
+                            Color32::from_rgb(34, 197, 94)
+                        } else if delta < 0 {
+                            Color32::from_rgb(239, 68, 68)
+                        } else {
+                            ui.visuals().weak_text_color()
+                        };
+                        ui.colored_label(col, delta_text);
+                        ui.end_row();
+                    }
+                });
+            ui.separator();
+        }
+
+        if summary.items.is_empty() {
+            ui.colored_label(Color32::from_rgb(34, 197, 94), "All drills identical");
+        } else {
+            ui.small(format!("Changes ({})", summary.items.len()));
+            for (idx, item) in summary.items.iter().enumerate() {
+                let selected = session.selected_drill == Some(idx);
+                let label = format_drill_item(item, unit);
+                if ui.selectable_label(selected, label).clicked() {
+                    session.selected_drill = Some(idx);
+                    session.highlight_point = Some(item.location_nm);
+                    session.highlight_bbox = None;
+                    actions.push(DiffUiAction::JumpToPoint {
+                        point: item.location_nm,
+                    });
+                }
+            }
+        }
+    });
+
+    actions
+}
+
+/// Bottom collapsible `Changes` drawer listing navigable `DiffRegion`s.
+pub fn show_changes_drawer(
+    ui: &mut egui::Ui,
+    session: &mut DiffSessionState,
+    unit: DisplayUnit,
+) -> Vec<DiffUiAction> {
+    let mut actions = Vec::new();
+
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(format!("Changes ({})", session.total_region_count()));
+        ui.separator();
+        for (filter, label) in [
+            (ChangesFilter::All, "All"),
+            (ChangesFilter::Added, "Added"),
+            (ChangesFilter::Removed, "Removed"),
+            (ChangesFilter::Modified, "Modified"),
+        ] {
+            ui.selectable_value(&mut session.changes_filter, filter, label);
+        }
+        ui.separator();
+        ui.checkbox(
+            &mut session.changes_current_layer_only,
+            "Visible layers only",
+        );
+    });
+
+    ui.separator();
+
+    let rows: Vec<(usize, usize, String, DiffRegionKind, PointNm, BBoxNm, u128)> = session
+        .filtered_regions()
+        .into_iter()
+        .map(|(pid, r)| {
+            let pair_label = session
+                .pairs
+                .get(pid)
+                .map(|p| p.label.clone())
+                .unwrap_or_default();
+            (
+                pid,
+                r.id,
+                pair_label,
+                r.kind,
+                r.center,
+                r.bbox,
+                r.added_area_nm2.saturating_add(r.removed_area_nm2),
+            )
+        })
+        .collect();
+
+    if rows.is_empty() {
+        if session.worker_running {
+            ui.weak("Computing exact vector XOR diff…");
+        } else {
+            ui.colored_label(Color32::from_rgb(34, 197, 94), "No changes matching filter");
+        }
+        return actions;
+    }
+
+    egui::ScrollArea::vertical()
+        .max_height(150.0)
+        .show(ui, |ui| {
+            for (pid, rid, pair_label, kind, center, bbox, area_nm2) in rows {
+                let selected = session.selected_region == Some((pid, rid));
+                let (badge, col) = match kind {
+                    DiffRegionKind::Added => ("[ADD]", Color32::from_rgb(34, 197, 94)),
+                    DiffRegionKind::Removed => ("[DEL]", Color32::from_rgb(239, 68, 68)),
+                    DiffRegionKind::Modified => ("[MOD]", Color32::from_rgb(245, 158, 11)),
+                };
+                let area_mm2 = (area_nm2 as f64) / 1.0e12;
+                let text = format!(
+                    "{badge} {pair_label}  ({}, {})  {area_mm2:.4} mm²",
+                    format_coord(center.x, unit),
+                    format_coord(center.y, unit),
+                );
+                if ui
+                    .selectable_label(selected, egui::RichText::new(text).color(col))
+                    .clicked()
+                {
+                    session.selected_region = Some((pid, rid));
+                    session.highlight_bbox = Some(bbox);
+                    session.highlight_point = None;
+                    actions.push(DiffUiAction::JumpToBBox {
+                        bbox,
+                        pair_id: Some(pid),
+                    });
+                }
+            }
+        });
+
+    actions
+}
+
+fn format_drill_item(item: &DrillDiffItem, unit: DisplayUnit) -> String {
+    let tag = match item.kind {
+        DrillChangeKind::Added => "[ADD]",
+        DrillChangeKind::Removed => "[DEL]",
+        DrillChangeKind::Resized { .. } => "[RESIZE]",
+        DrillChangeKind::PlatingOrSpanChanged => "[ATTR]",
+    };
+    let kind_s = if item.is_slot { "Slot" } else { "Hole" };
+    match item.kind {
+        DrillChangeKind::Resized {
+            old_diam_nm,
+            new_diam_nm,
+        } => format!(
+            "{tag} {kind_s} {} → {} @ ({}, {})",
+            format_coord(old_diam_nm, unit),
+            format_coord(new_diam_nm, unit),
+            format_coord(item.location_nm.x, unit),
+            format_coord(item.location_nm.y, unit),
+        ),
+        _ => format!(
+            "{tag} {kind_s} {} @ ({}, {})",
+            format_coord(item.diameter_nm, unit),
+            format_coord(item.location_nm.x, unit),
+            format_coord(item.location_nm.y, unit),
+        ),
+    }
+}
+
+fn format_coord(nm: i64, unit: DisplayUnit) -> String {
+    match unit {
+        DisplayUnit::Mm => format!("{:.3} mm", nm_to_mm(nm)),
+        DisplayUnit::Mil => format!("{:.1} mil", nm_to_mil(nm)),
+    }
+}
+
+fn basename(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}

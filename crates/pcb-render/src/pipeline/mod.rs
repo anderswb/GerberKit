@@ -7,6 +7,7 @@ use pcb_ir::{Board, FilePolarity, PointNm, Polarity};
 use wgpu::util::DeviceExt;
 
 use crate::camera::Camera2D;
+use crate::diff::{DiffRenderItem, DiffStyle, DiffStyleUniform};
 use crate::mesh::{
     Affine2D, LayerGpuData, MeshInstance, MeshVertex, ProfileGpuData, SdfInstance,
     build_all_layers_gpu_data, build_layer_gpu_data, build_profile_gpu_data,
@@ -14,6 +15,7 @@ use crate::mesh::{
 use crate::realistic::{RealisticMaterialUniform, RealisticStyle, RenderMode};
 
 mod cam_pass;
+mod diff_pass;
 mod realistic_pass;
 
 const MSAA_SAMPLE_COUNT: u32 = 4;
@@ -107,7 +109,16 @@ struct FrameTargets {
     _resolved_color: wgpu::Texture,
     resolved_color_view: wgpu::TextureView,
     blit_bind_group: wgpu::BindGroup,
+    _diff_accum_color: wgpu::Texture,
+    diff_accum_view: wgpu::TextureView,
+    diff_accum_blit_bind_group: wgpu::BindGroup,
     size: (u32, u32),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum DiffBlitMode {
+    DirectDiffShader,
+    AccumBlit,
 }
 
 struct StencilPipelines {
@@ -191,9 +202,12 @@ pub struct BoardRenderer {
     pipelines_4x: StencilPipelines,
     pipelines_1x: StencilPipelines,
 
-    // Final 1x fullscreen blit into swapchain/headless target_format (X-Ray & Realistic 2D)
+    // Final 1x fullscreen blit into swapchain/headless target_format (X-Ray, Realistic 2D & Diff)
     blit_pipeline: wgpu::RenderPipeline,
     realistic_blit_pipeline: wgpu::RenderPipeline,
+    diff_blit_pipeline: wgpu::RenderPipeline,
+    diff_accum_pipeline: wgpu::RenderPipeline,
+    diff_ref_accum_pipeline: wgpu::RenderPipeline,
 
     // Shared bind group layouts
     block_tf_bgl: wgpu::BindGroupLayout,
@@ -206,22 +220,35 @@ pub struct BoardRenderer {
     // Realistic 2D PCB material uniform
     realistic_mat_buffer: wgpu::Buffer,
     realistic_mat_bind_group: wgpu::BindGroup,
+
+    // Diff style uniforms (Overlay/Direct + DiffOnly for race-free multi-pair compositing)
+    diff_style_overlay_buffer: wgpu::Buffer,
+    diff_style_overlay_bind_group: wgpu::BindGroup,
+    diff_style_only_buffer: wgpu::Buffer,
+    diff_style_only_bind_group: wgpu::BindGroup,
     last_render_mode: RenderMode,
+    last_diff_blit_mode: DiffBlitMode,
 
     // Dynamic uniform buffer for DrawTransformUniform
     block_tf_buffer: wgpu::Buffer,
     block_tf_capacity: u64,
     block_tf_bind_group: wgpu::BindGroup,
 
-    // 3 viewport-sized textures (msaa_color, msaa_depth_stencil, resolved_color)
+    // Viewport-sized textures (msaa_color, msaa_stencil, stencil_1x, resolved_color, diff_accum)
     targets: Option<FrameTargets>,
     rendered_key: Option<RenderKey>,
+    diff_rendered_key: Option<diff_pass::DiffRenderKey>,
     has_rendered_content: bool,
 
-    // Board-specific resources
+    // Primary board-specific resources (also Old / Rev A in Diff mode)
     board_origin_nm: PointNm,
     layers: Vec<LayerGpuResources>,
     profile_gpu: Option<ProfileGpuResources>,
+
+    // Secondary board-specific resources (New / Rev B in Diff mode)
+    diff_board_origin_nm: PointNm,
+    diff_layers: Vec<LayerGpuResources>,
+    diff_profile_gpu: Option<ProfileGpuResources>,
     identity_mesh_instance_buffer: wgpu::Buffer,
 }
 
@@ -296,6 +323,23 @@ impl BoardRenderer {
         let realistic_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("pcb_realistic_wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/realistic.wgsl").into()),
+        });
+        let diff_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("pcb_diff_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/diff.wgsl").into()),
+        });
+        let diff_style_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("pcb_diff_style_bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(size_of::<DiffStyleUniform>() as u64),
+                },
+                count: None,
+            }],
         });
         let realistic_mat_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("pcb_realistic_mat_bgl"),
@@ -702,6 +746,131 @@ impl BoardRenderer {
             }],
         });
 
+        let diff_blit_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("pcb_diff_blit_pipeline_layout"),
+            bind_group_layouts: &[Some(&blit_bgl), Some(&diff_style_bgl)],
+            immediate_size: 0,
+        });
+        let diff_blit_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("pcb_diff_blit_pipeline"),
+            layout: Some(&diff_blit_layout),
+            vertex: wgpu::VertexState {
+                module: &diff_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &diff_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let diff_accum_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("pcb_diff_accum_pipeline"),
+            layout: Some(&diff_blit_layout),
+            vertex: wgpu::VertexState {
+                module: &diff_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &diff_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let diff_ref_accum_pipeline =
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("pcb_diff_ref_accum_pipeline"),
+                layout: Some(&blit_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &blit_shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &[],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &blit_shader,
+                    entry_point: Some("fs_main"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            });
+
+        let diff_style_overlay_buffer =
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("pcb_diff_style_overlay_uniform"),
+                contents: bytemuck::bytes_of(&DiffStyleUniform::zeroed()),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+        let diff_style_overlay_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pcb_diff_style_overlay_bg"),
+            layout: &diff_style_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: diff_style_overlay_buffer.as_entire_binding(),
+            }],
+        });
+
+        let diff_style_only_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("pcb_diff_style_only_uniform"),
+            contents: bytemuck::bytes_of(&DiffStyleUniform::zeroed()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let diff_style_only_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pcb_diff_style_only_bg"),
+            layout: &diff_style_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: diff_style_only_buffer.as_entire_binding(),
+            }],
+        });
+
         let camera_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("pcb_camera_uniform"),
             contents: bytemuck::bytes_of(&CameraUniform::zeroed()),
@@ -740,22 +909,34 @@ impl BoardRenderer {
             pipelines_1x,
             blit_pipeline,
             realistic_blit_pipeline,
+            diff_blit_pipeline,
+            diff_accum_pipeline,
+            diff_ref_accum_pipeline,
             block_tf_bgl,
             blit_bgl,
             camera_buffer,
             camera_bind_group,
             realistic_mat_buffer,
             realistic_mat_bind_group,
+            diff_style_overlay_buffer,
+            diff_style_overlay_bind_group,
+            diff_style_only_buffer,
+            diff_style_only_bind_group,
             last_render_mode: RenderMode::CamXRay,
+            last_diff_blit_mode: DiffBlitMode::DirectDiffShader,
             block_tf_buffer,
             block_tf_capacity,
             block_tf_bind_group,
             targets: None,
             rendered_key: None,
+            diff_rendered_key: None,
             has_rendered_content: false,
             board_origin_nm: PointNm::ZERO,
             layers: Vec::new(),
             profile_gpu: None,
+            diff_board_origin_nm: PointNm::ZERO,
+            diff_layers: Vec::new(),
+            diff_profile_gpu: None,
             identity_mesh_instance_buffer,
         }
     }
@@ -779,6 +960,32 @@ impl BoardRenderer {
             .and_then(|p| build_profile_gpu_data(p, board.board_origin_nm))
             .map(|pg| upload_profile_gpu(device, &pg));
         self.rendered_key = None;
+        self.diff_rendered_key = None;
+    }
+
+    /// Build GPU geometry for the secondary (New / Rev B) board used in Diff Mode.
+    pub fn sync_diff_board(&mut self, device: &wgpu::Device, board: &Board) {
+        self.diff_board_origin_nm = board.board_origin_nm;
+        let all_data = build_all_layers_gpu_data(&board.layers, board.board_origin_nm);
+        self.diff_layers = all_data
+            .into_iter()
+            .map(|data| upload_layer_gpu(device, data))
+            .collect();
+
+        self.diff_profile_gpu = board
+            .profile
+            .as_ref()
+            .and_then(|p| build_profile_gpu_data(p, board.board_origin_nm))
+            .map(|pg| upload_profile_gpu(device, &pg));
+        self.diff_rendered_key = None;
+    }
+
+    /// Release GPU resources for the secondary (New / Rev B) diff board.
+    pub fn clear_diff_board(&mut self) {
+        self.diff_layers.clear();
+        self.diff_profile_gpu = None;
+        self.diff_board_origin_nm = PointNm::ZERO;
+        self.diff_rendered_key = None;
     }
 
     /// Re-upload a single layer (e.g. after live Excellon format override) without rebuilding others.
@@ -823,7 +1030,67 @@ impl BoardRenderer {
                 pass.set_bind_group(1, &self.realistic_mat_bind_group, &[]);
                 pass.draw(0..3, 0..1);
             }
+            RenderMode::Diff => match self.last_diff_blit_mode {
+                DiffBlitMode::DirectDiffShader => {
+                    pass.set_pipeline(&self.diff_blit_pipeline);
+                    pass.set_bind_group(0, &targets.blit_bind_group, &[]);
+                    pass.set_bind_group(1, &self.diff_style_overlay_bind_group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+                DiffBlitMode::AccumBlit => {
+                    pass.set_pipeline(&self.blit_pipeline);
+                    pass.set_bind_group(0, &targets.diff_accum_blit_bind_group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
+            },
         }
+    }
+
+    /// Prepare a Diff Mode frame and blit into `target_view` (used by headless golden tests).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_diff_to_view(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        clear_color: wgpu::Color,
+        camera: &Camera2D,
+        board_old: &Board,
+        board_new: &Board,
+        alignment_nm: PointNm,
+        items: &[DiffRenderItem],
+        style: DiffStyle,
+    ) {
+        self.prepare_diff_frame(
+            device,
+            queue,
+            encoder,
+            camera,
+            board_old,
+            board_new,
+            alignment_nm,
+            items,
+            style,
+            true,
+        );
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("pcb_diff_final_blit_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(clear_color),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        self.composite_into_pass(&mut pass);
     }
 
     /// Convenience method: prepare the frame and blit into `target_view` in one call.
@@ -966,6 +1233,26 @@ impl BoardRenderer {
             }],
         });
 
+        let diff_accum_color = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pcb_diff_accum_1x_rgba8"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let diff_accum_view = diff_accum_color.create_view(&wgpu::TextureViewDescriptor::default());
+        let diff_accum_blit_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("pcb_diff_accum_blit_bg"),
+            layout: &self.blit_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&diff_accum_view),
+            }],
+        });
+
         self.targets = Some(FrameTargets {
             _msaa_color: msaa_color,
             msaa_color_view,
@@ -976,9 +1263,13 @@ impl BoardRenderer {
             _resolved_color: resolved_color,
             resolved_color_view,
             blit_bind_group,
+            _diff_accum_color: diff_accum_color,
+            diff_accum_view,
+            diff_accum_blit_bind_group,
             size: (width, height),
         });
         self.rendered_key = None;
+        self.diff_rendered_key = None;
     }
 }
 

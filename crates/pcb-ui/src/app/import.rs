@@ -13,10 +13,11 @@ use pcb_ir::{
 };
 use rayon::prelude::*;
 
+use crate::diff_mode::DiffSessionState;
 use crate::panels::{LayerPanelAction, NcLayerSource, apply_layer_preset};
 use crate::viewport::clear_viewport_overlay_caches;
 
-use super::{CompletedImport, GerberKitApp};
+use super::{CompletedImport, GerberKitApp, LeftTab};
 
 impl GerberKitApp {
     pub(super) fn stage_import_paths(&mut self, paths: &[PathBuf]) {
@@ -35,6 +36,33 @@ impl GerberKitApp {
                     severity: WarningSeverity::Error,
                     category: WarningCategory::Syntax,
                     message: format!("Import staging failed: {err}"),
+                    location_nm: None,
+                });
+                self.diagnostics_open = true;
+            }
+        }
+    }
+
+    pub(super) fn stage_diff_paths(&mut self, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            return;
+        }
+        let Some(existing) = self.board.as_deref() else {
+            self.stage_import_paths(paths);
+            return;
+        };
+        match stage_paths(paths) {
+            Ok(plan) => {
+                self.staged_import_paths = paths.to_vec();
+                self.import_dialog.stage_for_diff(plan, existing);
+            }
+            Err(err) => {
+                self.startup_warnings.push(ParseWarning {
+                    file: paths[0].display().to_string(),
+                    line: None,
+                    severity: WarningSeverity::Error,
+                    category: WarningCategory::Syntax,
+                    message: format!("Diff staging failed: {err}"),
                     location_nm: None,
                 });
                 self.diagnostics_open = true;
@@ -94,6 +122,35 @@ impl GerberKitApp {
                     .as_ref()
                     .map(NetlistSpatialIndex::from_netlist);
 
+                // Resolve Import Dialog New <-> Old links (keyed by parsed new layer index)
+                let mut diff_links: HashMap<usize, Option<usize>> = HashMap::new();
+                if mode == ImportMode::Diff {
+                    let mut staged_by_path: HashMap<&str, Option<usize>> = HashMap::new();
+                    for sf in &plan.files {
+                        if sf.include {
+                            staged_by_path.insert(sf.relative_path.as_str(), sf.compare_old_layer);
+                        }
+                    }
+                    let mut claimed_old: std::collections::HashSet<usize> =
+                        std::collections::HashSet::new();
+                    for (new_idx, layer) in board.layers.iter().enumerate() {
+                        if let Some(&target_old) =
+                            staged_by_path.get(layer.source_filename.as_str())
+                        {
+                            match target_old {
+                                Some(oi) if claimed_old.insert(oi) => {
+                                    diff_links.insert(new_idx, Some(oi));
+                                }
+                                None => {
+                                    diff_links.insert(new_idx, None);
+                                }
+                                // Split mixed drill second half: let match_layers auto-match opposite plating
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+
                 CompletedImport {
                     board,
                     spatial_indices,
@@ -101,6 +158,7 @@ impl GerberKitApp {
                     nc_sources,
                     companion: plan.companion.clone(),
                     mode,
+                    diff_links,
                 }
             });
             let _ = tx.send(result);
@@ -108,7 +166,7 @@ impl GerberKitApp {
         });
     }
 
-    pub(super) fn poll_background_import(&mut self) {
+    pub(super) fn poll_background_import(&mut self, ctx: &egui::Context) {
         let Some(rx) = &self.pending_import else {
             return;
         };
@@ -148,7 +206,42 @@ impl GerberKitApp {
                 }
 
                 let board_label = done.board.name.clone();
-                if done.mode == ImportMode::Replace || self.board.is_none() {
+                if done.mode == ImportMode::Diff
+                    && let Some(board_old) = &self.board
+                {
+                    if let Some(prev) = &mut self.diff_session {
+                        prev.cancel_worker();
+                    }
+                    self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
+                    let session = DiffSessionState::new(
+                        board_old,
+                        Arc::new(done.board),
+                        self.diff_board_gen,
+                        done.spatial_indices,
+                        done.diff_links,
+                        ctx.clone(),
+                    );
+                    let linked_n = session
+                        .pairs
+                        .iter()
+                        .filter(|p| matches!(p.kind, pcb_diff::LayerPairKind::Matched { .. }))
+                        .count();
+                    self.diff_session = Some(session);
+                    self.render_mode = pcb_render::RenderMode::Diff;
+                    self.left_drawer_open = true;
+                    self.left_tab = LeftTab::Layers;
+                    self.clear_selection_and_tools();
+                    self.show_toast(format!(
+                        "Diff started vs \"{board_label}\" ({linked_n} linked pairs)"
+                    ));
+                } else if done.mode == ImportMode::Replace || self.board.is_none() {
+                    if let Some(prev) = &mut self.diff_session {
+                        prev.cancel_worker();
+                    }
+                    self.diff_session = None;
+                    if self.render_mode == pcb_render::RenderMode::Diff {
+                        self.render_mode = pcb_render::RenderMode::CamXRay;
+                    }
                     let layer_displays: Vec<LayerDisplay> =
                         done.board.layers.iter().map(|l| l.display).collect();
                     let n = done.board.layers.len();
@@ -252,6 +345,24 @@ impl GerberKitApp {
             .pick_files()
         {
             self.stage_import_paths(&files);
+        }
+    }
+
+    pub(super) fn trigger_diff_import(&mut self) {
+        if let Some(files) = rfd::FileDialog::new()
+            .set_title("Compare Revisions — Select New Package or Gerbers")
+            .pick_files()
+        {
+            self.stage_diff_paths(&files);
+        }
+    }
+
+    pub(super) fn trigger_diff_folder_import(&mut self) {
+        if let Some(folder) = rfd::FileDialog::new()
+            .set_title("Compare Revisions — Select New Manufacturing Folder")
+            .pick_folder()
+        {
+            self.stage_diff_paths(&[folder]);
         }
     }
 

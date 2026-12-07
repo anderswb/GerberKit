@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/pcb-ir",
     "crates/pcb-geom",
+    "crates/pcb-diff",
     "crates/pcb-import",
     "crates/pcb-render",
     "crates/pcb-ui",
@@ -22,6 +23,7 @@ categories = ["visualization", "graphics", "science"]
 # Internal workspace crates
 pcb-ir = { path = "crates/pcb-ir" }
 pcb-geom = { path = "crates/pcb-geom" }
+pcb-diff = { path = "crates/pcb-diff" }
 pcb-import = { path = "crates/pcb-import" }
 pcb-render = { path = "crates/pcb-render" }
 

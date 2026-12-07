@@ -8,12 +8,14 @@
 //! - Cached 1x resolved `Rgba8Unorm` blit + headless `render_board_to_rgba` for golden PNG tests.
 
 pub mod camera;
+pub mod diff;
 pub mod headless;
 pub mod mesh;
 pub mod pipeline;
 pub mod realistic;
 
 pub use camera::Camera2D;
+pub use diff::{DiffPalette, DiffRenderItem, DiffStyle, DiffStyleUniform, DiffViewMode};
 pub use headless::{HeadlessRenderError, HeadlessRenderer, render_board_to_rgba};
 pub use mesh::{
     Affine2D, BlockGpuData, DrawItem, DrawRun, DrawRunKind, LayerGpuData, MeshInstance, MeshVertex,

@@ -104,6 +104,8 @@ pub struct StagedFile {
     pub ipc356_header: Option<Ipc356HeaderSummary>,
     pub ipc356_units_override: Option<Units>,
     pub detection_source: DetectionSource,
+    /// Optional index into an existing Old board's `layers` when `ImportMode::Diff` is selected.
+    pub compare_old_layer: Option<usize>,
     pub bytes: Vec<u8>,
 }
 
@@ -436,6 +438,8 @@ pub enum ImportMode {
     /// Overwrite existing layers matching by filename or layer name (preserving display settings)
     /// and append any new layers.
     OverwriteMatching,
+    /// Load as the New revision in Gerber Diff mode against the currently loaded Old board.
+    Diff,
 }
 
 /// Summary of layer indices modified by [`merge_board`].
@@ -453,6 +457,10 @@ pub struct MergeReport {
 /// [`SymbolId`] and [`MetaId`] references into `target`'s tables.
 pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> MergeReport {
     let mut report = MergeReport::default();
+
+    if mode == ImportMode::Diff {
+        return report;
+    }
 
     if mode == ImportMode::Replace {
         let count = incoming.layers.len();

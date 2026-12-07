@@ -1,6 +1,6 @@
 # Gerber Revision Diff Tool Specification (Milestone 1.5)
 
-**Status:** Planned (not yet implemented — `crates/pcb-diff` does not exist yet)  
+**Status:** Implemented (Milestone 1.5)  
 **Parent Document**: [SPEC.md](./SPEC.md)
 
 ---
@@ -11,9 +11,12 @@ Provide a fast, accurate **Gerber Revision Diff** workflow allowing hardware eng
 
 **In Scope (Milestone 1.5):**
 - Introduce a dedicated **`crates/pcb-diff`** crate depending strictly on `pcb-ir`, `pcb-geom`, `rayon`, and `serde` (zero `wgpu` or `egui` dependencies) so `pcb-ui` and the future `pcb-cli diff` share one canonical diff engine.
+- **Import Review Dialog Integration (`pcb-import` / `pcb-ui`)**:
+  - `ImportMode::Diff` (`Compare (Diff)`) selectable whenever a board is already loaded (works for both full packages and 1–2 individual Gerbers/NC files).
+  - Inline **`Compare With (Old Layer)`** dropdown column pre-populated by deterministic auto-matching, letting the engineer verify or override New ↔ Old layer links before committing.
 - **Instant GPU Visual Diff (`pcb-render`)**:
-  - **Overlay Diff Mode** (`Added` / `Removed` / `Unchanged`) reusing the single-pass reverse-order `Stencil8` architecture.
-  - **Quick A/B Blink Mode** (instant `Space` toggle and optional auto-blink timer with zero geometry re-rasterization).
+  - **Per-Pair Exact Compositing** supporting `Old`, `New`, `Overlay` (`Added` / `Removed` / dimmed `Unchanged`), and **`Diff Only`** (`Added` / `Removed` only, `Unchanged` hidden) without cross-layer cancellation when multiple diff pairs are visible simultaneously, while unlinked `Only Old` / `Only New` reference layers render in their normal `CamXRay` colors.
+  - **Quick A/B Blink Mode** (instant `Space` toggle and optional auto-blink timer with zero geometry re-rasterization on cached single-pair views).
 - **Board Alignment / Registration**:
   - Default `(0, 0)` direct origin matching.
   - One-click **Profile-BBox Auto-Align** (bottom-left or center).
@@ -25,7 +28,7 @@ Provide a fast, accurate **Gerber Revision Diff** workflow allowing hardware eng
   - Layer presence/polarity/board-outline dimension delta.
   - Drill & rout hit/slot diff (added, removed, resized, plating/span changed) and tool histogram delta table.
 - **Desktop UI Integration (`pcb-ui`)**:
-  - Contextual Diff bar, Layer Pairs rail, Drill Diff tab, and bottom Changes drawer with click-to-jump and canvas highlight boxes.
+  - Contextual Diff bar, Diff-aware Layers panel (global `[Old | New | Overlay | Diff Only]` switcher + per-pair overrides + `Only Old` reference context kept visible by default), Drill Diff tab, and bottom Changes drawer with click-to-jump and canvas highlight boxes.
 
 **Out of Scope (Deferred to Later Milestones):**
 - Split-curtain wipe slider, dual side-by-side viewports, and Realistic 2D A/B diffing (future UI enhancement).
@@ -361,28 +364,18 @@ pub struct DiffStyle {
 }
 ```
 
-### 5.2 Single-Pass Channel-Packed `Stencil8` Rasterization
+### 5.2 Single-Pass Channel-Packed `Stencil8` & Per-Pair Exact Compositing
 
-Reuses the exact same `Rgba8Unorm` + `Stencil8` target as `CamXRay` and `Realistic2D` (zero extra offscreen render targets, `1×` interactive / `4×` MSAA settled):
+Reuses the existing `Rgba8Unorm` + `Stencil8` target (`1×` interactive / `4×` MSAA settled):
 
-1. **Channel Packing (`R` = Rev A coverage, `G` = Rev B coverage)**:
-   - Clear color target to `(0, 0, 0, 0)` and stencil to `0`.
-   - **Rev A visible layers** render with `ColorWrites::RED` (`color = (1, 0, 0, 0)`, `BlendState::REPLACE` or `MAX`), using reverse-order `Stencil8` slots (`1..=127`, with in-pass fullscreen reset if `>127` layers) and stencil bit 7 (`0x80`) for Rev A's `BoardProfile` (when rendering negative copper / mask film).
-   - **Rev B visible layers** render in the **same render pass** with `ColorWrites::GREEN` (`color = (0, 1, 0, 0)`), applying `AlignmentOffset` (`dx_nm, dy_nm`) to Rev B's `board_origin_nm` camera rebase offset. If any Rev B layer requires `BoardProfile` clipping, clear/re-stamp stencil bit `0x80` with Rev B's profile before Rev B's layers.
-   - Because `R` and `G` are written to disjoint color channels inside `Rgba8Unorm` with `4×` MSAA resolve, `resolved_tex.r` holds exact anti-aliased Rev A coverage (`[0..1]`) and `resolved_tex.g` holds exact anti-aliased Rev B coverage (`[0..1]`).
+1. **Per-Pair Exact Diff Compositing**:
+   - Reference layers (`Old`, `New`, `OnlyInOld`, `OnlyInNew`) render with standard `CamXRay` colored compositing so context layers (e.g. Old Outline, New Silkscreen) retain their natural colors and opacity.
+   - Each visible pair in `Overlay` or `DiffOnly` mode renders its **Old** layer into `ColorWrites::RED` and its **New** layer (shifted by `AlignmentOffset`) into `ColorWrites::GREEN` in a single `Stencil8` pass (`1..=127` per-layer slots, bit `0x80` for `BoardProfile`), then composites its exact per-pair delta (`unchanged = min(a, b)`, `removed = max(a - b, 0)`, `added = max(b - a, 0)`) into the output.
+   - Compositing per pair prevents cross-layer cancellation when multiple diff pairs are visible simultaneously (e.g. Top Copper + Bottom Copper both in `Diff Only`), while keeping the `< 0.1 ms` cached uniform-only fast path when toggling `Old`/`New`/`Overlay`/`Diff Only`/palette/blink on a single active diff pair.
 2. **Composite Shader (`diff.wgsl`)**:
    - Samples `(a, b) = textureLoad(resolved_tex, pixel, 0).rg` (indexed by `in.uv * textureDimensions(resolved_tex)` so `egui-wgpu` non-zero viewport offsets work cleanly).
    - Linearizes sRGB palette colors when `target_format.is_srgb()`.
-   - **`DiffOverlay` shading**:
-     ```wgsl
-     let unchanged = min(a, b);
-     let removed   = max(a - b, 0.0);
-     let added     = max(b - a, 0.0);
-     ```
-     Composites `unchanged` (scaled by `unchanged_opacity` if `show_unchanged`), `removed` (if `show_removed`), and `added` (if `show_added`) over the canvas background color.
-   - **`DiffBlink` shading**:
-     Displays `a` (tinted with Rev A accent or layer color) when `!blink_show_b`, and `b` when `blink_show_b`.
-   - **Zero Re-Rasterization on Controls**: Toggling `Show Added/Removed/Unchanged`, adjusting `unchanged_opacity`, switching `DiffPalette`, or blinking `A ↔ B` updates only `DiffStyleUniform` and blits the cached resolved texture in `< 0.1 ms`.
+   - Supports `Overlay` (Added + Removed + dimmed Unchanged), `DiffOnly` (Added + Removed only, Unchanged hidden), and `Old` / `New` blink views.
 
 ### 5.3 GPU Driver & Backend Verification
 - Keep `@interpolate(perspective, sample)` (never `@builtin(sample_mask)`).
@@ -425,17 +418,18 @@ Rendered as a slim bar directly above the viewport while Diff Mode is active:
 - **Change Navigation**: `[◀ P]` `3 / 18` `[N ▶]` + `[Swap A↔B]` + `[Exit Diff]`.
 
 ### 7.3 Left Rail in Diff Mode
-Switches cleanly to diff-oriented tabs while preserving collapsible drawer behavior:
-- **`Layer Pairs` Tab**:
-  - Lists every `LayerPair` in stackup order with eye toggle, solo click, status pill:
+Adapts the Layers panel cleanly for Diff Mode while preserving collapsible drawer behavior:
+- **`Layers` (Diff Pairs) Tab**:
+  - Top global view switcher: `[Old]` `[New]` `[Overlay]` `[Diff Only]` + quick presets (`Linked`, `Changed`, `All`, `Off`).
+  - Lists every `LayerPair` in stackup order with eye toggle, solo (`S`), compact **per-pair mode override** (`Auto` / `Old` / `New` / `Overlay` / `Diff Only` so you can e.g. show Top Copper `Diff Only` alongside `New` Silkscreen), and status pill:
     - Green `Identical`
     - Amber/Red `12Δ` (change region count)
-    - Blue `Only A` / Purple `Only B`
+    - Blue `Only Old` (kept visible by default as reference context for partial imports) / Purple `Only New`
     - Spinner `…` while background XOR is running
-  - Expanding a pair row shows Rev A filename, Rev B filename, polarity mismatch warning (if any), and a dropdown to manually override Rev B pairing.
+  - Expanding a pair row shows Old filename, New filename, polarity mismatch warning (if any), and a dropdown to re-link the Old layer post-import.
 - **`Drill Diff` Tab**:
   - Summary banner (`+4 Added · -2 Removed · 1 Resized`).
-  - Tool histogram delta table (`Diameter | Plated | Span | Rev A | Rev B | Δ`).
+  - Tool histogram delta table (`Diameter | Plated | Span | Old | New | Δ`).
   - Clickable list of `DrillDiffItem`s that jump the camera to `location_nm` and highlight the hole/slot.
 
 ### 7.4 Bottom Drawer (`Changes` Tab)

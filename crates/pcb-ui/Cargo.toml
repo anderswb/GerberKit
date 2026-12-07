@@ -20,6 +20,7 @@ path = "src/main.rs"
 [dependencies]
 pcb-ir.workspace = true
 pcb-geom.workspace = true
+pcb-diff.workspace = true
 pcb-import.workspace = true
 pcb-render.workspace = true
 lyon_tessellation.workspace = true

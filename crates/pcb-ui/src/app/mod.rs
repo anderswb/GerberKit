@@ -5,6 +5,7 @@ mod menu;
 mod modals;
 mod shortcuts;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -25,6 +26,10 @@ use pcb_render::{
 
 use crate::component::{expand_selection_group, resolve_component_selection};
 use crate::config::{DisplayUnit, FitMode, PanMode, ThemeMode, UserConfig};
+use crate::diff_mode::{
+    DiffSessionState, DiffUiAction, SnapAlignState, show_changes_drawer, show_diff_controls_bar,
+    show_diff_layers_panel, show_drill_diff_panel,
+};
 use crate::icons::{Icon, app_logo, icon_button, icon_text_button, tinted_icon_button};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
@@ -35,9 +40,10 @@ use crate::panels::{
 };
 use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
 use crate::viewport::{
-    BoardViewportCallback, canvas_bg_is_dark, clear_viewport_overlay_caches, init_gpu_resource,
-    paint_canvas_background, paint_edge_gap_ruler, paint_feature_highlights, paint_grid,
-    paint_netlist_overlay, paint_p2p_ruler, paint_snap_indicator, screen_to_world,
+    BoardViewportCallback, DiffViewportPayload, canvas_bg_is_dark, clear_viewport_overlay_caches,
+    init_gpu_resource, paint_canvas_background, paint_diff_highlight, paint_edge_gap_ruler,
+    paint_feature_highlights, paint_grid, paint_netlist_overlay, paint_p2p_ruler,
+    paint_snap_indicator, screen_to_world,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +75,7 @@ struct CompletedImport {
     nc_sources: Vec<Option<NcLayerSource>>,
     companion: AllegroCompanionData,
     mode: ImportMode,
+    diff_links: HashMap<usize, Option<usize>>,
 }
 
 pub struct GerberKitApp {
@@ -117,7 +124,6 @@ pub struct GerberKitApp {
     shortcuts_modal_open: bool,
     about_modal_open: bool,
     welcome_modal_open: bool,
-    welcome_dont_show_again: bool,
     gpu_info: Option<wgpu::AdapterInfo>,
     status_toast: Option<(String, Instant)>,
 
@@ -158,6 +164,10 @@ pub struct GerberKitApp {
     last_frame_instant: Instant,
     last_frame_was_active: bool,
     smoothed_frame_ms: f32,
+
+    // Active Gerber Revision Diff session (Old = self.board, New = diff_session.board_new)
+    diff_session: Option<DiffSessionState>,
+    diff_board_gen: u64,
     startup_warnings: Vec<ParseWarning>,
     import_dialog: ImportDialogState,
 }
@@ -184,7 +194,6 @@ impl GerberKitApp {
 
         let initial_render_mode = config.appearance.default_render_mode.to_render_mode();
         let welcome_modal_open = config.show_welcome_on_startup;
-        let welcome_dont_show_again = !config.show_welcome_on_startup;
 
         Self {
             config,
@@ -224,7 +233,6 @@ impl GerberKitApp {
             shortcuts_modal_open: false,
             about_modal_open: false,
             welcome_modal_open,
-            welcome_dont_show_again,
             gpu_info,
             status_toast: None,
             overlap_stack: Vec::new(),
@@ -253,6 +261,8 @@ impl GerberKitApp {
             last_frame_instant: Instant::now(),
             last_frame_was_active: false,
             smoothed_frame_ms: 16.6,
+            diff_session: None,
+            diff_board_gen: 0,
             startup_warnings,
             import_dialog: ImportDialogState::default(),
         }
@@ -340,6 +350,7 @@ impl GerberKitApp {
     }
 
     fn close_board(&mut self) {
+        self.exit_diff_mode();
         self.board = None;
         clear_viewport_overlay_caches();
         self.board_gen = self.board_gen.wrapping_add(1);
@@ -357,6 +368,133 @@ impl GerberKitApp {
         self.netlist_index = None;
         self.selected_net = None;
         self.clear_selection_and_tools();
+    }
+
+    pub(super) fn exit_diff_mode(&mut self) {
+        if let Some(mut s) = self.diff_session.take() {
+            s.cancel_worker();
+        }
+        if self.render_mode == RenderMode::Diff {
+            self.render_mode = RenderMode::CamXRay;
+        }
+    }
+
+    pub(super) fn swap_diff_revisions(&mut self, ctx: egui::Context) {
+        let (Some(old_board), Some(session)) = (self.board.take(), self.diff_session.take()) else {
+            return;
+        };
+        let mut session = session;
+        session.cancel_worker();
+
+        let new_old_board = session.board_new;
+        let new_old_displays = session.layer_displays_new;
+        let new_old_spatial = session.spatial_indices_new;
+
+        let new_new_board = old_board;
+        let new_new_spatial = std::mem::take(&mut self.spatial_indices);
+
+        let n = new_old_board.layers.len();
+        self.board = Some(Arc::clone(&new_old_board));
+        self.board_gen = self.board_gen.wrapping_add(1);
+        self.layer_revs = vec![1; n];
+        self.layer_displays = new_old_displays;
+        self.spatial_indices = new_old_spatial;
+        self.expanded_layers = vec![false; n];
+        self.solo_layer = None;
+        self.pre_solo_visibility.clear();
+
+        self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
+        let mut swapped = DiffSessionState::new(
+            &new_old_board,
+            new_new_board,
+            self.diff_board_gen,
+            new_new_spatial,
+            HashMap::new(),
+            ctx,
+        );
+        swapped.alignment = session.alignment.negated();
+        swapped.global_mode = session.global_mode;
+        swapped.style = session.style;
+        self.diff_session = Some(swapped);
+        self.show_toast("Swapped Old ↔ New revisions");
+    }
+
+    pub(super) fn fit_bbox_to_view(&mut self, bbox: pcb_ir::BBoxNm) {
+        let w_px = (self.last_viewport_rect.width() * self.last_ppp).max(1.0) as f64;
+        let h_px = (self.last_viewport_rect.height() * self.last_ppp).max(1.0) as f64;
+        let pad_x = (bbox.width().max(500_000) as f64 * 0.4).round() as i64;
+        let pad_y = (bbox.height().max(500_000) as f64 * 0.4).round() as i64;
+        let padded = pcb_ir::BBoxNm::new(
+            PointNm::new(
+                bbox.min.x.saturating_sub(pad_x),
+                bbox.min.y.saturating_sub(pad_y),
+            ),
+            PointNm::new(
+                bbox.max.x.saturating_add(pad_x),
+                bbox.max.y.saturating_add(pad_y),
+            ),
+        );
+        self.camera.fit_bbox(padded, w_px, h_px, 0.12);
+    }
+
+    pub(super) fn apply_diff_action(&mut self, action: DiffUiAction, ctx: &egui::Context) {
+        match action {
+            DiffUiAction::JumpToBBox { bbox, pair_id } => {
+                if let (Some(pid), Some(session)) = (pair_id, &mut self.diff_session)
+                    && let Some(st) = session.pair_states.get_mut(pid)
+                {
+                    st.visible = true;
+                }
+                self.fit_bbox_to_view(bbox);
+            }
+            DiffUiAction::JumpToPoint { point } => {
+                self.camera.center_x_nm = point.x as f64;
+                self.camera.center_y_nm = point.y as f64;
+                let max_nm_per_px = 50_000.0; // zoom in to comfortable inspection scale
+                if self.camera.nm_per_pixel > max_nm_per_px {
+                    self.camera.nm_per_pixel = max_nm_per_px;
+                }
+            }
+            DiffUiAction::SwapRevisions => self.swap_diff_revisions(ctx.clone()),
+            DiffUiAction::ExitDiff => self.exit_diff_mode(),
+            DiffUiAction::StartSnapAlign => {
+                if let Some(session) = &mut self.diff_session {
+                    session.snap_align = SnapAlignState::PickOld;
+                    self.show_toast("Click reference feature on OLD board");
+                }
+            }
+            DiffUiAction::CancelSnapAlign => {
+                if let Some(session) = &mut self.diff_session {
+                    session.snap_align = SnapAlignState::Off;
+                }
+            }
+            DiffUiAction::SetAlignment(offset) => {
+                if let (Some(board_old), Some(session)) = (&self.board, &mut self.diff_session) {
+                    session.alignment = offset;
+                    session.snap_align = SnapAlignState::Off;
+                    session.restart_worker(board_old, ctx.clone());
+                }
+            }
+            DiffUiAction::RelinkPair { rev_b, new_rev_a } => {
+                if let (Some(board_old), Some(session)) = (&self.board, &mut self.diff_session) {
+                    session.relink_pair(board_old, rev_b, new_rev_a, ctx.clone());
+                }
+            }
+            DiffUiAction::StepRegion(delta) => {
+                let target = self
+                    .diff_session
+                    .as_mut()
+                    .and_then(|s| s.step_region(delta));
+                if let Some((pid, bbox)) = target {
+                    if let Some(session) = &mut self.diff_session
+                        && let Some(st) = session.pair_states.get_mut(pid)
+                    {
+                        st.visible = true;
+                    }
+                    self.fit_bbox_to_view(bbox);
+                }
+            }
+        }
     }
 
     fn fit_net_to_view(&mut self, net_idx: u32) {
@@ -526,17 +664,6 @@ impl GerberKitApp {
             || self.import_dialog.open
     }
 
-    fn dismiss_welcome_modal(&mut self) {
-        self.welcome_modal_open = false;
-        let new_show = !self.welcome_dont_show_again;
-        if self.config.show_welcome_on_startup != new_show {
-            self.config.show_welcome_on_startup = new_show;
-            if let Err(err) = self.config.save() {
-                tracing::warn!("Failed to save welcome screen preference: {err}");
-            }
-        }
-    }
-
     fn begin_camera_roam(&mut self, ctx: &egui::Context, anchor_pos: Pos2) {
         self.roam_pan.active = true;
         self.roam_pan.anchor_pos = Some(anchor_pos);
@@ -612,8 +739,12 @@ impl eframe::App for GerberKitApp {
         self.last_frame_instant = now;
         let camera_before = self.camera;
 
-        // Poll background import completion
-        self.poll_background_import();
+        // Poll background import completion and diff XOR worker
+        self.poll_background_import(&ctx);
+        if let Some(session) = &mut self.diff_session {
+            session.poll_worker();
+            session.tick_auto_blink(&ctx);
+        }
 
         // Handle OS drag-and-drop onto window
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -634,6 +765,15 @@ impl eframe::App for GerberKitApp {
         egui::Panel::top("menu_bar").show(ui, |ui| {
             self.show_menu_bar(ui, &ctx);
         });
+
+        // Contextual Diff Controls bar (shown directly below menu bar / toolbar while Diff Mode is active)
+        let mut pending_diff_actions: Vec<DiffUiAction> = Vec::new();
+        if let (Some(board_old), Some(session)) = (&self.board, &mut self.diff_session) {
+            let unit = self.config.units.primary;
+            egui::Panel::top("diff_controls_bar").show(ui, |ui| {
+                pending_diff_actions.extend(show_diff_controls_bar(ui, session, board_old, unit));
+            });
+        }
 
         // Compact action toolbar (toggleable via View -> Toolbar)
         if self.show_toolbar {
@@ -812,6 +952,8 @@ impl eframe::App for GerberKitApp {
                     (RenderMode::CamXRay, true) => "BOTTOM FLIPPED",
                     (RenderMode::Realistic2D, false) => "TOP REALISTIC",
                     (RenderMode::Realistic2D, true) => "BOTTOM REALISTIC",
+                    (RenderMode::Diff, false) => "TOP DIFF",
+                    (RenderMode::Diff, true) => "BOTTOM DIFF",
                 });
                 ui.separator();
                 ui.monospace(format!("{:.2} µm/px", self.camera.nm_per_pixel / 1000.0));
@@ -842,6 +984,19 @@ impl eframe::App for GerberKitApp {
                 });
             });
         });
+
+        // Collapsible bottom Diff Changes drawer
+        if let Some(session) = &mut self.diff_session
+            && session.changes_drawer_open
+        {
+            let unit = self.config.units.primary;
+            egui::Panel::bottom("diff_changes_drawer")
+                .resizable(true)
+                .default_size(170.0)
+                .show(ui, |ui| {
+                    pending_diff_actions.extend(show_changes_drawer(ui, session, unit));
+                });
+        }
 
         // Collapsible bottom diagnostics drawer
         if self.diagnostics_open {
@@ -1028,7 +1183,12 @@ impl eframe::App for GerberKitApp {
                 .default_size(275.0)
                 .show(ui, |ui| match self.left_tab {
                     LeftTab::Layers => {
-                        if let Some(board) = &self.board {
+                        if let (Some(board_old), Some(session)) =
+                            (&self.board, &mut self.diff_session)
+                        {
+                            pending_diff_actions
+                                .extend(show_diff_layers_panel(ui, session, board_old));
+                        } else if let Some(board) = &self.board {
                             layer_actions = show_layers_panel(
                                 ui,
                                 board,
@@ -1046,7 +1206,10 @@ impl eframe::App for GerberKitApp {
                     }
                     LeftTab::Drills | LeftTab::Apertures => {
                         let is_drills = self.left_tab == LeftTab::Drills;
-                        if let Some(board) = &self.board {
+                        if is_drills && let Some(session) = &mut self.diff_session {
+                            let unit = self.config.units.primary;
+                            pending_diff_actions.extend(show_drill_diff_panel(ui, session, unit));
+                        } else if let Some(board) = &self.board {
                             let stats_dirty =
                                 self.cached_stats_key.as_ref().is_none_or(|(gen_id, revs)| {
                                     *gen_id != self.board_gen || *revs != self.layer_revs
@@ -1233,7 +1396,36 @@ impl eframe::App for GerberKitApp {
                     let world_pt = screen_to_world(pointer, &self.camera, rect, ppp);
                     self.cursor_world_nm = world_pt;
 
-                    if self.ruler_mode == RulerMode::PointToPoint
+                    if let Some(session) = &self.diff_session
+                        && session.snap_align != SnapAlignState::Off
+                        && let Some(board_old) = &self.board
+                    {
+                        let snap_radius_nm = (12.0 * self.camera.nm_per_pixel).round() as i64;
+                        self.active_snap = match session.snap_align {
+                            SnapAlignState::PickOld => find_nearest_snap_indexed(
+                                &board_old.layers,
+                                &self.spatial_indices,
+                                board_old.profile.as_ref(),
+                                world_pt,
+                                snap_radius_nm,
+                            ),
+                            SnapAlignState::PickNew { .. } => {
+                                let unshifted = session.alignment.unapply(world_pt);
+                                find_nearest_snap_indexed(
+                                    &session.board_new.layers,
+                                    &session.spatial_indices_new,
+                                    session.board_new.profile.as_ref(),
+                                    unshifted,
+                                    snap_radius_nm,
+                                )
+                                .map(|mut s| {
+                                    s.point = session.alignment.apply(s.point);
+                                    s
+                                })
+                            }
+                            SnapAlignState::Off => None,
+                        };
+                    } else if self.ruler_mode == RulerMode::PointToPoint
                         && let Some(board) = &self.board
                     {
                         let snap_radius_nm = (12.0 * self.camera.nm_per_pixel).round() as i64;
@@ -1327,7 +1519,32 @@ impl eframe::App for GerberKitApp {
                     let world_pt = screen_to_world(pos, &self.camera, rect, ppp);
                     self.overlap_popup_pos = None;
 
-                    match self.ruler_mode {
+                    // Intercept click for 2-Point Snap Alignment in Diff Mode
+                    let handled_snap_align = if let Some(session) = &mut self.diff_session
+                        && session.snap_align != SnapAlignState::Off
+                    {
+                        let snapped = self.active_snap.map_or(world_pt, |s| s.point);
+                        match session.snap_align {
+                            SnapAlignState::PickOld => {
+                                session.snap_align = SnapAlignState::PickNew { p_old: snapped };
+                                self.show_toast("Now click the matching feature on the NEW board");
+                            }
+                            SnapAlignState::PickNew { p_old } => {
+                                let p_new_unshifted = session.alignment.unapply(snapped);
+                                let offset =
+                                    pcb_diff::align_from_two_points(p_old, p_new_unshifted);
+                                pending_diff_actions.push(DiffUiAction::SetAlignment(offset));
+                                self.show_toast("2-Point Snap Alignment applied");
+                            }
+                            SnapAlignState::Off => {}
+                        }
+                        true
+                    } else {
+                        false
+                    };
+
+                    if !handled_snap_align {
+                        match self.ruler_mode {
                         RulerMode::PointToPoint => {
                             let pt = self.active_snap.map_or(world_pt, |s| s.point);
                             if self.p2p_start.is_none() || self.p2p_end.is_some() {
@@ -1361,6 +1578,7 @@ impl eframe::App for GerberKitApp {
                             self.overlap_stack = self.hit_test_all_visible(world_pt);
                             self.overlap_index = 0;
                         }
+                        }
                     }
                 }
 
@@ -1383,6 +1601,18 @@ impl eframe::App for GerberKitApp {
                         (rect.width() * ppp).round().max(1.0) as u32,
                         (rect.height() * ppp).round().max(1.0) as u32,
                     );
+                    let diff_payload = self.diff_session.as_ref().map(|session| {
+                        DiffViewportPayload {
+                            board_new: Arc::clone(&session.board_new),
+                            board_new_gen: session.board_new_gen,
+                            alignment_nm: PointNm::new(
+                                session.alignment.dx_nm,
+                                session.alignment.dy_nm,
+                            ),
+                            items: session.build_render_items(&self.layer_displays),
+                            style: session.style,
+                        }
+                    });
                     let cb = egui_wgpu::Callback::new_paint_callback(
                         rect,
                         BoardViewportCallback {
@@ -1395,11 +1625,26 @@ impl eframe::App for GerberKitApp {
                             use_msaa,
                             render_mode: self.render_mode,
                             realistic_style: self.realistic_style,
+                            diff_payload,
                         },
                     );
                     ui.painter().add(cb);
 
                     let painter = ui.painter_at(rect);
+
+                    // Diff active region / drill change highlight box
+                    if let Some(session) = &self.diff_session
+                        && (session.highlight_bbox.is_some() || session.highlight_point.is_some())
+                    {
+                        paint_diff_highlight(
+                            &painter,
+                            rect,
+                            &self.camera,
+                            ppp,
+                            session.highlight_bbox,
+                            session.highlight_point,
+                        );
+                    }
 
                     // 2. Auto-scaling CAD grid
                     if self.config.viewport.show_grid {
@@ -1628,8 +1873,13 @@ impl eframe::App for GerberKitApp {
             self.open_config_file();
         }
 
+        // Process deferred Diff UI actions (jumps, alignment, relink, swap, exit)
+        for act in pending_diff_actions {
+            self.apply_diff_action(act, &ctx);
+        }
+
         // Import Review modal dialog -> launches parallel background import thread
-        if let Some((plan, mode)) = self.import_dialog.show(&ctx, self.board.is_some()) {
+        if let Some((plan, mode)) = self.import_dialog.show(&ctx, self.board.as_deref()) {
             let source_paths = std::mem::take(&mut self.staged_import_paths);
             self.start_background_import(plan, mode, source_paths, ctx.clone());
         }

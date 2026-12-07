@@ -1,6 +1,6 @@
 //! Classic top menu bar (`File | Edit | View | Layers | Tools | Help`).
 
-use pcb_render::{RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
+use pcb_render::{DiffViewMode, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 
 use crate::config::{DisplayUnit, ThemeMode};
 use crate::panels::{LayerPanelAction, LayerPreset};
@@ -30,6 +30,26 @@ impl GerberKitApp {
                 {
                     ui.close();
                     self.trigger_folder_import();
+                }
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Compare Revisions (Files / Zip)..."),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.trigger_diff_import();
+                }
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Compare Revisions (Folder)..."),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.trigger_diff_folder_import();
                 }
 
                 let recent = self.config.recent_imports.clone();
@@ -234,6 +254,38 @@ impl GerberKitApp {
                     }
                 });
 
+                if let Some(session) = &mut self.diff_session {
+                    let mut exit_diff = false;
+                    let mut swap_revs = false;
+                    ui.menu_button("Diff Mode", |ui| {
+                        for &mode in DiffViewMode::ALL {
+                            if ui
+                                .radio(session.global_mode == mode, mode.label())
+                                .clicked()
+                            {
+                                session.global_mode = mode;
+                                session.auto_blink_hz = None;
+                                session.style.blink_override = None;
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Swap Old ↔ New").clicked() {
+                            swap_revs = true;
+                            ui.close();
+                        }
+                        if ui.button("Exit Diff Mode").clicked() {
+                            exit_diff = true;
+                            ui.close();
+                        }
+                    });
+                    if swap_revs {
+                        self.swap_diff_revisions(ctx.clone());
+                    } else if exit_diff {
+                        self.exit_diff_mode();
+                    }
+                }
+
                 ui.menu_button("Render Mode", |ui| {
                     if ui
                         .radio(self.render_mode == RenderMode::CamXRay, "CAM X-Ray")
@@ -426,6 +478,14 @@ impl GerberKitApp {
                     self.left_tab = LeftTab::Apertures;
                     self.left_drawer_open = true;
                 }
+                ui.separator();
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Gerber Diff..."))
+                    .clicked()
+                {
+                    ui.close();
+                    self.trigger_diff_import();
+                }
             });
 
             // ── Help ──────────────────────────────────────────────────────────────
@@ -458,7 +518,6 @@ impl GerberKitApp {
                 ui.separator();
                 if ui.button("Welcome Screen").clicked() {
                     ui.close();
-                    self.welcome_dont_show_again = !self.config.show_welcome_on_startup;
                     self.welcome_modal_open = true;
                 }
                 if ui.button("About GerberKit").clicked() {

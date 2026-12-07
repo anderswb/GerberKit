@@ -2021,6 +2021,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "73072a9470554c8e794778acece2312661218aaabb635600957d952cf01c716e"
 
 [[package]]
+name = "pcb-diff"
+version = "0.1.0"
+dependencies = [
+ "pcb-geom",
+ "pcb-import",
+ "pcb-ir",
+ "rayon",
+ "rstar",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "pcb-geom"
 version = "0.1.0"
 dependencies = [
@@ -2083,6 +2096,7 @@ dependencies = [
  "egui_extras",
  "image",
  "lyon_tessellation",
+ "pcb-diff",
  "pcb-geom",
  "pcb-import",
  "pcb-ir",
