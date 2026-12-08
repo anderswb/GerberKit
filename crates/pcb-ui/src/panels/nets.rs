@@ -83,12 +83,24 @@ pub fn show_nets_panel(
         nl.padstacks.len()
     ));
 
-    // Search + filter chips
+    // Search input with explicit high-contrast border in both Dark and Light themes
+    let search_stroke = if ui.visuals().dark_mode {
+        ui.visuals().widgets.inactive.bg_stroke
+    } else {
+        egui::Stroke::new(1.0, egui::Color32::from_gray(175))
+    };
+    let search_frame = egui::Frame::NONE
+        .fill(ui.visuals().extreme_bg_color)
+        .stroke(search_stroke)
+        .corner_radius(egui::CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(6, 3));
     ui.add(
         egui::TextEdit::singleline(search_query)
+            .frame(search_frame)
             .hint_text("Filter nets or RefDes...")
             .desired_width(f32::INFINITY),
     );
+    ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
         ui.selectable_value(filter, NetsPanelFilter::Named, "Named");
         ui.selectable_value(filter, NetsPanelFilter::All, "All");
@@ -203,13 +215,53 @@ pub fn show_nets_panel(
                             })
                             .unwrap_or("?");
                         let pos = nl.registered_position(ps);
-                        if ui
-                            .small_button(format!(
-                                "{node_label} [{layer_tag}] {}",
-                                units.format_point(pos)
-                            ))
-                            .clicked()
-                        {
+                        let coords_str = units.format_point(pos);
+                        let (row_rect, resp) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 22.0),
+                            egui::Sense::click(),
+                        );
+                        if ui.is_rect_visible(row_rect) {
+                            if resp.hovered() {
+                                ui.painter().rect_filled(
+                                    row_rect,
+                                    egui::CornerRadius::same(4),
+                                    ui.visuals().widgets.hovered.weak_bg_fill,
+                                );
+                            }
+                            let inner = row_rect.shrink2(egui::vec2(4.0, 1.0));
+                            let cy = inner.center().y;
+                            let fg = ui.visuals().strong_text_color();
+                            let muted = ui.visuals().text_color().gamma_multiply(0.75);
+
+                            // Right-aligned coordinates in active display unit
+                            let cg = ui.painter().layout_no_wrap(
+                                coords_str,
+                                egui::FontId::monospace(10.5),
+                                muted,
+                            );
+                            let cx = inner.right() - cg.size().x;
+                            ui.painter()
+                                .galley(egui::pos2(cx, cy - cg.size().y * 0.5), cg, muted);
+
+                            // Left-aligned node label + subtle layer tag
+                            let max_w = (cx - inner.left() - 6.0).max(40.0);
+                            let left_text = format!("{node_label} · {layer_tag}");
+                            let mut job = egui::text::LayoutJob::simple_singleline(
+                                left_text,
+                                egui::FontId::proportional(11.5),
+                                fg,
+                            );
+                            job.wrap.max_width = max_w;
+                            job.wrap.max_rows = 1;
+                            job.wrap.break_anywhere = true;
+                            let lg = ui.painter().layout_job(job);
+                            ui.painter().galley(
+                                egui::pos2(inner.left(), cy - lg.size().y * 0.5),
+                                lg,
+                                fg,
+                            );
+                        }
+                        if resp.on_hover_text("Click to jump to node").clicked() {
                             action = Some(NetsPanelAction::JumpToPoint(pos));
                         }
                     }

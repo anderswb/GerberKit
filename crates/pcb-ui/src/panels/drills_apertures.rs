@@ -149,45 +149,182 @@ pub fn show_drills_panel(
         } else {
             ui.label(format!("Drill Tools ({})", drill_stats.len()));
             ui.add_space(4.0);
-            egui::Grid::new("drills_summary_grid")
-                .striped(true)
-                .spacing([8.0, 3.0])
-                .show(ui, |ui| {
-                    ui.strong("Diam");
-                    ui.strong("Type");
-                    ui.strong("Holes");
-                    ui.strong("Slots");
-                    ui.end_row();
-                    for (&(dia_nm, plated), &(hits, slots, span)) in drill_stats {
-                        let target = ToolHighlight::DrillDiameter {
-                            diameter_nm: dia_nm,
-                            plated,
-                        };
-                        let selected = *highlight == target;
-                        let badge = if plated { "PTH" } else { "NPTH" };
-                        let span_s = match span {
-                            Some(LayerSpan::Blind { from, to }) => format!(" Bld {from}-{to}"),
-                            Some(LayerSpan::Buried { from, to }) => format!(" Bur {from}-{to}"),
-                            Some(LayerSpan::Backdrill { from, to }) => format!(" BD {from}-{to}"),
-                            _ => String::new(),
-                        };
-                        if ui
-                            .selectable_label(selected, units.format_len(dia_nm))
-                            .clicked()
-                        {
-                            *highlight = if selected {
-                                ToolHighlight::None
-                            } else {
-                                target
-                            };
-                            *zoom_cursor = 0;
-                        }
-                        ui.label(format!("{badge}{span_s}"));
-                        ui.monospace(hits.to_string());
-                        ui.monospace(slots.to_string());
-                        ui.end_row();
+            let avail_w = ui.available_width().max(210.0);
+            let col_slots = 40.0;
+            let col_holes = 48.0;
+            let col_diam = 76.0;
+            let muted_hdr = ui.visuals().text_color().gamma_multiply(0.75);
+
+            // Column header row
+            {
+                let (hdr_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(avail_w, 18.0), egui::Sense::hover());
+                let cy = hdr_rect.center().y;
+                let left = hdr_rect.left() + 6.0;
+                let right = hdr_rect.right() - 6.0;
+                let paint_l = |x: f32, t: &str| {
+                    let g = ui.painter().layout_no_wrap(
+                        t.to_owned(),
+                        egui::FontId::proportional(11.0),
+                        muted_hdr,
+                    );
+                    ui.painter()
+                        .galley(egui::pos2(x, cy - g.size().y * 0.5), g, muted_hdr);
+                };
+                let paint_r = |xr: f32, t: &str| {
+                    let g = ui.painter().layout_no_wrap(
+                        t.to_owned(),
+                        egui::FontId::proportional(11.0),
+                        muted_hdr,
+                    );
+                    ui.painter().galley(
+                        egui::pos2(xr - g.size().x, cy - g.size().y * 0.5),
+                        g,
+                        muted_hdr,
+                    );
+                };
+                paint_l(left, "Diam");
+                paint_l(left + col_diam, "Type");
+                paint_r(right - col_slots - 6.0, "Holes");
+                paint_r(right, "Slots");
+            }
+
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (&(dia_nm, plated), &(hits, slots, span)) in drill_stats {
+                let target = ToolHighlight::DrillDiameter {
+                    diameter_nm: dia_nm,
+                    plated,
+                };
+                let selected = *highlight == target;
+                let badge = if plated { "PTH" } else { "NPTH" };
+                let span_s = match span {
+                    Some(LayerSpan::Blind { from, to }) => format!(" Bld {from}-{to}"),
+                    Some(LayerSpan::Buried { from, to }) => format!(" Bur {from}-{to}"),
+                    Some(LayerSpan::Backdrill { from, to }) => format!(" BD {from}-{to}"),
+                    _ => String::new(),
+                };
+
+                let (rect, resp) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 24.0),
+                    egui::Sense::click(),
+                );
+                if ui.is_rect_visible(rect) {
+                    if selected {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::CornerRadius::same(4),
+                            ui.visuals().selection.bg_fill,
+                        );
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::CornerRadius::same(4),
+                            ui.visuals().widgets.hovered.weak_bg_fill,
+                        );
                     }
-                });
+
+                    let left = rect.left() + 6.0;
+                    let right = rect.right() - 6.0;
+                    let cy = rect.center().y;
+                    let fg = if selected {
+                        ui.visuals().selection.stroke.color
+                    } else {
+                        ui.visuals().strong_text_color()
+                    };
+                    let fg_num = if selected {
+                        ui.visuals().selection.stroke.color
+                    } else {
+                        ui.visuals().text_color()
+                    };
+
+                    // Diameter
+                    let dg = ui.painter().layout_no_wrap(
+                        units.format_len(dia_nm),
+                        egui::FontId::proportional(12.0),
+                        fg,
+                    );
+                    ui.painter()
+                        .galley(egui::pos2(left, cy - dg.size().y * 0.5), dg, fg);
+
+                    // Compact rounded PTH / NPTH pill (matching Inspector)
+                    let pill_x = left + col_diam;
+                    let pill_fg = fg;
+                    let pg = ui.painter().layout_no_wrap(
+                        badge.to_owned(),
+                        egui::FontId::proportional(10.5),
+                        pill_fg,
+                    );
+                    let pill_w = pg.size().x + 10.0;
+                    let pill_rect = egui::Rect::from_min_size(
+                        egui::pos2(pill_x, cy - 8.0),
+                        egui::vec2(pill_w, 16.0),
+                    );
+                    ui.painter().rect(
+                        pill_rect,
+                        egui::CornerRadius::same(4),
+                        ui.visuals().widgets.inactive.weak_bg_fill,
+                        ui.visuals().widgets.noninteractive.bg_stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                    ui.painter().galley(
+                        egui::pos2(
+                            pill_rect.center().x - pg.size().x * 0.5,
+                            pill_rect.center().y - pg.size().y * 0.5,
+                        ),
+                        pg,
+                        pill_fg,
+                    );
+                    if !span_s.is_empty() {
+                        let sg = ui.painter().layout_no_wrap(
+                            span_s,
+                            egui::FontId::proportional(10.5),
+                            fg_num,
+                        );
+                        ui.painter().galley(
+                            egui::pos2(pill_rect.right() + 3.0, cy - sg.size().y * 0.5),
+                            sg,
+                            fg_num,
+                        );
+                    }
+
+                    // Right-aligned Holes
+                    let hg = ui.painter().layout_no_wrap(
+                        hits.to_string(),
+                        egui::FontId::monospace(11.5),
+                        fg_num,
+                    );
+                    let holes_right = (right - col_slots - 6.0).max(left + col_diam + col_holes);
+                    ui.painter().galley(
+                        egui::pos2(holes_right - hg.size().x, cy - hg.size().y * 0.5),
+                        hg,
+                        fg_num,
+                    );
+
+                    // Right-aligned Slots
+                    let slg = ui.painter().layout_no_wrap(
+                        slots.to_string(),
+                        egui::FontId::monospace(11.5),
+                        fg_num,
+                    );
+                    ui.painter().galley(
+                        egui::pos2(right - slg.size().x, cy - slg.size().y * 0.5),
+                        slg,
+                        fg_num,
+                    );
+                }
+
+                if resp
+                    .on_hover_text("Click to highlight all holes of this diameter")
+                    .clicked()
+                {
+                    *highlight = if selected {
+                        ToolHighlight::None
+                    } else {
+                        target
+                    };
+                    *zoom_cursor = 0;
+                }
+            }
         }
     });
 

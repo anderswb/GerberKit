@@ -2034,6 +2034,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pcb-drc"
+version = "0.1.0"
+dependencies = [
+ "pcb-geom",
+ "pcb-import",
+ "pcb-ir",
+ "rayon",
+ "serde",
+]
+
+[[package]]
 name = "pcb-geom"
 version = "0.1.0"
 dependencies = [
@@ -2097,6 +2108,7 @@ dependencies = [
  "image",
  "lyon_tessellation",
  "pcb-diff",
+ "pcb-drc",
  "pcb-geom",
  "pcb-import",
  "pcb-ir",

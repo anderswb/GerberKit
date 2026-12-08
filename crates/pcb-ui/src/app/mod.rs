@@ -5,13 +5,14 @@ mod menu;
 mod modals;
 mod shortcuts;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use egui::{Color32, Pos2, Rect, Sense};
+use pcb_drc::{PreflightReport, PreflightSeverity};
 use pcb_geom::{
     EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget, find_nearest_snap_indexed,
     min_edge_gap,
@@ -32,10 +33,12 @@ use crate::diff_mode::{
 use crate::icons::{Icon, app_logo, icon_button, icon_text_button, tinted_icon_button};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    DrillsAndAperturesStats, InspectorAction, NcLayerSource, NetsPanelAction, NetsPanelFilter,
-    PaletteAction, ToolHighlight, collect_highlighted_features, format_selected_feature_summary,
-    primitive_kind_title, show_apertures_panel, show_command_palette, show_drills_panel,
-    show_inspector_panel, show_layers_panel, show_nets_panel,
+    DiagnosticsTab, DrillsAndAperturesStats, InspectorAction, LayerGroup, NcLayerSource,
+    NetsPanelAction, NetsPanelFilter, PaletteAction, PreflightUiAction, ToolHighlight,
+    collect_highlighted_features, format_selected_feature_summary, primitive_kind_title,
+    show_apertures_panel, show_command_palette, show_drills_panel, show_inspector_panel,
+    show_layers_panel, show_nets_panel, show_preflight_banner, show_preflight_drawer_tab,
+    show_preflight_header_filters, show_preflight_status_pill,
 };
 use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
 use crate::viewport::{
@@ -75,6 +78,7 @@ struct CompletedImport {
     companion: AllegroCompanionData,
     mode: ImportMode,
     diff_links: HashMap<usize, Option<usize>>,
+    preflight_report: PreflightReport,
 }
 
 pub struct GerberKitApp {
@@ -111,8 +115,14 @@ pub struct GerberKitApp {
     left_drawer_open: bool,
     inspector_open: bool,
     diagnostics_open: bool,
+    diagnostics_tab: DiagnosticsTab,
     diagnostics_file_filter: String,
+    preflight_report: Option<PreflightReport>,
+    preflight_banner_dismissed_gen: Option<u64>,
+    preflight_severity_filter: Option<PreflightSeverity>,
+    preflight_selected_row: Option<usize>,
     expanded_layers: Vec<bool>,
+    collapsed_layer_groups: HashSet<LayerGroup>,
     solo_layer: Option<usize>,
     pre_solo_visibility: Vec<bool>,
     format_popover_layer: Option<usize>,
@@ -239,8 +249,14 @@ impl GerberKitApp {
             left_drawer_open: true,
             inspector_open: true,
             diagnostics_open: false,
+            diagnostics_tab: DiagnosticsTab::PreFlight,
             diagnostics_file_filter: String::new(),
+            preflight_report: None,
+            preflight_banner_dismissed_gen: None,
+            preflight_severity_filter: None,
+            preflight_selected_row: None,
             expanded_layers: Vec::new(),
+            collapsed_layer_groups: HashSet::new(),
             solo_layer: None,
             pre_solo_visibility: Vec::new(),
             format_popover_layer: None,
@@ -285,6 +301,82 @@ impl GerberKitApp {
 
     fn warning_count(&self) -> usize {
         self.startup_warnings.len() + self.board.as_ref().map_or(0, |b| b.warnings.len())
+    }
+
+    pub(super) fn run_preflight_audit(&mut self) {
+        if let Some(board) = &self.board {
+            let report = pcb_drc::run_preflight(board, &self.spatial_indices);
+            let toast = if report.is_clean() {
+                format!("Pre-Flight Audit: OK ({} checks)", report.checks_run)
+            } else {
+                format!(
+                    "Pre-Flight Audit: {} error(s), {} warning(s)",
+                    report.error_count, report.warning_count
+                )
+            };
+            self.preflight_report = Some(report);
+            self.preflight_banner_dismissed_gen = None;
+            self.preflight_selected_row = None;
+            self.diagnostics_open = true;
+            self.diagnostics_tab = DiagnosticsTab::PreFlight;
+            self.show_toast(toast);
+        }
+    }
+
+    fn apply_preflight_action(&mut self, action: PreflightUiAction) {
+        match action {
+            PreflightUiAction::Jump {
+                location_nm,
+                affected_features,
+            } => {
+                self.exit_diff_mode();
+                self.jump_camera_to(location_nm);
+                self.tool_highlight = ToolHighlight::None;
+                self.highlighted_features = affected_features;
+            }
+            PreflightUiAction::OpenExcellonFormatOverride { layer_idx } => {
+                self.exit_diff_mode();
+                self.left_drawer_open = true;
+                self.left_tab = LeftTab::Layers;
+                if let Some(layer) = self.board.as_ref().and_then(|b| b.layers.get(layer_idx)) {
+                    self.collapsed_layer_groups
+                        .remove(&LayerGroup::from_role(layer.role));
+                }
+                if let Some(exp) = self.expanded_layers.get_mut(layer_idx) {
+                    *exp = true;
+                }
+                self.format_popover_layer = Some(layer_idx);
+            }
+            PreflightUiAction::FocusLayer { layer_idx } => {
+                self.exit_diff_mode();
+                self.left_drawer_open = true;
+                self.left_tab = LeftTab::Layers;
+                if let Some(layer) = self.board.as_ref().and_then(|b| b.layers.get(layer_idx)) {
+                    self.collapsed_layer_groups
+                        .remove(&LayerGroup::from_role(layer.role));
+                }
+                if layer_idx < self.layer_displays.len() {
+                    if self.solo_layer.is_none() {
+                        self.pre_solo_visibility =
+                            self.layer_displays.iter().map(|d| d.visible).collect();
+                    }
+                    for (i, disp) in self.layer_displays.iter_mut().enumerate() {
+                        disp.visible = i == layer_idx;
+                    }
+                    self.solo_layer = Some(layer_idx);
+                }
+                if let Some(exp) = self.expanded_layers.get_mut(layer_idx) {
+                    *exp = true;
+                }
+            }
+            PreflightUiAction::OpenDrawerOnPreFlight => {
+                self.diagnostics_open = true;
+                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+            }
+            PreflightUiAction::DismissBanner => {
+                self.preflight_banner_dismissed_gen = Some(self.board_gen);
+            }
+        }
     }
 
     fn clear_selection_and_tools(&mut self) {
@@ -375,12 +467,16 @@ impl GerberKitApp {
         self.nc_sources.clear();
         self.companion = AllegroCompanionData::default();
         self.expanded_layers.clear();
+        self.collapsed_layer_groups.clear();
         self.solo_layer = None;
         self.pre_solo_visibility.clear();
         self.format_popover_layer = None;
         self.cached_stats_key = None;
         self.cached_stats = DrillsAndAperturesStats::default();
         self.netlist_index = None;
+        self.preflight_report = None;
+        self.preflight_banner_dismissed_gen = None;
+        self.preflight_selected_row = None;
         self.selected_net = None;
         self.clear_selection_and_tools();
     }
@@ -414,6 +510,10 @@ impl GerberKitApp {
         self.layer_revs = vec![1; n];
         self.layer_displays = new_old_displays;
         self.spatial_indices = new_old_spatial;
+        self.preflight_report = Some(pcb_drc::run_preflight(
+            &new_old_board,
+            &self.spatial_indices,
+        ));
         self.expanded_layers = vec![false; n];
         self.solo_layer = None;
         self.pre_solo_visibility.clear();
@@ -762,8 +862,33 @@ impl GerberKitApp {
             .netlist
             .as_ref()
             .map(NetlistSpatialIndex::from_netlist);
+        let preflight_report = pcb_drc::run_preflight(&board, &spatial_indices);
         let layer_displays: Vec<LayerDisplay> = board.layers.iter().map(|l| l.display).collect();
         let n = board.layers.len();
+
+        let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
+        for sf in &plan.files {
+            if sf.include
+                && matches!(
+                    sf.kind,
+                    pcb_import::DetectedFileKind::NcDrill | pcb_import::DetectedFileKind::NcRout
+                )
+                && let Some(fmt) = sf.format
+            {
+                nc_by_file.insert(
+                    sf.relative_path.clone(),
+                    NcLayerSource {
+                        bytes: sf.bytes.clone(),
+                        format: fmt,
+                    },
+                );
+            }
+        }
+        let nc_sources: Vec<Option<NcLayerSource>> = board
+            .layers
+            .iter()
+            .map(|l| nc_by_file.get(&l.source_filename).cloned())
+            .collect();
 
         self.board = Some(Arc::new(board));
         clear_viewport_overlay_caches();
@@ -772,7 +897,9 @@ impl GerberKitApp {
         self.layer_displays = layer_displays;
         self.spatial_indices = spatial_indices;
         self.netlist_index = netlist_index;
-        self.nc_sources = vec![None; n];
+        self.preflight_report = Some(preflight_report);
+        self.preflight_banner_dismissed_gen = None;
+        self.nc_sources = nc_sources;
         self.companion = plan.companion;
         self.expanded_layers = vec![false; n];
         self.solo_layer = None;
@@ -934,6 +1061,103 @@ impl GerberKitApp {
 
     pub(crate) fn capture_exit_diff(&mut self) {
         self.exit_diff_mode();
+    }
+
+    /// Populate a representative Pre-Flight report (Error + Warning + Info) and open
+    /// the bottom drawer on the `Pre-Flight` tab for visual QA capture.
+    pub(crate) fn capture_show_sample_preflight(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let center = board.bbox.map_or(PointNm::ZERO, pcb_ir::BBoxNm::center);
+        let nc_drill_idx = self
+            .nc_sources
+            .iter()
+            .position(Option::is_some)
+            .unwrap_or(0);
+        let drill_file = board
+            .layers
+            .get(nc_drill_idx)
+            .map(|l| l.source_filename.clone());
+        let drill_name = board
+            .layers
+            .get(nc_drill_idx)
+            .map_or_else(|| "Drills".to_owned(), |l| l.name.clone());
+        let top_cu_idx = board
+            .layers
+            .iter()
+            .position(|l| matches!(l.role, pcb_ir::LayerRole::Copper { .. }))
+            .unwrap_or(0);
+        let top_file = board
+            .layers
+            .get(top_cu_idx)
+            .map(|l| l.source_filename.clone());
+        let top_name = board
+            .layers
+            .get(top_cu_idx)
+            .map_or_else(|| "Top Copper".to_owned(), |l| l.name.clone());
+
+        let report = PreflightReport {
+            findings: vec![
+                pcb_drc::PreflightFinding {
+                    rule_id: pcb_drc::PreflightRuleId::PF003DrillRegistrationMismatch,
+                    severity: PreflightSeverity::Error,
+                    title: format!("Drill registration mismatch ({drill_name})"),
+                    detail: "Drill extents exceed 2.5x the board envelope (likely mm/inch or missing-decimal scale mismatch).".into(),
+                    layer_idx: Some(nc_drill_idx),
+                    file: drill_file,
+                    location_nm: Some(center),
+                    affected_features: Vec::new(),
+                    quick_action: Some(pcb_drc::PreflightQuickAction::OpenExcellonFormatOverride {
+                        layer_idx: nc_drill_idx,
+                    }),
+                },
+                pcb_drc::PreflightFinding {
+                    rule_id: pcb_drc::PreflightRuleId::PF004LayerExtentsOutsideProfile,
+                    severity: PreflightSeverity::Warning,
+                    title: format!("Layer extends outside board profile ({top_name})"),
+                    detail: "Bounding box extends 3.25 mm beyond the closed board profile (> 2.0 mm threshold).".into(),
+                    layer_idx: Some(top_cu_idx),
+                    file: top_file.clone(),
+                    location_nm: Some(PointNm::new(center.x + 12_000_000, center.y + 8_000_000)),
+                    affected_features: Vec::new(),
+                    quick_action: Some(pcb_drc::PreflightQuickAction::FocusLayer {
+                        layer_idx: top_cu_idx,
+                    }),
+                },
+                pcb_drc::PreflightFinding {
+                    rule_id: pcb_drc::PreflightRuleId::PF012PaintedPadsDetected,
+                    severity: PreflightSeverity::Info,
+                    title: format!("Painted (stroked) pads detected ({top_name})"),
+                    detail: "Found 2 compact parallel-stroke cluster(s) resembling legacy painted pads instead of flashed apertures.".into(),
+                    layer_idx: Some(top_cu_idx),
+                    file: top_file,
+                    location_nm: Some(PointNm::new(center.x - 5_000_000, center.y - 4_000_000)),
+                    affected_features: Vec::new(),
+                    quick_action: Some(pcb_drc::PreflightQuickAction::FocusLayer {
+                        layer_idx: top_cu_idx,
+                    }),
+                },
+            ],
+            checks_run: 20,
+            error_count: 1,
+            warning_count: 1,
+            info_count: 1,
+        };
+        self.preflight_report = Some(report);
+        self.preflight_banner_dismissed_gen = None;
+        self.preflight_severity_filter = None;
+        self.preflight_selected_row = Some(0);
+        self.diagnostics_open = true;
+        self.diagnostics_tab = DiagnosticsTab::PreFlight;
+    }
+
+    pub(crate) fn capture_restore_preflight(&mut self) {
+        if let Some(board) = &self.board {
+            self.preflight_report = Some(pcb_drc::run_preflight(board, &self.spatial_indices));
+        }
+        self.preflight_selected_row = None;
+        self.diagnostics_open = false;
     }
 
     pub(crate) fn render_ui(&mut self, ui: &mut egui::Ui) {
@@ -1156,6 +1380,24 @@ impl GerberKitApp {
             });
         }
 
+        // Dismissible CAM Intake Pre-Flight banner (only when errors or warnings exist)
+        let mut preflight_action: Option<PreflightUiAction> = None;
+        if self.board.is_some()
+            && self.diff_session.is_none()
+            && self.preflight_banner_dismissed_gen != Some(self.board_gen)
+            && let Some(report) = &self.preflight_report
+            && !report.is_clean()
+        {
+            egui::Panel::top("preflight_banner")
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 3)))
+                .show(ui, |ui| {
+                    preflight_action = show_preflight_banner(ui, report);
+                });
+        }
+        if let Some(act) = preflight_action.take() {
+            self.apply_preflight_action(act);
+        }
+
         // Bottom status bar
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -1205,11 +1447,31 @@ impl GerberKitApp {
                         Icon::TriangleAlert,
                         13.0,
                         format!("Diagnostics ({count})"),
-                        self.diagnostics_open,
+                        self.diagnostics_open
+                            && self.diagnostics_tab == DiagnosticsTab::ParseWarnings,
                     )
                     .clicked()
                     {
-                        self.diagnostics_open = !self.diagnostics_open;
+                        if self.diagnostics_open
+                            && self.diagnostics_tab == DiagnosticsTab::ParseWarnings
+                        {
+                            self.diagnostics_open = false;
+                        } else {
+                            self.diagnostics_open = true;
+                            self.diagnostics_tab = DiagnosticsTab::ParseWarnings;
+                        }
+                    }
+                    if let Some(report) = &self.preflight_report {
+                        let pf_active = self.diagnostics_open
+                            && self.diagnostics_tab == DiagnosticsTab::PreFlight;
+                        if show_preflight_status_pill(ui, report, pf_active).clicked() {
+                            if pf_active {
+                                self.diagnostics_open = false;
+                            } else {
+                                self.diagnostics_open = true;
+                                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                            }
+                        }
                     }
                     ui.separator();
                     let fps = (1000.0 / self.smoothed_frame_ms.max(0.1)).min(999.0);
@@ -1231,100 +1493,202 @@ impl GerberKitApp {
                 });
         }
 
-        // Collapsible bottom diagnostics drawer
+        // Collapsible bottom diagnostics drawer (Two tabs: Pre-Flight | Parse Warnings)
         if self.diagnostics_open {
             let mut jump_target: Option<PointNm> = None;
+            let mut drawer_preflight_action: Option<PreflightUiAction> = None;
+            let pf_count = self
+                .preflight_report
+                .as_ref()
+                .map_or(0, |r| r.findings.len());
+            let warn_count = self.warning_count();
+            let has_board = self.board.is_some();
+
             egui::Panel::bottom("diagnostics_drawer")
                 .resizable(true)
-                .default_size(150.0)
+                .default_size(195.0)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let can_filter =
-                            self.warning_count() > 0 || !self.diagnostics_file_filter.is_empty();
-                        ui.strong("Parse Warnings & Diagnostics");
-                        ui.separator();
-                        ui.label("Filter file:");
-                        ui.add_enabled(
-                            can_filter,
-                            egui::TextEdit::singleline(&mut self.diagnostics_file_filter)
-                                .desired_width(180.0),
-                        );
-                        if !self.diagnostics_file_filter.is_empty()
-                            && tinted_icon_button(
+                        let pf_active = self.diagnostics_tab == DiagnosticsTab::PreFlight;
+                        let pf_label = if pf_active {
+                            egui::RichText::new(format!("Pre-Flight ({pf_count})"))
+                                .strong()
+                                .color(ui.visuals().selection.stroke.color)
+                        } else {
+                            egui::RichText::new(format!("Pre-Flight ({pf_count})")).strong()
+                        };
+                        if ui.selectable_label(pf_active, pf_label).clicked() {
+                            self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                        }
+
+                        let pw_active = self.diagnostics_tab == DiagnosticsTab::ParseWarnings;
+                        let pw_label = if pw_active {
+                            egui::RichText::new(format!("Parse Warnings ({warn_count})"))
+                                .strong()
+                                .color(ui.visuals().selection.stroke.color)
+                        } else {
+                            egui::RichText::new(format!("Parse Warnings ({warn_count})")).strong()
+                        };
+                        if ui.selectable_label(pw_active, pw_label).clicked() {
+                            self.diagnostics_tab = DiagnosticsTab::ParseWarnings;
+                        }
+
+                        match self.diagnostics_tab {
+                            DiagnosticsTab::PreFlight => {
+                                if let Some(report) = &self.preflight_report {
+                                    ui.separator();
+                                    show_preflight_header_filters(
+                                        ui,
+                                        report,
+                                        &mut self.preflight_severity_filter,
+                                    );
+                                }
+                            }
+                            DiagnosticsTab::ParseWarnings => {
+                                let can_filter =
+                                    warn_count > 0 || !self.diagnostics_file_filter.is_empty();
+                                ui.separator();
+                                ui.label("Filter file:");
+                                ui.add_enabled(
+                                    can_filter,
+                                    egui::TextEdit::singleline(&mut self.diagnostics_file_filter)
+                                        .desired_width(180.0),
+                                );
+                                if !self.diagnostics_file_filter.is_empty()
+                                    && tinted_icon_button(
+                                        ui,
+                                        Icon::X,
+                                        12.0,
+                                        ui.visuals().text_color(),
+                                        false,
+                                    )
+                                    .on_hover_text("Clear filter")
+                                    .clicked()
+                                {
+                                    self.diagnostics_file_filter.clear();
+                                }
+                            }
+                        }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if tinted_icon_button(
                                 ui,
                                 Icon::X,
                                 12.0,
                                 ui.visuals().text_color(),
                                 false,
                             )
-                            .on_hover_text("Clear filter")
+                            .on_hover_text("Close drawer (Ctrl+J)")
                             .clicked()
-                        {
-                            self.diagnostics_file_filter.clear();
-                        }
+                            {
+                                self.diagnostics_open = false;
+                            }
+                            if self.diagnostics_tab == DiagnosticsTab::PreFlight
+                                && let Some(report) = &self.preflight_report
+                            {
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "{} checks run",
+                                        report.checks_run
+                                    ))
+                                    .size(11.5)
+                                    .color(ui.visuals().text_color().gamma_multiply(0.75)),
+                                );
+                            }
+                        });
                     });
                     ui.separator();
-                    let filter_low = self.diagnostics_file_filter.to_ascii_lowercase();
-                    egui::ScrollArea::vertical().show(ui, |ui| {
-                        let all_warnings = self
-                            .startup_warnings
-                            .iter()
-                            .chain(self.board.iter().flat_map(|b| b.warnings.iter()));
-                        let mut any = false;
-                        for w in all_warnings {
-                            if !filter_low.is_empty()
-                                && !w.file.to_ascii_lowercase().contains(&filter_low)
-                            {
-                                continue;
-                            }
-                            any = true;
-                            ui.horizontal(|ui| {
-                                let dark = ui.visuals().dark_mode;
-                                let sev_col = match w.severity {
-                                    WarningSeverity::Error if dark => {
-                                        Color32::from_rgb(255, 105, 105)
-                                    }
-                                    WarningSeverity::Error => Color32::from_rgb(185, 28, 28),
-                                    WarningSeverity::Warning if dark => {
-                                        Color32::from_rgb(255, 200, 80)
-                                    }
-                                    WarningSeverity::Warning => Color32::from_rgb(161, 98, 7),
-                                    WarningSeverity::Info if dark => {
-                                        Color32::from_rgb(130, 190, 255)
-                                    }
-                                    WarningSeverity::Info => Color32::from_rgb(29, 78, 216),
-                                };
-                                ui.colored_label(sev_col, format!("[{:?}]", w.severity));
-                                if ui
-                                    .small_button(&w.file)
-                                    .on_hover_text("Filter by file")
-                                    .clicked()
-                                {
-                                    self.diagnostics_file_filter = w.file.clone();
-                                }
-                                if let Some(line) = w.line {
-                                    ui.weak(format!("L{line}"));
-                                }
-                                ui.label(&w.message);
-                                if let Some(loc) = w.location_nm
-                                    && ui
-                                        .add_enabled(
-                                            self.board.is_some(),
-                                            egui::Button::new("Jump").small(),
-                                        )
-                                        .clicked()
-                                {
-                                    jump_target = Some(loc);
-                                }
-                            });
+
+                    match self.diagnostics_tab {
+                        DiagnosticsTab::PreFlight => {
+                            drawer_preflight_action = show_preflight_drawer_tab(
+                                ui,
+                                self.preflight_report.as_ref(),
+                                self.preflight_severity_filter,
+                                &mut self.preflight_selected_row,
+                                &self.nc_sources,
+                                &self.config.units,
+                                has_board,
+                            );
                         }
-                        if !any {
-                            ui.weak("No matching warnings.");
+                        DiagnosticsTab::ParseWarnings => {
+                            let filter_low = self.diagnostics_file_filter.to_ascii_lowercase();
+                            egui::ScrollArea::vertical()
+                                .id_salt(egui::IdSalt::new("parse_warnings_scroll"))
+                                .show(ui, |ui| {
+                                    let all_warnings = self
+                                        .startup_warnings
+                                        .iter()
+                                        .chain(self.board.iter().flat_map(|b| b.warnings.iter()));
+                                    let mut any = false;
+                                    for w in all_warnings {
+                                        if !filter_low.is_empty()
+                                            && !w.file.to_ascii_lowercase().contains(&filter_low)
+                                        {
+                                            continue;
+                                        }
+                                        any = true;
+                                        ui.horizontal(|ui| {
+                                            let dark = ui.visuals().dark_mode;
+                                            let sev_col = match w.severity {
+                                                WarningSeverity::Error if dark => {
+                                                    Color32::from_rgb(255, 105, 105)
+                                                }
+                                                WarningSeverity::Error => {
+                                                    Color32::from_rgb(185, 28, 28)
+                                                }
+                                                WarningSeverity::Warning if dark => {
+                                                    Color32::from_rgb(255, 200, 80)
+                                                }
+                                                WarningSeverity::Warning => {
+                                                    Color32::from_rgb(161, 98, 7)
+                                                }
+                                                WarningSeverity::Info if dark => {
+                                                    Color32::from_rgb(130, 190, 255)
+                                                }
+                                                WarningSeverity::Info => {
+                                                    Color32::from_rgb(29, 78, 216)
+                                                }
+                                            };
+                                            ui.colored_label(
+                                                sev_col,
+                                                format!("[{:?}]", w.severity),
+                                            );
+                                            if ui
+                                                .small_button(&w.file)
+                                                .on_hover_text("Filter by file")
+                                                .clicked()
+                                            {
+                                                self.diagnostics_file_filter = w.file.clone();
+                                            }
+                                            if let Some(line) = w.line {
+                                                ui.weak(format!("L{line}"));
+                                            }
+                                            ui.label(&w.message);
+                                            if let Some(loc) = w.location_nm
+                                                && ui
+                                                    .add_enabled(
+                                                        has_board,
+                                                        egui::Button::new("Jump").small(),
+                                                    )
+                                                    .clicked()
+                                            {
+                                                jump_target = Some(loc);
+                                            }
+                                        });
+                                    }
+                                    if !any {
+                                        ui.weak("No matching warnings.");
+                                    }
+                                });
                         }
-                    });
+                    }
                 });
             if let Some(pt) = jump_target {
                 self.jump_camera_to(pt);
+            }
+            if let Some(act) = drawer_preflight_action {
+                self.apply_preflight_action(act);
             }
         }
 
@@ -1445,6 +1809,7 @@ impl GerberKitApp {
                                 board,
                                 &mut self.layer_displays,
                                 &mut self.expanded_layers,
+                                &mut self.collapsed_layer_groups,
                                 self.solo_layer,
                                 &mut self.nc_sources,
                                 &mut self.format_popover_layer,

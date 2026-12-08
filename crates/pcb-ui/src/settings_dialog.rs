@@ -405,30 +405,23 @@ pub fn show_settings_dialog(
         .with_title("Settings")
         .with_inner_size([760.0, 560.0])
         .with_min_inner_size([600.0, 420.0]);
-    if let Some(outer) = ctx.input(|i| i.viewport().outer_rect) {
-        let pos = egui::pos2(outer.center().x - 380.0, outer.center().y - 280.0);
-        builder = builder.with_position(pos);
-    }
+    let center = ctx
+        .input(|i| i.viewport().outer_rect)
+        .unwrap_or_else(|| ctx.content_rect())
+        .center();
+    builder = builder.with_position(egui::pos2(
+        (center.x - 380.0).max(16.0),
+        (center.y - 280.0).max(16.0),
+    ));
 
     ctx.show_viewport_immediate(
         egui::ViewportId::from_hash_of("gerberkit_settings_viewport"),
         builder,
-        |ui, class| {
-            if class == egui::ViewportClass::Immediate {
-                if ui.ctx().input(|i| i.viewport().close_requested()) {
-                    open = false;
-                }
-                render_panels(ui);
-            } else {
-                egui::Window::new("Settings")
-                    .open(&mut open)
-                    .collapsible(false)
-                    .resizable(true)
-                    .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-                    .default_size([760.0, 560.0])
-                    .min_size([600.0, 420.0])
-                    .show(ui.ctx(), |ui| render_panels(ui));
+        |ui, _class| {
+            if ui.ctx().input(|i| i.viewport().close_requested()) {
+                open = false;
             }
+            render_panels(ui);
         },
     );
 

@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`pcb-drc` (Milestone 1.5 — CAM Intake Pre-Flight Audit):** New pure-Rust audit crate (`PF001`–`PF020`) checking outline presence/closure, drill registration & scale mismatches, layer extents outside profile, `%TF.SameCoordinates` GUID mismatches, negative copper without closed profile, missing solder mask / drills, truncated files, zero-size physical apertures, self-intersecting cut-ins, painted pads, duplicate layer roles, empty physical layers, comment-only (`TOOL-SELECT NO`) and zero-diameter drill tools, inferred Excellon formats, unclassified layers, legacy `%IPNEG*%` image polarity, and misaligned IPC-D-356 netlists. Integrated into `pcb-ui` with background-thread execution, automatic re-run on merges and live Excellon format overrides, dismissible viewport banner, status-bar pill, `Tools → Pre-Flight Audit`, and a two-tab bottom drawer (`Pre-Flight` | `Parse Warnings`) with click-to-expand explanations, click-to-jump, and `Fix NC Format` / solo `Focus Layer` quick actions.
+- **`pcb-diff` (Milestone 1.5 — Gerber Revision Diff):** Automated Old ↔ New layer matching, GPU Overlay & A/B Blink diff rendering, snap alignment, background `i_overlay` vector XOR change clustering (`N`/`P` navigation), and drill diff summary.
+- **Unified Multi-Source Import Dialog (`pcb-ui`):** Single `File → Import...` (`Ctrl+O`) workflow supporting files, folders, `.zip` archives, and netlists with `Replace`, `Append`, `OverwriteMatching`, and `Diff` modes.
 - Repository open-source readiness: official `AGPL-3.0-only` `LICENSE`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `CHANGELOG.md`, `.editorconfig`, GitHub Actions CI workflow, issue/PR templates, and Dependabot configuration.
 
 ## [0.1.0] — Milestone 1

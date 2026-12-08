@@ -95,6 +95,7 @@ impl GerberKitApp {
                     .netlist
                     .as_ref()
                     .map(NetlistSpatialIndex::from_netlist);
+                let preflight_report = pcb_drc::run_preflight(&board, &spatial_indices);
 
                 // Resolve Import Dialog New <-> Old links (keyed by parsed new layer index)
                 let mut diff_links: HashMap<usize, Option<usize>> = HashMap::new();
@@ -133,6 +134,7 @@ impl GerberKitApp {
                     companion: plan.companion.clone(),
                     mode,
                     diff_links,
+                    preflight_report,
                 }
             });
             let _ = tx.send(result);
@@ -232,6 +234,10 @@ impl GerberKitApp {
                     self.layer_displays = layer_displays;
                     self.spatial_indices = done.spatial_indices;
                     self.netlist_index = done.netlist_index;
+                    self.preflight_report = Some(done.preflight_report);
+                    self.preflight_banner_dismissed_gen = None;
+                    self.preflight_selected_row = None;
+                    self.collapsed_layer_groups.clear();
                     self.selected_net = None;
                     self.nc_sources = done.nc_sources;
                     self.companion = done.companion;
@@ -296,6 +302,10 @@ impl GerberKitApp {
                         .netlist
                         .as_ref()
                         .map(NetlistSpatialIndex::from_netlist);
+                    self.preflight_report =
+                        Some(pcb_drc::run_preflight(board, &self.spatial_indices));
+                    self.preflight_banner_dismissed_gen = None;
+                    self.preflight_selected_row = None;
                     if !report.overwritten_indices.is_empty() {
                         self.clear_selection_and_tools();
                         self.format_popover_layer = None;
@@ -375,6 +385,11 @@ impl GerberKitApp {
                             };
                             remap_opt(&mut self.solo_layer);
                             remap_opt(&mut self.format_popover_layer);
+                            let report = pcb_drc::run_preflight(board, &self.spatial_indices);
+                            if !report.is_clean() {
+                                self.preflight_banner_dismissed_gen = None;
+                            }
+                            self.preflight_report = Some(report);
                             self.clear_selection_and_tools();
                             self.board_gen = self.board_gen.wrapping_add(1);
                         }
@@ -464,6 +479,11 @@ impl GerberKitApp {
                             if let Some(rev) = self.layer_revs.get_mut(layer_idx) {
                                 *rev = rev.wrapping_add(1);
                             }
+                            let report = pcb_drc::run_preflight(board, &self.spatial_indices);
+                            if !report.is_clean() {
+                                self.preflight_banner_dismissed_gen = None;
+                            }
+                            self.preflight_report = Some(report);
                             self.clear_selection_and_tools();
                         }
                     }

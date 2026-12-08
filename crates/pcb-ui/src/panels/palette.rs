@@ -63,17 +63,13 @@ pub fn show_command_palette(
                 || "gerber".contains(&q_low)
                 || "folder".contains(&q_low)
                 || "zip".contains(&q_low))
-                && ui
-                    .selectable_label(false, "[Action] Import... (Ctrl+O)")
-                    .clicked()
+                && palette_row(ui, "Action", "Import... (Ctrl+O)")
             {
                 action = Some(PaletteAction::OpenImport);
             }
             if board.is_some()
                 && (q_low.is_empty() || "diff".contains(&q_low) || "compare".contains(&q_low))
-                && ui
-                    .selectable_label(false, "[Action] Compare Revisions / Diff...")
-                    .clicked()
+                && palette_row(ui, "Action", "Compare Revisions / Diff...")
             {
                 action = Some(PaletteAction::OpenDiff);
             }
@@ -81,9 +77,7 @@ pub fn show_command_palette(
                 || "settings".contains(&q_low)
                 || "preferences".contains(&q_low)
                 || "config".contains(&q_low))
-                && ui
-                    .selectable_label(false, "[Action] Open Settings (Ctrl+,)")
-                    .clicked()
+                && palette_row(ui, "Action", "Open Settings (Ctrl+,)")
             {
                 action = Some(PaletteAction::OpenSettings);
             }
@@ -93,7 +87,8 @@ pub fn show_command_palette(
                 && let Some(pt) = parse_coord_query(q, units.primary)
             {
                 let label = format!("Jump to {}", units.format_point(pt));
-                if ui.button(label).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if palette_row(ui, "Coord", &label) || ui.input(|i| i.key_pressed(egui::Key::Enter))
+                {
                     action = Some(PaletteAction::JumpToPoint(pt));
                 }
             }
@@ -111,10 +106,7 @@ pub fn show_command_palette(
                                 || layer.name.to_ascii_lowercase().contains(&q_low)
                                 || layer.source_filename.to_ascii_lowercase().contains(&q_low)
                             {
-                                if ui
-                                    .selectable_label(false, format!("[Layer] {}", layer.name))
-                                    .clicked()
-                                {
+                                if palette_row(ui, "Layer", &layer.name) {
                                     action = Some(PaletteAction::FocusLayer(li));
                                 }
                                 shown += 1;
@@ -136,11 +128,9 @@ pub fn show_command_palette(
                                 if let Some(name) = board.interner.resolve(net.name)
                                     && name.to_ascii_lowercase().contains(&q_low)
                                 {
-                                    let label = format!(
-                                        "[IPC Net] {name} ({} nodes)",
-                                        net.padstack_indices.len()
-                                    );
-                                    if ui.selectable_label(false, label).clicked() {
+                                    let label =
+                                        format!("{name} ({} nodes)", net.padstack_indices.len());
+                                    if palette_row(ui, "IPC Net", &label) {
                                         action = Some(PaletteAction::SelectNet(ni as u32));
                                     }
                                     shown += 1;
@@ -172,8 +162,8 @@ pub fn show_command_palette(
                                             .get(ps.net_idx as usize)
                                             .and_then(|n| board.interner.resolve(n.name))
                                             .unwrap_or("?");
-                                        let label = format!("[IPC Pin] {full_pin} ({net_s})");
-                                        if ui.selectable_label(false, label).clicked() {
+                                        let label = format!("{full_pin} ({net_s})");
+                                        if palette_row(ui, "IPC Pin", &label) {
                                             action = Some(PaletteAction::JumpToPoint(
                                                 nl.registered_position(ps),
                                             ));
@@ -195,30 +185,30 @@ pub fn show_command_palette(
                                         continue;
                                     }
                                     let meta = board.meta.get(prim.meta_id);
-                                    let mut matched_label: Option<String> = None;
+                                    let mut matched: Option<(&'static str, String)> = None;
                                     if let Some(cs) = meta.component_ref
                                         && let Some(c) = board.interner.resolve(cs)
                                         && c.to_ascii_lowercase().contains(&q_low)
                                     {
-                                        matched_label =
-                                            Some(format!("[Comp] {c} ({})", layer.name));
+                                        matched =
+                                            Some(("Component", format!("{c} ({})", layer.name)));
                                     } else if let NetRef::Nets(syms) = &meta.nets {
                                         for &s in syms {
                                             if let Some(n) = board.interner.resolve(s)
                                                 && n.to_ascii_lowercase().contains(&q_low)
                                             {
-                                                matched_label =
-                                                    Some(format!("[Net] {n} ({})", layer.name));
+                                                matched =
+                                                    Some(("Net", format!("{n} ({})", layer.name)));
                                                 break;
                                             }
                                         }
                                     }
 
-                                    if let Some(label) = matched_label
+                                    if let Some((cat, label)) = matched
                                         && let Some(bb) =
                                             pcb_geom::compute_primitive_bbox(prim, layer)
                                     {
-                                        if ui.selectable_label(false, label).clicked() {
+                                        if palette_row(ui, cat, &label) {
                                             action = Some(PaletteAction::SelectFeature(
                                                 li,
                                                 pi,
@@ -246,6 +236,71 @@ pub fn show_command_palette(
         *open = keep_open;
     }
     action
+}
+
+/// Full-width clickable Command Palette row with a crisp primary label and right-aligned rounded category pill.
+fn palette_row(ui: &mut egui::Ui, category: &str, label: &str) -> bool {
+    let row_h = 24.0;
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), row_h),
+        egui::Sense::click(),
+    );
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(4),
+                ui.visuals().widgets.hovered.weak_bg_fill,
+            );
+        }
+        let inner = rect.shrink2(egui::vec2(6.0, 2.0));
+        let cy = inner.center().y;
+
+        // Right-aligned category pill
+        let cat_col = ui.visuals().text_color().gamma_multiply(0.82);
+        let cat_g = ui.painter().layout_no_wrap(
+            category.to_owned(),
+            egui::FontId::proportional(10.5),
+            cat_col,
+        );
+        let pill_w = cat_g.size().x + 10.0;
+        let pill_h = 16.0;
+        let pill_rect = egui::Rect::from_min_size(
+            egui::pos2(inner.right() - pill_w, cy - pill_h * 0.5),
+            egui::vec2(pill_w, pill_h),
+        );
+        ui.painter().rect(
+            pill_rect,
+            egui::CornerRadius::same(4),
+            ui.visuals().widgets.inactive.weak_bg_fill,
+            ui.visuals().widgets.noninteractive.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().galley(
+            egui::pos2(
+                pill_rect.center().x - cat_g.size().x * 0.5,
+                pill_rect.center().y - cat_g.size().y * 0.5,
+            ),
+            cat_g,
+            cat_col,
+        );
+
+        // Left-aligned primary label
+        let fg = ui.visuals().strong_text_color();
+        let max_label_w = (pill_rect.left() - inner.left() - 8.0).max(40.0);
+        let mut job = egui::text::LayoutJob::simple_singleline(
+            label.to_owned(),
+            egui::FontId::proportional(12.5),
+            fg,
+        );
+        job.wrap.max_width = max_label_w;
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        let lg = ui.painter().layout_job(job);
+        ui.painter()
+            .galley(egui::pos2(inner.left(), cy - lg.size().y * 0.5), lg, fg);
+    }
+    resp.clicked()
 }
 
 fn parse_coord_query(q: &str, default_unit: DisplayUnit) -> Option<PointNm> {

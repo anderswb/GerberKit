@@ -39,8 +39,9 @@ pub fn reconstruct_board_profile(
     }
 
     let mut open_chains = 0usize;
+    let mut first_open_endpoint: Option<PointNm> = None;
     if !loose_segments.is_empty() {
-        let (chained_closed, open_count) =
+        let (chained_closed, open_count, open_pt) =
             chain_segments_into_loops(loose_segments.clone(), PROFILE_SNAP_TOL_NM);
         if chained_closed
             .iter()
@@ -48,16 +49,19 @@ pub fn reconstruct_board_profile(
         {
             closed_loops.extend(chained_closed);
             open_chains = open_count;
+            first_open_endpoint = open_pt;
         } else {
             // Retry with a slightly looser 50 µm snap tolerance for imperial/metric rounding gaps
-            let (fallback_closed, fallback_open) =
+            let (fallback_closed, fallback_open, fallback_pt) =
                 chain_segments_into_loops(loose_segments, PROFILE_FALLBACK_SNAP_TOL_NM);
             if !fallback_closed.is_empty() {
                 closed_loops.extend(fallback_closed);
                 open_chains = fallback_open;
+                first_open_endpoint = fallback_pt;
             } else {
                 closed_loops.extend(chained_closed);
                 open_chains = open_count;
+                first_open_endpoint = open_pt;
             }
         }
     }
@@ -72,7 +76,7 @@ pub fn reconstruct_board_profile(
                 message: format!(
                     "Board outline has {open_chains} unclosed chain(s); no closed board profile found"
                 ),
-                location_nm: None,
+                location_nm: first_open_endpoint,
             });
         }
         return None;
@@ -223,11 +227,12 @@ fn collect_outline_geometry(
 fn chain_segments_into_loops(
     mut segs: Vec<ContourSegment>,
     snap_tol_nm: i64,
-) -> (Vec<Contour>, usize) {
+) -> (Vec<Contour>, usize, Option<PointNm>) {
     let tol_sq = i128::from(snap_tol_nm) * i128::from(snap_tol_nm);
     let mut used = vec![false; segs.len()];
     let mut closed = Vec::new();
     let mut open_count = 0usize;
+    let mut first_open_endpoint: Option<PointNm> = None;
 
     for start_idx in 0..segs.len() {
         if used[start_idx] {
@@ -277,6 +282,9 @@ fn chain_segments_into_loops(
             } else {
                 // Could not close this chain
                 open_count += 1;
+                if first_open_endpoint.is_none() {
+                    first_open_endpoint = Some(chain_end);
+                }
                 break;
             }
         }
@@ -284,7 +292,7 @@ fn chain_segments_into_loops(
 
     // Silence unused-mut lint on segs
     segs.clear();
-    (closed, open_count)
+    (closed, open_count, first_open_endpoint)
 }
 
 fn seg_start(s: ContourSegment) -> PointNm {

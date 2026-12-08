@@ -4,6 +4,7 @@ members = [
     "crates/pcb-ir",
     "crates/pcb-geom",
     "crates/pcb-diff",
+    "crates/pcb-drc",
     "crates/pcb-import",
     "crates/pcb-render",
     "crates/pcb-ui",
@@ -24,6 +25,7 @@ categories = ["visualization", "graphics", "science"]
 pcb-ir = { path = "crates/pcb-ir" }
 pcb-geom = { path = "crates/pcb-geom" }
 pcb-diff = { path = "crates/pcb-diff" }
+pcb-drc = { path = "crates/pcb-drc" }
 pcb-import = { path = "crates/pcb-import" }
 pcb-render = { path = "crates/pcb-render" }
 

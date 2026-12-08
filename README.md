@@ -28,8 +28,10 @@ gerberkit/
 ├── crates/
 │   ├── pcb-ir/        # Canonical Board IR (i64 nm coords, lossless contours, LogicalNetlist)
 │   ├── pcb-geom/      # Shared 2D geometry, i_overlay normalization, R-trees, snapping
+│   ├── pcb-diff/      # Gerber revision diffing (layer matching, i_overlay vector XOR, drill diff)
+│   ├── pcb-drc/       # CAM intake Pre-Flight Audit (PF001–PF020) and future geometric DRC engine
 │   ├── pcb-import/    # Multi-format CAM & netlist parsers, staging, and .zip/folder loader
-│   ├── pcb-render/    # wgpu 2D hybrid SDF + mesh renderer & Realistic 2D preview
+│   ├── pcb-render/    # wgpu 2D hybrid SDF + mesh renderer, Realistic 2D preview, & Diff overlay
 │   └── pcb-ui/        # Native eframe/egui desktop app (builds the `gerberkit` binary)
 ├── docs/              # Architecture specs, planned feature specs, and sample catalogs
 ├── scripts/           # Python scripts to fetch, repackage, and inspect vendor sample archives
@@ -74,6 +76,8 @@ cargo build --release --bin gerberkit
 | :--- | :--- |
 | `crates/pcb-ir` | Unified Board IR (`i64` nm coordinates, interned symbols, deduplicated X2/X3 metadata, lossless contours, stackup, transforms, blocks, and format-agnostic `LogicalNetlist` + `NetlistExtras`) |
 | `crates/pcb-geom` | Shared 2D geometry & spatial engine (`i128` predicates, `i_overlay` `i64 ↔ i32` rebasing & two-step `G36/G37` normalization, `rstar` R-trees, `NetlistSpatialIndex`, ratsnest MST, vector-histogram registration, polarity-aware hit-testing, magnetic snapping, pairwise edge-to-edge gap) |
+| `crates/pcb-diff` | Gerber revision diff engine: automated Old ↔ New layer pairing, drill diameter/hit diffing, and `i_overlay` vector XOR change clustering (`DiffRegion`s) |
+| `crates/pcb-drc` | Pure, deterministic CAM Intake Pre-Flight Audit (`PF001`–`PF020`: outline closure, drill registration/scale, extents, `SameCoordinates` GUID, negative copper, stackup completeness, truncation, painted pads, implicit/zero-dia drill tools, `%IPNEG*%`, netlist alignment) and future geometric DRC engine |
 | `crates/pcb-import` | Byte-oriented parsers for Gerber RS-274X/X2/X3, Cadence Allegro `.art`/sidecars, `.gbrjob`, Excellon/XNC/`.rou`, Pick-and-Place centroids, and IPC-D-356/356A/356B netlists + `.zip`/folder loader |
 | `crates/pcb-render` | `wgpu` 2D hybrid renderer (single-pass reverse-order `Stencil8` `1×` interactive / `4×` MSAA settled SDF + instanced macro/region pass, Realistic 2D PCB Preview channel-packed shader, Morton spatial chunking, cached blit, headless snapshot harness) |
 | `crates/pcb-ui` | Native `eframe`/`egui` desktop app (`gerberkit`) with classic menu bar, Hybrid Workbench layout (Layers, Drills & Apertures, Nets & Test Points, Inspector with IPC-356 cross-referencing), Realistic 2D PCB Preview, test-point/ratsnest overlay, Import Review Dialog, and `config.toml` |
@@ -87,11 +91,9 @@ cargo build --release --bin gerberkit
 - **[Milestone 1 Specification (v0.1)](docs/MILESTONE_1.md)** *(Implemented)* — Detailed specification for the importer, shared geometry engine, single-pass reverse-order `Stencil8` `wgpu` renderer, and desktop UI.
 - **[IPC-D-356 / 356A / 356B Netlist Importer Specification](docs/IPC356_SPEC.md)** *(Implemented)* — Tolerant 3-level parser for all three IPC-D-356 revisions and EDA dialects, format-agnostic `LogicalNetlist` IR, spatial registration, and desktop UI integration.
 - **[User Settings Specification](docs/SETTINGS_SPEC.md)** *(Implemented)* — Persistent `config.toml` preferences, appearance, viewport/grid defaults, layer palette, and customizable keyboard shortcuts.
+- **[Gerber Revision Diff Specification](docs/DIFF_SPEC.md)** *(Implemented — Milestone 1.5)* — Single-pass GPU Overlay & A/B Blink diffing, board alignment, `i_overlay` vector XOR change detection (`N`/`P` navigation), and drill/layer summary diff.
+- **[CAM Intake Pre-Flight Audit Specification](docs/PREFLIGHT_SPEC.md)** *(Implemented — Milestone 1.5)* — Load-time structural, registration, stackup, and CAM hygiene audit (`PF001`–`PF020`) in `crates/pcb-drc` with live UI banner, status pill, and quick actions.
 - **[GUI Design Mockups](docs/mockups/README.md)** — Exploratory HTML layout reference (Concept D · Hybrid Workbench).
-
-### Planned / Upcoming Specifications (Milestone 1.5)
-- **[CAM Intake Pre-Flight Audit Specification](docs/PREFLIGHT_SPEC.md)** *(Planned — `crates/pcb-drc` not yet created)* — Load-time structural, registration, stackup, and CAM hygiene audit (`PF001`–`PF014`).
-- **[Gerber Revision Diff Specification](docs/DIFF_SPEC.md)** *(Planned — `crates/pcb-diff` not yet created)* — Single-pass GPU Overlay & A/B Blink diffing, board alignment, `i_overlay` vector XOR change detection (`N`/`P` navigation), and drill/layer summary diff.
 
 ### Test Corpus & Sample Catalogs
 - **[Importer & Pre-Flight Corpus Test Harness Specification](docs/CORPUS_TEST_SPEC.md)** *(Implemented)* — Data-driven JSON expectation manifests in [`tests/corpus/`](tests/README.md), triage runner, and Cargo regression tests against real vendor EVMs.

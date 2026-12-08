@@ -1,6 +1,6 @@
 # CAM Intake Pre-Flight Audit Specification (Milestone 1.5)
 
-**Status:** Planned (not yet implemented — `crates/pcb-drc` does not exist yet)  
+**Status:** Implemented (Milestone 1.5)  
 **Parent Document**: [SPEC.md](./SPEC.md)
 
 ---
@@ -11,7 +11,7 @@ Provide an automated, load-time **CAM Intake Pre-Flight Audit** that catches the
 
 **In Scope (Milestone 1.5):**
 - Introduce the **`crates/pcb-drc`** crate with a `preflight` module depending strictly on `pcb-ir` and `pcb-geom` (plus `rayon`), with zero GPU or UI dependencies so `pcb-ui` and the future `pcb-cli` share one canonical engine.
-- Fast structural, registration, stackup, and Gerber/Excellon hygiene checks (`PF001`–`PF014`) completing in `< 25 ms` on dense multi-layer boards.
+- Fast structural, registration, stackup, and Gerber/Excellon hygiene checks (`PF001`–`PF020`) completing in `< 25 ms` on dense multi-layer boards.
 - Non-blocking execution on the background import thread, automatic re-evaluation on live Excellon format overrides and incremental layer merges, and manual re-run via `Tools → Pre-Flight Audit`.
 - Interactive UI surfacing: slim dismissible viewport banner, status-bar badge, and a two-tab bottom drawer (`Pre-Flight` | `Parse Warnings`) with click-to-jump, feature highlighting, and contextual quick actions.
 
@@ -66,6 +66,12 @@ pub enum PreflightRuleId {
     PF012PaintedPadsDetected,
     PF013DuplicateLayerRole,
     PF014EmptyPhysicalLayer,
+    PF015ImplicitDrillTools,
+    PF016ZeroDiameterDrillTool,
+    PF017InferredExcellonFormat,
+    PF018UnclassifiedLayer,
+    PF019LegacyNegativeImagePolarity,
+    PF020MisalignedNetlist,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,7 +125,7 @@ Findings are sorted deterministically: `Error` → `Warning` → `Info`, then by
 |---|---|---|---|
 | **PF003** | **Drill Registration / Scale Mismatch** | `Error` | Compares each `LayerRole::Drill` layer's `bbox` against the reference board envelope (`BoardProfile` bbox if closed, else union of `Copper` bboxes). Fires when any of the following hold: (a) drill bbox does not intersect the reference envelope expanded by `2 mm`, (b) drill bbox width or height exceeds `2.5×` the reference envelope (classic `mm`/`in` or missing-decimal scale blowup), or (c) drill bbox spans `< 0.1×` of reference envelope while containing `>= 10` hits (classic `10×` shrink from wrong `int:dec` or `LZ`/`TZ`). Attaches `PreflightQuickAction::OpenExcellonFormatOverride { layer_idx }`. |
 | **PF004** | **Layer Extents Outside Profile** | `Warning` | When a closed `BoardProfile` exists, checks each physical imaging layer (`Copper`, `SolderMask`, `Paste`, `Silkscreen`). Fires if its `bbox` extends more than `2.0 mm` outside the profile bbox (excluding intentionally panelized/legend drawing layers). Reports the farthest out-of-bounds corner as `location_nm` and attaches `FocusLayer`. |
-| **PF005** | **Mismatched `%TF.SameCoordinates` GUID** | `Warning` | If two or more Gerber layers declare `%TF.SameCoordinates,<GUID>*` and their GUIDs disagree, warns that files may come from different EDA export revisions or coordinate origins. *(Requires storing optional `same_coordinates_guid: Option<String>` on `pcb_ir::Layer` during Gerber X2 parsing.)* |
+| **PF005** | **Mismatched `%TF.SameCoordinates` GUID** | `Warning` | If two or more Gerber layers declare `%TF.SameCoordinates,<GUID>*` and their GUIDs disagree, warns that files may come from different EDA export revisions or coordinate origins. *(Uses `same_coordinates_id: Option<SymbolId>` stored on `pcb_ir::Layer` during Gerber X2 parsing.)* |
 
 ### 4.3 Stackup Completeness & Polarity
 
@@ -139,6 +145,12 @@ Findings are sorted deterministically: `Error` → `Warning` → `Info`, then by
 | **PF010** | **Zero-Size Aperture on Physical Layer** | `Warning` | Synthesizes `WarningCategory::ZeroSizeAperture` warnings (already guarded so `Outline`/`Component`/`VScore`/`Drawing` layers never false-positive), grouping per layer with count and first `location_nm`. |
 | **PF011** | **Self-Intersecting `G36/G37` Cut-In** | `Warning` | Synthesizes `WarningCategory::SelfIntersectingCutIn` warnings with jumpable `location_nm`. |
 | **PF012** | **Painted Pads Heuristic** | `Info` | Scans `Copper` layers for legacy "painted" (stroked-fill) pads: clusters of `>= 4` parallel, closely-spaced `TraceSegment`s of identical width whose bounding box is compact (`<= 5 mm × 5 mm`) and overlaps a `SolderMask` opening (when mask is present). Capped at reporting up to 20 sample locations per layer to keep memory and runtime bounded. |
+| **PF015** | **Comment-Only Drill Tools (`TOOL-SELECT NO`)** | `Warning` | Synthesizes `WarningCategory::ImplicitDrillTools` when an Excellon drill file omits standard `TnnC<dia>` / `Tnn` tool calls and relies on `; Holesize` header comments + implicit/`M00` tool stepping. Recommends re-exporting with Auto Tool Select (`TOOL-SELECT YES`) for reliable automated fab intake. |
+| **PF016** | **Zero-Diameter Drill Tool** | `Warning` | Flags drill layers containing `DrillHit`/`DrillSlot` primitives with `diameter <= 0`, jumping to the first zero-diameter hole. |
+| **PF017** | **Inferred Excellon Format** | `Warning` | Synthesizes `WarningCategory::InferredFormat` when an Excellon file lacks explicit decimals/format headers and forces format guessing, attaching `OpenExcellonFormatOverride`. |
+| **PF018** | **Unclassified Layer** | `Info` | In multi-file packages, flags non-empty layers with `LayerRole::Unknown` and attaches `FocusLayer`. |
+| **PF019** | **Legacy Negative Image Polarity (`%IPNEG*%`)** | `Warning` | Flags layers using deprecated Gerber `%IPNEG*%` image polarity (`image_polarity == Polarity::Clear`). |
+| **PF020** | **Misaligned IPC-D-356 Netlist** | `Warning` | Samples up to 200 registered netlist padstacks against copper/drill spatial indices (`0.25 mm` tolerance) and warns if `< 50%` align. |
 
 ---
 

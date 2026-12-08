@@ -70,6 +70,7 @@ pub enum WarningCategory {
     ProfileGap,
     ZeroSizeAperture,
     SelfIntersectingCutIn,
+    ImplicitDrillTools,
     InferredFormat,
     Classification,
     Config,

@@ -736,8 +736,18 @@ pub fn show_diff_controls_bar(
         } else {
             format!("{total}Δ")
         };
+        let nav_text = if session.changes_drawer_open {
+            egui::RichText::new(nav_label)
+                .strong()
+                .color(ui.visuals().selection.stroke.color)
+        } else {
+            egui::RichText::new(nav_label).strong()
+        };
         if ui
-            .selectable_label(session.changes_drawer_open, nav_label)
+            .add(
+                egui::Button::selectable(session.changes_drawer_open, nav_text)
+                    .wrap_mode(egui::TextWrapMode::Extend),
+            )
             .on_hover_text("Toggle Changes list drawer")
             .clicked()
         {
@@ -797,18 +807,6 @@ pub fn show_diff_layers_panel(
     let mut actions = Vec::new();
 
     ui.strong("Diff Layers");
-
-    // Global Old / New / Overlay / Diff Only switcher right inside the Layers panel
-    ui.horizontal_wrapped(|ui| {
-        for &mode in DiffViewMode::ALL {
-            let active = session.style.blink_override.is_none() && session.global_mode == mode;
-            if ui.selectable_label(active, mode.label()).clicked() {
-                session.global_mode = mode;
-                session.auto_blink_hz = None;
-                session.style.blink_override = None;
-            }
-        }
-    });
 
     // Quick visibility presets
     let has_linked = session
@@ -948,13 +946,14 @@ pub fn show_diff_layers_panel(
                 // Status pill + per-pair mode override right-aligned
                 let dark = ui.visuals().dark_mode;
                 let sem = DiffSemanticColors::for_theme(dark);
+                let muted_badge_col = ui.visuals().text_color().gamma_multiply(0.65);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     match pair.kind {
                         LayerPairKind::OnlyInA { .. } => {
-                            ui.colored_label(sem.only_old, "Only Old");
+                            ui.colored_label(muted_badge_col, "Only Old");
                         }
                         LayerPairKind::OnlyInB { .. } => {
-                            ui.colored_label(sem.only_new, "Only New");
+                            ui.colored_label(muted_badge_col, "Only New");
                         }
                         LayerPairKind::Matched { .. } => {
                             match session.layer_results.get(&pair.id).map(|r| &r.status) {
@@ -965,7 +964,11 @@ pub fn show_diff_layers_panel(
                                     ui.colored_label(sem.added, "Identical");
                                 }
                                 Some(LayerDiffStatus::Changed { region_count, .. }) => {
-                                    ui.colored_label(sem.modified, format!("{region_count}Δ"));
+                                    ui.label(
+                                        egui::RichText::new(format!("{region_count}Δ"))
+                                            .strong()
+                                            .color(sem.modified),
+                                    );
                                 }
                                 Some(LayerDiffStatus::Error(err)) => {
                                     ui.colored_label(sem.removed, "Err").on_hover_text(err);
@@ -1253,7 +1256,8 @@ pub fn show_changes_drawer(
         })
         .collect();
 
-    let sem = DiffSemanticColors::for_theme(ui.visuals().dark_mode);
+    let dark = ui.visuals().dark_mode;
+    let sem = DiffSemanticColors::for_theme(dark);
     if rows.is_empty() {
         if session.worker_running {
             ui.weak("Computing exact vector XOR diff…");
@@ -1263,15 +1267,75 @@ pub fn show_changes_drawer(
         return actions;
     }
 
+    // Aligned column header
+    let muted_hdr = ui.visuals().text_color().gamma_multiply(0.75);
+    let col_delta = 52.0;
+    let col_layer = 210.0;
+    let col_loc = 190.0;
+    {
+        let (hdr_rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
+        let x0 = hdr_rect.left() + 6.0;
+        let cy = hdr_rect.center().y;
+        let paint_hdr = |x: f32, text: &str| {
+            let g = ui.painter().layout_no_wrap(
+                text.to_owned(),
+                egui::FontId::proportional(11.0),
+                muted_hdr,
+            );
+            ui.painter()
+                .galley(egui::pos2(x, cy - g.size().y * 0.5), g, muted_hdr);
+        };
+        paint_hdr(x0, "Delta");
+        paint_hdr(x0 + col_delta, "Layer");
+        paint_hdr(x0 + col_delta + col_layer, "Location");
+        paint_hdr(x0 + col_delta + col_layer + col_loc, "Area");
+    }
+
     egui::ScrollArea::vertical()
+        .id_salt(egui::IdSalt::new("diff_changes_scroll"))
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
             for (pid, rid, pair_label, kind, center, bbox, area_nm2) in rows {
                 let selected = session.selected_region == Some((pid, rid));
-                let (badge, col) = match kind {
-                    DiffRegionKind::Added => ("[ADD]", sem.added),
-                    DiffRegionKind::Removed => ("[DEL]", sem.removed),
-                    DiffRegionKind::Modified => ("[MOD]", sem.modified),
+                let (badge, p_fill, p_stroke, p_text) = match (kind, dark) {
+                    (DiffRegionKind::Added, true) => (
+                        "ADD",
+                        Color32::from_rgb(20, 66, 36),
+                        Color32::from_rgb(46, 160, 86),
+                        Color32::from_rgb(134, 239, 172),
+                    ),
+                    (DiffRegionKind::Added, false) => (
+                        "ADD",
+                        Color32::from_rgb(220, 252, 231),
+                        Color32::from_rgb(34, 197, 94),
+                        Color32::from_rgb(21, 128, 61),
+                    ),
+                    (DiffRegionKind::Removed, true) => (
+                        "DEL",
+                        Color32::from_rgb(82, 26, 30),
+                        Color32::from_rgb(175, 58, 66),
+                        Color32::from_rgb(255, 150, 150),
+                    ),
+                    (DiffRegionKind::Removed, false) => (
+                        "DEL",
+                        Color32::from_rgb(254, 226, 226),
+                        Color32::from_rgb(239, 68, 68),
+                        Color32::from_rgb(153, 27, 27),
+                    ),
+                    (DiffRegionKind::Modified, true) => (
+                        "MOD",
+                        Color32::from_rgb(78, 56, 18),
+                        Color32::from_rgb(180, 132, 36),
+                        Color32::from_rgb(255, 214, 110),
+                    ),
+                    (DiffRegionKind::Modified, false) => (
+                        "MOD",
+                        Color32::from_rgb(254, 243, 199),
+                        Color32::from_rgb(217, 119, 6),
+                        Color32::from_rgb(146, 64, 14),
+                    ),
                 };
                 let area_str = match units.primary {
                     DisplayUnit::Mm => format!("{:.4} mm²", (area_nm2 as f64) / 1.0e12),
@@ -1279,14 +1343,103 @@ pub fn show_changes_drawer(
                         format!("{:.2} mil²", (area_nm2 as f64) / (25_400.0 * 25_400.0))
                     }
                 };
-                let text = format!(
-                    "{badge} {pair_label}  {}  {area_str}",
-                    units.format_point(center),
+                let loc_str = units.format_point(center);
+
+                let (rect, resp) = ui.allocate_exact_size(
+                    egui::vec2(ui.available_width(), 24.0),
+                    egui::Sense::click(),
                 );
-                if ui
-                    .selectable_label(selected, egui::RichText::new(text).color(col))
-                    .clicked()
-                {
+                if ui.is_rect_visible(rect) {
+                    if selected {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::CornerRadius::same(4),
+                            ui.visuals().selection.bg_fill,
+                        );
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(
+                            rect,
+                            egui::CornerRadius::same(4),
+                            ui.visuals().widgets.hovered.weak_bg_fill,
+                        );
+                    }
+                    let x0 = rect.left() + 6.0;
+                    let cy = rect.center().y;
+                    let fg = if selected {
+                        ui.visuals().selection.stroke.color
+                    } else {
+                        ui.visuals().strong_text_color()
+                    };
+                    let fg_sub = if selected {
+                        ui.visuals().selection.stroke.color.gamma_multiply(0.85)
+                    } else {
+                        ui.visuals().text_color()
+                    };
+
+                    // Rounded Delta pill
+                    let pill_rect =
+                        egui::Rect::from_min_size(egui::pos2(x0, cy - 8.0), egui::vec2(40.0, 16.0));
+                    ui.painter().rect(
+                        pill_rect,
+                        egui::CornerRadius::same(4),
+                        p_fill,
+                        egui::Stroke::new(1.0, p_stroke),
+                        egui::StrokeKind::Inside,
+                    );
+                    let pg = ui.painter().layout_no_wrap(
+                        badge.to_owned(),
+                        egui::FontId::proportional(10.5),
+                        p_text,
+                    );
+                    ui.painter().galley(
+                        egui::pos2(
+                            pill_rect.center().x - pg.size().x * 0.5,
+                            pill_rect.center().y - pg.size().y * 0.5,
+                        ),
+                        pg,
+                        p_text,
+                    );
+
+                    // Layer column
+                    let mut ljob = egui::text::LayoutJob::simple_singleline(
+                        pair_label,
+                        egui::FontId::proportional(12.0),
+                        fg,
+                    );
+                    ljob.wrap.max_width = col_layer - 10.0;
+                    ljob.wrap.max_rows = 1;
+                    ljob.wrap.break_anywhere = true;
+                    let lg = ui.painter().layout_job(ljob);
+                    ui.painter()
+                        .galley(egui::pos2(x0 + col_delta, cy - lg.size().y * 0.5), lg, fg);
+
+                    // Location column
+                    let loc_g =
+                        ui.painter()
+                            .layout_no_wrap(loc_str, egui::FontId::monospace(11.5), fg_sub);
+                    ui.painter().galley(
+                        egui::pos2(x0 + col_delta + col_layer, cy - loc_g.size().y * 0.5),
+                        loc_g,
+                        fg_sub,
+                    );
+
+                    // Area column
+                    let area_g = ui.painter().layout_no_wrap(
+                        area_str,
+                        egui::FontId::monospace(11.5),
+                        fg_sub,
+                    );
+                    ui.painter().galley(
+                        egui::pos2(
+                            x0 + col_delta + col_layer + col_loc,
+                            cy - area_g.size().y * 0.5,
+                        ),
+                        area_g,
+                        fg_sub,
+                    );
+                }
+
+                if resp.clicked() {
                     session.selected_region = Some((pid, rid));
                     session.highlight_bbox = Some(bbox);
                     session.highlight_point = None;
@@ -1331,8 +1484,6 @@ struct DiffSemanticColors {
     added: Color32,
     removed: Color32,
     modified: Color32,
-    only_old: Color32,
-    only_new: Color32,
 }
 
 impl DiffSemanticColors {
@@ -1342,16 +1493,12 @@ impl DiffSemanticColors {
                 added: Color32::from_rgb(0x4A, 0xDE, 0x80),
                 removed: Color32::from_rgb(0xFF, 0x6B, 0x6B),
                 modified: Color32::from_rgb(0xFB, 0xBF, 0x24),
-                only_old: Color32::from_rgb(0x60, 0xA5, 0xFA),
-                only_new: Color32::from_rgb(0xC0, 0x84, 0xFC),
             }
         } else {
             Self {
                 added: Color32::from_rgb(21, 128, 61),
                 removed: Color32::from_rgb(185, 28, 28),
                 modified: Color32::from_rgb(180, 83, 9),
-                only_old: Color32::from_rgb(29, 78, 216),
-                only_new: Color32::from_rgb(126, 34, 206),
             }
         }
     }

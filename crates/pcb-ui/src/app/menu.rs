@@ -513,6 +513,16 @@ impl GerberKitApp {
                 }
                 ui.separator();
                 if ui
+                    .add_enabled(
+                        has_board && !in_diff_mode,
+                        egui::Button::new("Pre-Flight Audit"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.run_preflight_audit();
+                }
+                if ui
                     .add_enabled(has_board, egui::Button::new("Gerber Diff..."))
                     .clicked()
                 {
@@ -542,6 +552,7 @@ impl GerberKitApp {
                 {
                     ui.close();
                     self.diagnostics_open = true;
+                    self.diagnostics_tab = crate::panels::DiagnosticsTab::ParseWarnings;
                 }
                 if ui.button("Open Config Folder").clicked() {
                     ui.close();

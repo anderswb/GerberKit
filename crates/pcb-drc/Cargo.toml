@@ -1,0 +1,23 @@
+[package]
+name = "pcb-drc"
+description = "CAM intake pre-flight audit and future geometric DRC engine for GerberKit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pcb-ir.workspace = true
+pcb-geom.workspace = true
+rayon.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+pcb-import.workspace = true

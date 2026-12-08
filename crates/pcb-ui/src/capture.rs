@@ -376,6 +376,13 @@ pub fn run_ui_capture(
             save(&mut ctx, &mut app, "13_command_palette.png", 3)?;
             app.capture_close_all_modals();
 
+            // CAM Intake Pre-Flight Audit (banner + status pill + bottom drawer)
+            app.capture_set_render_mode(RenderMode::CamXRay);
+            app.capture_set_left_tab(LeftTab::Layers);
+            app.capture_show_sample_preflight();
+            save(&mut ctx, &mut app, "14_preflight_audit.png", 3)?;
+            app.capture_restore_preflight();
+
             // Revision Diff Mode (if New revision path exists)
             if let Some(np) = &diff_new_path {
                 app.start_diff_sync(std::slice::from_ref(np), &ctx.egui_ctx)?;

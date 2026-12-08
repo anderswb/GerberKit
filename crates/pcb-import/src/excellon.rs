@@ -351,6 +351,8 @@ pub fn parse_excellon_with_companion(
         .and_then(|c| c.nc_param.as_ref())
         .is_some_and(|p| p.incremental);
     let mut current_tool: Option<u32> = None;
+    let mut explicit_tool_select = false;
+    let mut used_implicit_tool = false;
     let mut current_pt = PointNm::ZERO;
     let mut rout_mode = false;
     let mut tool_down = false;
@@ -423,7 +425,7 @@ pub fn parse_excellon_with_companion(
             in_header = false;
             continue;
         }
-        if upper == "M30" || upper == "M00" {
+        if upper == "M30" {
             flush_slot(
                 &mut current_slot_path,
                 current_tool,
@@ -435,6 +437,31 @@ pub fn parse_excellon_with_companion(
                 &mut layer,
             );
             break;
+        }
+        if upper == "M00" {
+            flush_slot(
+                &mut current_slot_path,
+                current_tool,
+                &tools,
+                file_plated_default,
+                file_span,
+                &mut next_draw_order,
+                meta,
+                &mut layer,
+            );
+            // In Allegro `TOOL-SELECT NO` drill files, `M00` signals a manual tool change
+            // advancing sequentially through the header's `; Holesize N.` tool table.
+            if !explicit_tool_select {
+                let next_tool = match current_tool {
+                    Some(cur) => tools.keys().copied().filter(|&k| k > cur).min(),
+                    None => tools.keys().copied().min(),
+                };
+                if next_tool.is_some() {
+                    used_implicit_tool = true;
+                }
+                current_tool = next_tool;
+            }
+            continue;
         }
         if upper.starts_with("FMAT") {
             continue;
@@ -552,6 +579,7 @@ pub fn parse_excellon_with_companion(
                     }
                     // If outside header, a tool definition also selects the tool
                     if !in_header {
+                        explicit_tool_select = true;
                         current_tool = if tnum == 0 { None } else { Some(tnum) };
                     }
                 } else {
@@ -566,6 +594,7 @@ pub fn parse_excellon_with_companion(
                         meta,
                         &mut layer,
                     );
+                    explicit_tool_select = true;
                     current_tool = if tnum == 0 { None } else { Some(tnum) };
                 }
             }
@@ -578,6 +607,12 @@ pub fn parse_excellon_with_companion(
 
         // G85 linear slot: `X#Y#G85X#Y#`
         if let Some(g85_pos) = upper.find("G85") {
+            if current_tool.is_none() && !explicit_tool_select {
+                current_tool = tools.keys().copied().min();
+                if current_tool.is_some() {
+                    used_implicit_tool = true;
+                }
+            }
             let left = &upper[..g85_pos];
             let right = &upper[g85_pos + 3..];
             let start =
@@ -688,32 +723,39 @@ pub fn parse_excellon_with_companion(
                 };
                 let dx = extract_word(&upper, 'X').map_or(0, |s| parse_excellon_coord(s, fmt));
                 let dy = extract_word(&upper, 'Y').map_or(0, |s| parse_excellon_coord(s, fmt));
-                if !rout_mode
-                    && let Some(tnum) = current_tool
-                    && let Some(ti) = tools.get(&tnum)
-                {
-                    let meta_id = build_drill_meta(ti, FeatureKind::Drill, meta);
-                    let is_backdrill = matches!(file_span, LayerSpan::Backdrill { .. })
-                        || ti.aper_function == Some(AperFunction::Backdrill);
-                    for _ in 0..count {
-                        current_pt = PointNm::new(
-                            current_pt.x.saturating_add(dx),
-                            current_pt.y.saturating_add(dy),
-                        );
-                        layer.primitives.push(Primitive {
-                            polarity: Polarity::Dark,
-                            draw_order: next_draw_order,
-                            meta_id,
-                            kind: PrimitiveKind::DrillHit {
-                                center: current_pt,
-                                finished_diameter_nm: ti.diameter_nm,
-                                plated: ti.plated.unwrap_or(file_plated_default),
-                                span: file_span,
-                                is_backdrill,
-                                tool_number: Some(tnum),
-                            },
-                        });
-                        next_draw_order += 1;
+                if !rout_mode {
+                    if current_tool.is_none() && !explicit_tool_select {
+                        current_tool = tools.keys().copied().min();
+                        if current_tool.is_some() {
+                            used_implicit_tool = true;
+                        }
+                    }
+                    if let Some(tnum) = current_tool
+                        && let Some(ti) = tools.get(&tnum)
+                    {
+                        let meta_id = build_drill_meta(ti, FeatureKind::Drill, meta);
+                        let is_backdrill = matches!(file_span, LayerSpan::Backdrill { .. })
+                            || ti.aper_function == Some(AperFunction::Backdrill);
+                        for _ in 0..count {
+                            current_pt = PointNm::new(
+                                current_pt.x.saturating_add(dx),
+                                current_pt.y.saturating_add(dy),
+                            );
+                            layer.primitives.push(Primitive {
+                                polarity: Polarity::Dark,
+                                draw_order: next_draw_order,
+                                meta_id,
+                                kind: PrimitiveKind::DrillHit {
+                                    center: current_pt,
+                                    finished_diameter_nm: ti.diameter_nm,
+                                    plated: ti.plated.unwrap_or(file_plated_default),
+                                    span: file_span,
+                                    is_backdrill,
+                                    tool_number: Some(tnum),
+                                },
+                            });
+                            next_draw_order += 1;
+                        }
                     }
                 }
             }
@@ -737,27 +779,34 @@ pub fn parse_excellon_with_companion(
                         end: next_pt,
                     });
                 }
-            } else if !rout_mode
-                && let Some(tnum) = current_tool
-                && let Some(ti) = tools.get(&tnum)
-            {
-                let meta_id = build_drill_meta(ti, FeatureKind::Drill, meta);
-                let is_backdrill = matches!(file_span, LayerSpan::Backdrill { .. })
-                    || ti.aper_function == Some(AperFunction::Backdrill);
-                layer.primitives.push(Primitive {
-                    polarity: Polarity::Dark,
-                    draw_order: next_draw_order,
-                    meta_id,
-                    kind: PrimitiveKind::DrillHit {
-                        center: next_pt,
-                        finished_diameter_nm: ti.diameter_nm,
-                        plated: ti.plated.unwrap_or(file_plated_default),
-                        span: file_span,
-                        is_backdrill,
-                        tool_number: Some(tnum),
-                    },
-                });
-                next_draw_order += 1;
+            } else if !rout_mode {
+                if current_tool.is_none() && !explicit_tool_select {
+                    current_tool = tools.keys().copied().min();
+                    if current_tool.is_some() {
+                        used_implicit_tool = true;
+                    }
+                }
+                if let Some(tnum) = current_tool
+                    && let Some(ti) = tools.get(&tnum)
+                {
+                    let meta_id = build_drill_meta(ti, FeatureKind::Drill, meta);
+                    let is_backdrill = matches!(file_span, LayerSpan::Backdrill { .. })
+                        || ti.aper_function == Some(AperFunction::Backdrill);
+                    layer.primitives.push(Primitive {
+                        polarity: Polarity::Dark,
+                        draw_order: next_draw_order,
+                        meta_id,
+                        kind: PrimitiveKind::DrillHit {
+                            center: next_pt,
+                            finished_diameter_nm: ti.diameter_nm,
+                            plated: ti.plated.unwrap_or(file_plated_default),
+                            span: file_span,
+                            is_backdrill,
+                            tool_number: Some(tnum),
+                        },
+                    });
+                    next_draw_order += 1;
+                }
             }
             current_pt = next_pt;
         }
@@ -773,6 +822,17 @@ pub fn parse_excellon_with_companion(
         meta,
         &mut layer,
     );
+
+    if used_implicit_tool && !layer.primitives.is_empty() {
+        warnings.push(ParseWarning {
+            file: source_filename,
+            line: None,
+            severity: WarningSeverity::Warning,
+            category: WarningCategory::ImplicitDrillTools,
+            message: "Drill file relies on comment-only tool definitions and implicit/M00 tool stepping (no explicit Tnn tool calls); re-export with Auto Tool Select (TOOL-SELECT YES) for reliable fab intake.".into(),
+            location_nm: None,
+        });
+    }
 
     layer.bbox = compute_layer_bbox(&layer);
     layer
@@ -855,13 +915,27 @@ fn parse_allegro_excellon_comment(
         return;
     }
 
-    // Allegro: `T01 Holesize 1. = 0.250000 Tolerance = +0.000000/-0.000000 PLATED MM Quantity = 1860`
-    if upper.starts_with('T') && upper.contains("HOLESIZE") {
-        let mut tokens = upper.split_whitespace();
-        let Some(t_tok) = tokens.next() else { return };
-        let Some(tnum) = t_tok.strip_prefix('T').and_then(|n| n.parse::<u32>().ok()) else {
-            return;
+    // Allegro:
+    //   `T01 Holesize 1. = 0.250000 Tolerance = +0.000000/-0.000000 PLATED MM Quantity = 1860`
+    //   or (`TOOL-SELECT NO` without `Tnn` prefix):
+    //   `Holesize 1. = 0.254000 Tolerance = +0.000000/-0.000000 PLATED MM Quantity = 696`
+    if let Some(hs_pos) = upper.find("HOLESIZE") {
+        let tnum = if upper.starts_with('T') {
+            upper
+                .split_whitespace()
+                .next()
+                .and_then(|t_tok| t_tok.strip_prefix('T'))
+                .and_then(|n| n.parse::<u32>().ok())
+        } else if upper.starts_with("HOLESIZE") {
+            upper[hs_pos + "HOLESIZE".len()..]
+                .split_whitespace()
+                .next()
+                .and_then(|n| n.trim_end_matches('.').parse::<u32>().ok())
+        } else {
+            None
         };
+        let Some(tnum) = tnum else { return };
+
         let units = if upper.contains(" MM ") || upper.ends_with(" MM") {
             Units::Millimeters
         } else if upper.contains(" INCH") || upper.contains(" MIL") {
@@ -869,6 +943,16 @@ fn parse_allegro_excellon_comment(
         } else {
             default_units
         };
+        let mut parsed_dia_nm: Option<i64> = None;
+        if let Some(eq_rel) = upper[hs_pos..].find('=') {
+            let after_eq = upper[hs_pos + eq_rel + 1..].trim_start();
+            let dia_tok = after_eq.split_whitespace().next().unwrap_or("");
+            if let Ok(dia_val) = dia_tok.parse::<f64>()
+                && dia_val > 0.0
+            {
+                parsed_dia_nm = Some(to_nm(dia_val, units));
+            }
+        }
         let plated = if upper.contains("NON_PLATED") || upper.contains("NON-PLATED") {
             Some(false)
         } else if upper.contains("PLATED") {
@@ -889,11 +973,16 @@ fn parse_allegro_excellon_comment(
             }
         }
         let entry = tools.entry(tnum).or_insert(ToolInfo {
-            diameter_nm: 0,
+            diameter_nm: parsed_dia_nm.unwrap_or(0),
             plated,
             tolerance_nm: tol,
             aper_function: None,
         });
+        if entry.diameter_nm == 0
+            && let Some(d) = parsed_dia_nm
+        {
+            entry.diameter_nm = d;
+        }
         if plated.is_some() {
             entry.plated = plated;
         }
@@ -1151,6 +1240,61 @@ mod tests {
                 }
             }
             _ => panic!("expected DrillSlot"),
+        }
+    }
+
+    #[test]
+    fn parses_allegro_tool_select_no_with_m00_and_repeat() {
+        // Allegro `TOOL-SELECT NO` emits `;   Holesize N. = <dia> ...` without `Tnn`,
+        // starts on tool 1 implicitly, and uses `M00` for manual tool changes.
+        let drl = b"M48\nMETRIC,TZ\n;   Holesize 1. = 0.254000 Tolerance = +0.000000/-0.000000 PLATED MM Quantity = 3\n;   Holesize 2. = 3.175000 Tolerance = +0.000000/-0.000000 NON_PLATED MM Quantity = 2\n%\nG90\nX0010000Y0020000\nR02X0010000\nM00\nX0050000Y0050000\nX0060000Y0050000\nM30\n";
+        let mut interner = SymbolInterner::new();
+        let mut meta = MetaTable::new();
+        let mut warnings = Vec::new();
+        let layer = parse_excellon(
+            drl,
+            LayerId(0),
+            "Drill".into(),
+            "test-1-4.drl".into(),
+            LayerRole::Drill {
+                kind: DrillLayerKind::Drill,
+                plated: true,
+                span: LayerSpan::ThroughHole,
+                mixed_plating: true,
+            },
+            None,
+            &mut interner,
+            &mut meta,
+            &mut warnings,
+        );
+        assert_eq!(layer.primitives.len(), 5);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.category == WarningCategory::ImplicitDrillTools
+                    && w.severity == WarningSeverity::Warning),
+            "Expected ImplicitDrillTools warning, got: {warnings:?}"
+        );
+        for (i, prim) in layer.primitives.iter().enumerate() {
+            match prim.kind {
+                PrimitiveKind::DrillHit {
+                    finished_diameter_nm,
+                    plated,
+                    tool_number,
+                    ..
+                } => {
+                    if i < 3 {
+                        assert_eq!(tool_number, Some(1));
+                        assert_eq!(finished_diameter_nm, 254_000);
+                        assert!(plated);
+                    } else {
+                        assert_eq!(tool_number, Some(2));
+                        assert_eq!(finished_diameter_nm, 3_175_000);
+                        assert!(!plated);
+                    }
+                }
+                _ => panic!("expected DrillHit"),
+            }
         }
     }
 }

@@ -834,31 +834,26 @@ impl ImportDialogState {
             .with_inner_size([1040.0, 580.0])
             .with_min_inner_size([560.0, 320.0])
             .with_drag_and_drop(true);
-        if let Some(outer) = ctx.input(|i| i.viewport().outer_rect) {
-            let pos = egui::pos2(outer.center().x - 520.0, outer.center().y - 290.0);
-            builder = builder.with_position(pos);
-        }
+        let center = ctx
+            .input(|i| i.viewport().outer_rect)
+            .unwrap_or_else(|| ctx.content_rect())
+            .center();
+        builder = builder.with_position(egui::pos2(
+            (center.x - 520.0).max(16.0),
+            (center.y - 290.0).max(16.0),
+        ));
 
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("import_manufacturing_package_viewport"),
             builder,
             |ui, class| {
+                if ui.ctx().input(|i| i.viewport().close_requested()) {
+                    keep_open = false;
+                }
                 if class == egui::ViewportClass::Immediate {
-                    if ui.ctx().input(|i| i.viewport().close_requested()) {
-                        keep_open = false;
-                    }
                     egui::CentralPanel::default().show(ui, &mut render_contents);
                 } else {
-                    egui::Window::new("Import")
-                        .collapsible(false)
-                        .resizable([true, true])
-                        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-                        .min_width(560.0)
-                        .min_height(320.0)
-                        .default_width(1040.0)
-                        .default_height(580.0)
-                        .open(&mut keep_open)
-                        .show(ui.ctx(), &mut render_contents);
+                    render_contents(ui);
                 }
             },
         );
