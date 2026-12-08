@@ -436,6 +436,32 @@ impl DiffSessionState {
         self.highlight_point = None;
         Some((pid, bbox))
     }
+
+    /// Return `true` if any layer pair is currently rendered in `Overlay` or `DiffOnly` mode
+    /// (and blink override is not active).
+    pub fn has_any_diff_view(&self) -> bool {
+        self.style.blink_override.is_none()
+            && (matches!(
+                self.global_mode,
+                DiffViewMode::Overlay | DiffViewMode::DiffOnly
+            ) || self.pair_states.iter().any(|s| {
+                matches!(
+                    s.override_mode,
+                    Some(DiffViewMode::Overlay | DiffViewMode::DiffOnly)
+                )
+            }))
+    }
+
+    /// Return `true` if any layer pair is currently rendered in `Overlay` mode
+    /// (and blink override is not active).
+    pub fn has_any_overlay_view(&self) -> bool {
+        self.style.blink_override.is_none()
+            && (self.global_mode == DiffViewMode::Overlay
+                || self
+                    .pair_states
+                    .iter()
+                    .any(|s| s.override_mode == Some(DiffViewMode::Overlay)))
+    }
 }
 
 /// Slim contextual Diff Controls bar rendered directly above the viewport.
@@ -519,7 +545,8 @@ pub fn show_diff_controls_bar(
 
         ui.separator();
 
-        // Visibility channel chips
+        // Visibility channel chips (colored swatch dot + crisp foreground text so active blue fill stays legible)
+        let dark = ui.visuals().dark_mode;
         let add_col = match session.style.palette {
             DiffPalette::ClassicRedGreen => Color32::from_rgb(0x22, 0xC5, 0x5E),
             DiffPalette::ColorblindBlueOrange => Color32::from_rgb(0x00, 0x72, 0xB2),
@@ -529,35 +556,48 @@ pub fn show_diff_controls_bar(
             DiffPalette::ColorblindBlueOrange => Color32::from_rgb(0xD5, 0x5E, 0x00),
         };
 
-        if ui
-            .selectable_label(
-                session.style.show_added,
-                egui::RichText::new("+ Added").color(add_col),
-            )
-            .on_hover_text("Toggle Added material (Key 1)")
-            .clicked()
+        let any_diff_view = session.has_any_diff_view();
+        let any_overlay_view = session.has_any_overlay_view();
+
+        if diff_channel_chip(
+            ui,
+            any_diff_view,
+            any_diff_view && session.style.show_added,
+            add_col,
+            "+ Added",
+            "Toggle Added material (Key 1)",
+        )
+        .clicked()
         {
             session.style.show_added = !session.style.show_added;
         }
-        if ui
-            .selectable_label(
-                session.style.show_removed,
-                egui::RichText::new("- Removed").color(rem_col),
-            )
-            .on_hover_text("Toggle Removed material (Key 2)")
-            .clicked()
+        if diff_channel_chip(
+            ui,
+            any_diff_view,
+            any_diff_view && session.style.show_removed,
+            rem_col,
+            "- Removed",
+            "Toggle Removed material (Key 2)",
+        )
+        .clicked()
         {
             session.style.show_removed = !session.style.show_removed;
         }
         if ui
-            .selectable_label(session.style.show_unchanged, "= Unchanged")
+            .add_enabled(
+                any_overlay_view,
+                egui::Button::selectable(
+                    any_overlay_view && session.style.show_unchanged,
+                    "= Unchanged",
+                ),
+            )
             .on_hover_text("Toggle Unchanged overlap in Overlay mode (Key 3)")
             .clicked()
         {
             session.style.show_unchanged = !session.style.show_unchanged;
         }
 
-        if session.global_mode == DiffViewMode::Overlay && session.style.show_unchanged {
+        if any_overlay_view && session.style.show_unchanged {
             ui.add(
                 egui::Slider::new(&mut session.style.unchanged_opacity, 0.05..=0.85)
                     .show_value(false)
@@ -569,7 +609,7 @@ pub fn show_diff_controls_bar(
         // Colorblind palette toggle
         let cb = session.style.palette == DiffPalette::ColorblindBlueOrange;
         if ui
-            .selectable_label(cb, "CB")
+            .add_enabled(any_diff_view, egui::Button::selectable(cb, "Colorblind"))
             .on_hover_text("Toggle Colorblind-safe Blue/Orange palette")
             .clicked()
         {
@@ -579,6 +619,7 @@ pub fn show_diff_controls_bar(
                 DiffPalette::ColorblindBlueOrange
             };
         }
+        let _ = dark;
 
         ui.separator();
 
@@ -589,24 +630,43 @@ pub fn show_diff_controls_bar(
             units.format_len(session.alignment.dy_nm),
         );
         ui.menu_button(align_text, |ui| {
-            if ui.button("Reset Origin (0, 0)").clicked() {
+            let bl_off = auto_align_profile(
+                board_old,
+                &session.board_new,
+                ProfileAlignAnchor::BottomLeft,
+            );
+            let ctr_off =
+                auto_align_profile(board_old, &session.board_new, ProfileAlignAnchor::Center);
+            if ui
+                .add_enabled(
+                    session.alignment != AlignmentOffset::ZERO,
+                    egui::Button::new("Reset Origin (0, 0)"),
+                )
+                .clicked()
+            {
                 actions.push(DiffUiAction::SetAlignment(AlignmentOffset::ZERO));
                 ui.close();
             }
-            if ui.button("Auto-Align Profile (Bottom-Left)").clicked() {
-                if let Some(off) = auto_align_profile(
-                    board_old,
-                    &session.board_new,
-                    ProfileAlignAnchor::BottomLeft,
-                ) {
+            if ui
+                .add_enabled(
+                    bl_off.is_some_and(|o| o != session.alignment),
+                    egui::Button::new("Auto-Align Profile (Bottom-Left)"),
+                )
+                .clicked()
+            {
+                if let Some(off) = bl_off {
                     actions.push(DiffUiAction::SetAlignment(off));
                 }
                 ui.close();
             }
-            if ui.button("Auto-Align Profile (Center)").clicked() {
-                if let Some(off) =
-                    auto_align_profile(board_old, &session.board_new, ProfileAlignAnchor::Center)
-                {
+            if ui
+                .add_enabled(
+                    ctr_off.is_some_and(|o| o != session.alignment),
+                    egui::Button::new("Auto-Align Profile (Center)"),
+                )
+                .clicked()
+            {
+                if let Some(off) = ctr_off {
                     actions.push(DiffUiAction::SetAlignment(off));
                 }
                 ui.close();
@@ -663,8 +723,9 @@ pub fn show_diff_controls_bar(
 
         // Change navigation
         let total = session.total_region_count();
+        let has_filtered_regions = !session.filtered_regions().is_empty();
         if ui
-            .small_button("◀ P")
+            .add_enabled(has_filtered_regions, egui::Button::new("< P").small())
             .on_hover_text("Previous change (P)")
             .clicked()
         {
@@ -683,7 +744,7 @@ pub fn show_diff_controls_bar(
             session.changes_drawer_open = !session.changes_drawer_open;
         }
         if ui
-            .small_button("N ▶")
+            .add_enabled(has_filtered_regions, egui::Button::new("N >").small())
             .on_hover_text("Next change (N)")
             .clicked()
         {
@@ -693,7 +754,7 @@ pub fn show_diff_controls_bar(
         ui.separator();
 
         if ui
-            .small_button("Swap Old↔New")
+            .small_button("Swap")
             .on_hover_text("Swap Old and New revisions")
             .clicked()
         {
@@ -750,9 +811,26 @@ pub fn show_diff_layers_panel(
     });
 
     // Quick visibility presets
+    let has_linked = session
+        .pairs
+        .iter()
+        .any(|p| matches!(p.kind, LayerPairKind::Matched { .. }));
+    let has_changed = session.pairs.iter().any(|p| {
+        matches!(
+            session.layer_results.get(&p.id).map(|r| &r.status),
+            Some(LayerDiffStatus::Changed { .. })
+        )
+    });
+    let has_any_hidden = session.pair_states.iter().any(|s| !s.visible);
+    let has_any_visible = session.pair_states.iter().any(|s| s.visible);
+    let has_any_override = session
+        .pair_states
+        .iter()
+        .any(|s| s.override_mode.is_some());
+
     ui.horizontal_wrapped(|ui| {
         if ui
-            .small_button("Linked")
+            .add_enabled(has_linked, egui::Button::new("Linked").small())
             .on_hover_text("Show linked layer pairs only")
             .clicked()
         {
@@ -762,7 +840,7 @@ pub fn show_diff_layers_panel(
             }
         }
         if ui
-            .small_button("Changed")
+            .add_enabled(has_changed, egui::Button::new("Changed").small())
             .on_hover_text("Show only layer pairs with detected changes")
             .clicked()
         {
@@ -775,20 +853,26 @@ pub fn show_diff_layers_panel(
                 session.pair_states[i].visible = changed;
             }
         }
-        if ui.small_button("All").clicked() {
+        if ui
+            .add_enabled(has_any_hidden, egui::Button::new("All").small())
+            .clicked()
+        {
             session.solo_pair = None;
             for st in &mut session.pair_states {
                 st.visible = true;
             }
         }
-        if ui.small_button("Off").clicked() {
+        if ui
+            .add_enabled(has_any_visible, egui::Button::new("Off").small())
+            .clicked()
+        {
             session.solo_pair = None;
             for st in &mut session.pair_states {
                 st.visible = false;
             }
         }
         if ui
-            .small_button("Reset Modes")
+            .add_enabled(has_any_override, egui::Button::new("Reset Modes").small())
             .on_hover_text("Clear per-layer Old/New/Diff Only overrides")
             .clicked()
         {
@@ -828,7 +912,7 @@ pub fn show_diff_layers_panel(
                 } else {
                     (
                         Icon::EyeOff,
-                        ui.visuals().weak_text_color().gamma_multiply(0.55),
+                        ui.visuals().weak_text_color().gamma_multiply(0.85),
                     )
                 };
                 if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false).clicked() {
@@ -837,53 +921,17 @@ pub fn show_diff_layers_panel(
 
                 // Solo toggle
                 if ui
-                    .selectable_label(is_solo, "S")
+                    .add_enabled(
+                        pair_count > 1 || is_solo,
+                        egui::Button::selectable(is_solo, "S"),
+                    )
                     .on_hover_text("Solo this layer pair")
                     .clicked()
                 {
                     session.toggle_solo(idx);
                 }
 
-                // Per-pair mode override pill (for matched pairs)
-                if is_matched {
-                    let cur_override = session.pair_states[idx].override_mode;
-                    let pill_text = match cur_override {
-                        None => "Auto".to_string(),
-                        Some(m) => m.short_label().to_string(),
-                    };
-                    let mode_resp = egui::ComboBox::from_id_salt(("pair_mode", pair.id))
-                        .selected_text(pill_text)
-                        .width(62.0)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(
-                                &mut session.pair_states[idx].override_mode,
-                                None,
-                                "Auto (Global)",
-                            );
-                            for &m in DiffViewMode::ALL {
-                                ui.selectable_value(
-                                    &mut session.pair_states[idx].override_mode,
-                                    Some(m),
-                                    m.label(),
-                                );
-                            }
-                        });
-                    const PAIR_MODE_OPTS: [Option<DiffViewMode>; 5] = [
-                        None,
-                        Some(DiffViewMode::Old),
-                        Some(DiffViewMode::New),
-                        Some(DiffViewMode::Overlay),
-                        Some(DiffViewMode::DiffOnly),
-                    ];
-                    wheel_cycle_slice(
-                        ui,
-                        &mode_resp.response,
-                        &mut session.pair_states[idx].override_mode,
-                        &PAIR_MODE_OPTS,
-                    );
-                }
-
-                // Pair label
+                // Pair label (aligned cleanly across Matched, Only Old, and Only New rows)
                 let label_resp = ui.add(
                     egui::Label::new(&pair.label)
                         .truncate()
@@ -897,15 +945,16 @@ pub fn show_diff_layers_panel(
                     }
                 }
 
-                // Status pill right-aligned
-                ui.with_layout(
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| match pair.kind {
+                // Status pill + per-pair mode override right-aligned
+                let dark = ui.visuals().dark_mode;
+                let sem = DiffSemanticColors::for_theme(dark);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    match pair.kind {
                         LayerPairKind::OnlyInA { .. } => {
-                            ui.colored_label(Color32::from_rgb(96, 165, 250), "Only Old");
+                            ui.colored_label(sem.only_old, "Only Old");
                         }
                         LayerPairKind::OnlyInB { .. } => {
-                            ui.colored_label(Color32::from_rgb(192, 132, 252), "Only New");
+                            ui.colored_label(sem.only_new, "Only New");
                         }
                         LayerPairKind::Matched { .. } => {
                             match session.layer_results.get(&pair.id).map(|r| &r.status) {
@@ -913,23 +962,58 @@ pub fn show_diff_layers_panel(
                                     ui.weak("…");
                                 }
                                 Some(LayerDiffStatus::Identical) => {
-                                    ui.colored_label(Color32::from_rgb(34, 197, 94), "Identical");
+                                    ui.colored_label(sem.added, "Identical");
                                 }
                                 Some(LayerDiffStatus::Changed { region_count, .. }) => {
-                                    ui.colored_label(
-                                        Color32::from_rgb(245, 158, 11),
-                                        format!("{region_count}Δ"),
-                                    );
+                                    ui.colored_label(sem.modified, format!("{region_count}Δ"));
                                 }
                                 Some(LayerDiffStatus::Error(err)) => {
-                                    ui.colored_label(Color32::from_rgb(239, 68, 68), "Err")
-                                        .on_hover_text(err);
+                                    ui.colored_label(sem.removed, "Err").on_hover_text(err);
                                 }
                                 _ => {}
                             }
                         }
-                    },
-                );
+                    }
+
+                    // Per-pair mode override pill (for matched pairs)
+                    if is_matched {
+                        let cur_override = session.pair_states[idx].override_mode;
+                        let pill_text = match cur_override {
+                            None => "Auto".to_string(),
+                            Some(m) => m.short_label().to_string(),
+                        };
+                        let mode_resp = egui::ComboBox::from_id_salt(("pair_mode", pair.id))
+                            .selected_text(pill_text)
+                            .width(56.0)
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut session.pair_states[idx].override_mode,
+                                    None,
+                                    "Auto (Global)",
+                                );
+                                for &m in DiffViewMode::ALL {
+                                    ui.selectable_value(
+                                        &mut session.pair_states[idx].override_mode,
+                                        Some(m),
+                                        m.label(),
+                                    );
+                                }
+                            });
+                        const PAIR_MODE_OPTS: [Option<DiffViewMode>; 5] = [
+                            None,
+                            Some(DiffViewMode::Old),
+                            Some(DiffViewMode::New),
+                            Some(DiffViewMode::Overlay),
+                            Some(DiffViewMode::DiffOnly),
+                        ];
+                        wheel_cycle_slice(
+                            ui,
+                            &mode_resp.response,
+                            &mut session.pair_states[idx].override_mode,
+                            &PAIR_MODE_OPTS,
+                        );
+                    }
+                });
             });
 
             if session.pair_states[idx].expanded {
@@ -1169,24 +1253,25 @@ pub fn show_changes_drawer(
         })
         .collect();
 
+    let sem = DiffSemanticColors::for_theme(ui.visuals().dark_mode);
     if rows.is_empty() {
         if session.worker_running {
             ui.weak("Computing exact vector XOR diff…");
         } else {
-            ui.colored_label(Color32::from_rgb(34, 197, 94), "No changes matching filter");
+            ui.colored_label(sem.added, "No changes matching filter");
         }
         return actions;
     }
 
     egui::ScrollArea::vertical()
-        .max_height(150.0)
+        .auto_shrink([false, false])
         .show(ui, |ui| {
             for (pid, rid, pair_label, kind, center, bbox, area_nm2) in rows {
                 let selected = session.selected_region == Some((pid, rid));
                 let (badge, col) = match kind {
-                    DiffRegionKind::Added => ("[ADD]", Color32::from_rgb(34, 197, 94)),
-                    DiffRegionKind::Removed => ("[DEL]", Color32::from_rgb(239, 68, 68)),
-                    DiffRegionKind::Modified => ("[MOD]", Color32::from_rgb(245, 158, 11)),
+                    DiffRegionKind::Added => ("[ADD]", sem.added),
+                    DiffRegionKind::Removed => ("[DEL]", sem.removed),
+                    DiffRegionKind::Modified => ("[MOD]", sem.modified),
                 };
                 let area_str = match units.primary {
                     DisplayUnit::Mm => format!("{:.4} mm²", (area_nm2 as f64) / 1.0e12),
@@ -1240,6 +1325,93 @@ fn format_drill_item(item: &DrillDiffItem, units: &UnitsConfig) -> String {
             units.format_point(item.location_nm),
         ),
     }
+}
+
+struct DiffSemanticColors {
+    added: Color32,
+    removed: Color32,
+    modified: Color32,
+    only_old: Color32,
+    only_new: Color32,
+}
+
+impl DiffSemanticColors {
+    fn for_theme(dark_mode: bool) -> Self {
+        if dark_mode {
+            Self {
+                added: Color32::from_rgb(0x4A, 0xDE, 0x80),
+                removed: Color32::from_rgb(0xFF, 0x6B, 0x6B),
+                modified: Color32::from_rgb(0xFB, 0xBF, 0x24),
+                only_old: Color32::from_rgb(0x60, 0xA5, 0xFA),
+                only_new: Color32::from_rgb(0xC0, 0x84, 0xFC),
+            }
+        } else {
+            Self {
+                added: Color32::from_rgb(21, 128, 61),
+                removed: Color32::from_rgb(185, 28, 28),
+                modified: Color32::from_rgb(180, 83, 9),
+                only_old: Color32::from_rgb(29, 78, 216),
+                only_new: Color32::from_rgb(126, 34, 206),
+            }
+        }
+    }
+}
+
+/// Toggle chip for `+ Added` / `- Removed` with a painted colored swatch dot and standard text.
+fn diff_channel_chip(
+    ui: &mut egui::Ui,
+    enabled: bool,
+    selected: bool,
+    dot_color: Color32,
+    label: &str,
+    tooltip: &str,
+) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let text_col = if selected {
+            ui.visuals().strong_text_color()
+        } else {
+            ui.visuals().text_color()
+        };
+        let galley = ui
+            .painter()
+            .layout_no_wrap(label.to_owned(), font, text_col);
+        let pad_x = 7.0;
+        let dot_d = 8.0;
+        let gap = 5.0;
+        let desired = egui::vec2(
+            pad_x * 2.0 + dot_d + gap + galley.size().x,
+            ui.spacing().interact_size.y,
+        );
+        let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let visuals = ui.style().interact_selectable(&resp, selected);
+            if selected || resp.hovered() {
+                ui.painter().rect(
+                    rect,
+                    visuals.corner_radius,
+                    visuals.bg_fill,
+                    visuals.bg_stroke,
+                    egui::StrokeKind::Inside,
+                );
+            }
+            let dot_center = egui::pos2(rect.left() + pad_x + dot_d * 0.5, rect.center().y);
+            ui.painter()
+                .circle_filled(dot_center, dot_d * 0.5, dot_color);
+            ui.painter().circle_stroke(
+                dot_center,
+                dot_d * 0.5,
+                egui::Stroke::new(0.75, Color32::from_black_alpha(100)),
+            );
+            let text_pos = egui::pos2(
+                rect.left() + pad_x + dot_d + gap,
+                rect.center().y - galley.size().y * 0.5,
+            );
+            ui.painter().galley(text_pos, galley, text_col);
+        }
+        resp.on_hover_text(tooltip)
+    })
+    .inner
 }
 
 fn basename(path: &str) -> &str {

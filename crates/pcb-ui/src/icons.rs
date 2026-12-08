@@ -30,6 +30,7 @@ pub enum Icon {
     Palette,
     Layers,
     Keyboard,
+    Copy,
 }
 
 impl Icon {
@@ -59,6 +60,7 @@ impl Icon {
             Self::Palette => egui::include_image!("../assets/icons/palette.svg"),
             Self::Layers => egui::include_image!("../assets/icons/layers.svg"),
             Self::Keyboard => egui::include_image!("../assets/icons/keyboard.svg"),
+            Self::Copy => egui::include_image!("../assets/icons/copy.svg"),
         }
     }
 
@@ -131,7 +133,7 @@ pub fn icon_text_button(
     )
 }
 
-/// Full-width selectable sidebar button with leading icon (used in Settings categories).
+/// Full-width left-aligned selectable sidebar navigation row with leading icon and active accent bar.
 pub fn sidebar_icon_button(
     ui: &mut Ui,
     width: f32,
@@ -140,11 +142,55 @@ pub fn sidebar_icon_button(
     label: impl Into<WidgetText>,
     selected: bool,
 ) -> Response {
-    let tint = button_tint(ui, selected);
-    ui.add_sized(
-        [width, height],
-        egui::Button::image_and_text(icon.image(14.0, tint), label)
-            .selected(selected)
-            .frame_when_inactive(selected),
-    )
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        if selected {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(5),
+                visuals.selection.bg_fill.gamma_multiply(0.35),
+            );
+            let bar = egui::Rect::from_min_size(
+                egui::pos2(rect.left() + 2.0, rect.top() + 5.0),
+                vec2(3.0, (rect.height() - 10.0).max(4.0)),
+            );
+            ui.painter().rect_filled(
+                bar,
+                egui::CornerRadius::same(2),
+                visuals.selection.stroke.color,
+            );
+        } else if response.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(5),
+                visuals.widgets.hovered.weak_bg_fill,
+            );
+        }
+
+        let tint = if selected {
+            visuals.strong_text_color()
+        } else {
+            visuals.text_color()
+        };
+        let icon_size = 15.0;
+        let icon_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + 14.0 + icon_size * 0.5, rect.center().y),
+            vec2(icon_size, icon_size),
+        );
+        icon.image(icon_size, tint).paint_at(ui, icon_rect);
+
+        let galley = label.into().into_galley(
+            ui,
+            Some(egui::TextWrapMode::Truncate),
+            rect.width() - 44.0,
+            egui::TextStyle::Button,
+        );
+        let text_pos = egui::pos2(
+            icon_rect.right() + 9.0,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter().galley(text_pos, galley, tint);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

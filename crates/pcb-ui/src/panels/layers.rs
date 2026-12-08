@@ -67,7 +67,11 @@ pub fn show_layers_panel(
             ("All", LayerPreset::All),
             ("Off", LayerPreset::Off),
         ] {
-            if ui.small_button(label).clicked() {
+            let enabled = layer_preset_available(board, layer_displays, preset);
+            if ui
+                .add_enabled(enabled, egui::Button::new(label).small())
+                .clicked()
+            {
                 actions.push(LayerPanelAction::Preset(preset));
             }
         }
@@ -113,7 +117,7 @@ pub fn show_layers_panel(
                 } else {
                     (
                         Icon::EyeOff,
-                        ui.visuals().weak_text_color().gamma_multiply(0.55),
+                        ui.visuals().weak_text_color().gamma_multiply(0.85),
                     )
                 };
                 if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false)
@@ -129,7 +133,10 @@ pub fn show_layers_panel(
 
                 // Solo toggle ('S' button or Alt+Click on row)
                 let solo_btn = ui
-                    .selectable_label(is_solo, "S")
+                    .add_enabled(
+                        layer_count > 1 || is_solo,
+                        egui::Button::selectable(is_solo, "S"),
+                    )
                     .on_hover_text("Solo layer (Alt+Click)");
                 if solo_btn.clicked() {
                     actions.push(LayerPanelAction::Solo(idx));
@@ -164,8 +171,7 @@ pub fn show_layers_panel(
                 ui.label(
                     egui::RichText::new(format!("{type_badge:<9}"))
                         .monospace()
-                        .small()
-                        .color(Color32::from_rgb(175, 185, 200)),
+                        .color(ui.visuals().strong_text_color()),
                 )
                 .on_hover_text(role_short_label(layer.role));
 
@@ -187,12 +193,13 @@ pub fn show_layers_panel(
 
                 // Compact badges
                 if is_neg_copper {
-                    ui.label(
-                        egui::RichText::new("NEG")
-                            .small()
-                            .color(Color32::from_rgb(255, 170, 70)),
-                    )
-                    .on_hover_text("Semantic negative copper plane");
+                    let neg_col = if ui.visuals().dark_mode {
+                        Color32::from_rgb(255, 175, 75)
+                    } else {
+                        Color32::from_rgb(185, 95, 0)
+                    };
+                    ui.label(egui::RichText::new("NEG").strong().color(neg_col))
+                        .on_hover_text("Semantic negative copper plane");
                 }
                 if is_neg_mask
                     && ui
@@ -327,6 +334,67 @@ pub fn show_layers_panel(
     });
 
     actions
+}
+
+/// Return `true` if applying `preset` is meaningful for `board` and `layer_displays`.
+pub fn layer_preset_available(
+    board: &Board,
+    layer_displays: &[LayerDisplay],
+    preset: LayerPreset,
+) -> bool {
+    if board.layers.is_empty() {
+        return false;
+    }
+    match preset {
+        LayerPreset::All => layer_displays.iter().any(|d| !d.visible),
+        LayerPreset::Off => layer_displays.iter().any(|d| d.visible),
+        LayerPreset::Top => board.layers.iter().any(|l| {
+            matches!(
+                l.role,
+                LayerRole::Copper {
+                    side: CopperSide::Top,
+                    ..
+                } | LayerRole::SolderMask {
+                    side: Side::Top,
+                    ..
+                } | LayerRole::Silkscreen {
+                    side: Side::Top,
+                    ..
+                } | LayerRole::Paste { side: Side::Top }
+                    | LayerRole::Component {
+                        side: Side::Top,
+                        ..
+                    }
+            )
+        }),
+        LayerPreset::Bottom => board.layers.iter().any(|l| {
+            matches!(
+                l.role,
+                LayerRole::Copper {
+                    side: CopperSide::Bottom,
+                    ..
+                } | LayerRole::SolderMask {
+                    side: Side::Bottom,
+                    ..
+                } | LayerRole::Silkscreen {
+                    side: Side::Bottom,
+                    ..
+                } | LayerRole::Paste { side: Side::Bottom }
+                    | LayerRole::Component {
+                        side: Side::Bottom,
+                        ..
+                    }
+            )
+        }),
+        LayerPreset::Copper => board
+            .layers
+            .iter()
+            .any(|l| matches!(l.role, LayerRole::Copper { .. })),
+        LayerPreset::Drills => board
+            .layers
+            .iter()
+            .any(|l| matches!(l.role, LayerRole::Drill { .. })),
+    }
 }
 
 /// Apply a quick visibility preset to `layer_displays`.

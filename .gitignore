@@ -12,6 +12,7 @@
 # Visual regression / test scratch outputs
 /target-test/
 /test-output/
+/ui_screenshots/
 **/*.actual.png
 **/*.diff.png
 

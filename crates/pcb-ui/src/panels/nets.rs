@@ -37,8 +37,12 @@ pub fn show_nets_panel(
 
     ui.horizontal(|ui| {
         ui.strong("Nets & Test Points");
-        if selected_net.is_some() && ui.small_button("Clear").clicked() {
-            action = Some(NetsPanelAction::ClearNet);
+        if selected_net.is_some() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Clear").clicked() {
+                    action = Some(NetsPanelAction::ClearNet);
+                }
+            });
         }
     });
     ui.separator();
@@ -154,7 +158,10 @@ pub fn show_nets_panel(
                 }
                 if is_sel
                     && ui
-                        .small_button("Fit")
+                        .add_enabled(
+                            !net.padstack_indices.is_empty(),
+                            egui::Button::new("Fit").small(),
+                        )
                         .on_hover_text("Zoom viewport to fit all nodes on this net")
                         .clicked()
                 {

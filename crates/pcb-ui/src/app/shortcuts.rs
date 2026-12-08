@@ -23,8 +23,10 @@ impl GerberKitApp {
             self.open_import_dialog();
             return;
         }
-        if shortcut_pressed(ctx, "Ctrl+R")
-            || ctx.input(|i| i.key_pressed(Key::F5) && i.modifiers.is_none())
+        if (shortcut_pressed(ctx, "Ctrl+R")
+            || ctx.input(|i| i.key_pressed(Key::F5) && i.modifiers.is_none()))
+            && !self.last_import_paths.is_empty()
+            && self.pending_import.is_none()
         {
             self.reload_board(ctx.clone());
             return;
@@ -70,14 +72,18 @@ impl GerberKitApp {
             self.shortcuts_modal_open = !self.shortcuts_modal_open;
             return;
         }
-        if ctx.input(|i| {
-            !i.modifiers.command
-                && !i.modifiers.alt
-                && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals))
-        }) {
+        if self.board.is_some()
+            && ctx.input(|i| {
+                !i.modifiers.command
+                    && !i.modifiers.alt
+                    && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals))
+            })
+        {
             self.zoom_viewport(1.25);
         }
-        if ctx.input(|i| !i.modifiers.command && !i.modifiers.alt && i.key_pressed(Key::Minus)) {
+        if self.board.is_some()
+            && ctx.input(|i| !i.modifiers.command && !i.modifiers.alt && i.key_pressed(Key::Minus))
+        {
             self.zoom_viewport(1.0 / 1.25);
         }
 
@@ -85,7 +91,7 @@ impl GerberKitApp {
             self.palette_open = true;
             return;
         }
-        if shortcut_pressed(ctx, &kb.search) {
+        if shortcut_pressed(ctx, &kb.search) && self.board.is_some() {
             self.palette_open = true;
             return;
         }
@@ -112,16 +118,20 @@ impl GerberKitApp {
             }
             return;
         }
-        if shortcut_pressed(ctx, &kb.fit_view) {
+        if shortcut_pressed(ctx, &kb.fit_view) && self.board.is_some() {
             self.fit_board_to_view();
         }
-        if shortcut_pressed(ctx, &kb.flip_view) {
+        if shortcut_pressed(ctx, &kb.flip_view) && self.board.is_some() {
             self.camera.flipped_x = !self.camera.flipped_x;
         }
         if shortcut_pressed(ctx, &kb.toggle_grid) {
             self.config.viewport.show_grid = !self.config.viewport.show_grid;
+            let _ = self.config.save();
         }
-        if ctx.input(|i| i.key_pressed(Key::R) && i.modifiers.is_none()) {
+        if self.board.is_some()
+            && self.diff_session.is_none()
+            && shortcut_pressed(ctx, &kb.toggle_realistic)
+        {
             self.render_mode = match self.render_mode {
                 RenderMode::CamXRay => RenderMode::Realistic2D,
                 RenderMode::Realistic2D => RenderMode::CamXRay,
@@ -149,33 +159,41 @@ impl GerberKitApp {
                 return;
             }
             if let Some(session) = &mut self.diff_session {
-                if ctx.input(|i| i.key_pressed(Key::Num1) && i.modifiers.is_none()) {
+                let any_diff_view = session.has_any_diff_view();
+                let any_overlay_view = session.has_any_overlay_view();
+                if any_diff_view && ctx.input(|i| i.key_pressed(Key::Num1) && i.modifiers.is_none())
+                {
                     session.style.show_added = !session.style.show_added;
                     return;
                 }
-                if ctx.input(|i| i.key_pressed(Key::Num2) && i.modifiers.is_none()) {
+                if any_diff_view && ctx.input(|i| i.key_pressed(Key::Num2) && i.modifiers.is_none())
+                {
                     session.style.show_removed = !session.style.show_removed;
                     return;
                 }
-                if ctx.input(|i| i.key_pressed(Key::Num3) && i.modifiers.is_none()) {
+                if any_overlay_view
+                    && ctx.input(|i| i.key_pressed(Key::Num3) && i.modifiers.is_none())
+                {
                     session.style.show_unchanged = !session.style.show_unchanged;
                     return;
                 }
             }
         }
-        if shortcut_pressed(ctx, &kb.ruler_cycle_mode) {
-            let next = match self.ruler_mode {
-                RulerMode::Off | RulerMode::MinEdgeGap => RulerMode::PointToPoint,
-                RulerMode::PointToPoint => RulerMode::MinEdgeGap,
-            };
-            self.set_ruler_mode(next);
-        } else if shortcut_pressed(ctx, &kb.ruler_toggle) {
-            let next = if self.ruler_mode == RulerMode::Off {
-                RulerMode::PointToPoint
-            } else {
-                RulerMode::Off
-            };
-            self.set_ruler_mode(next);
+        if self.board.is_some() {
+            if shortcut_pressed(ctx, &kb.ruler_cycle_mode) {
+                let next = match self.ruler_mode {
+                    RulerMode::Off | RulerMode::MinEdgeGap => RulerMode::PointToPoint,
+                    RulerMode::PointToPoint => RulerMode::MinEdgeGap,
+                };
+                self.set_ruler_mode(next);
+            } else if shortcut_pressed(ctx, &kb.ruler_toggle) {
+                let next = if self.ruler_mode == RulerMode::Off {
+                    RulerMode::PointToPoint
+                } else {
+                    RulerMode::Off
+                };
+                self.set_ruler_mode(next);
+            }
         }
         if !self.overlap_stack.is_empty() {
             if shortcut_pressed(ctx, &kb.cycle_overlap_prev) {
@@ -186,8 +204,8 @@ impl GerberKitApp {
             }
         }
 
-        // Quick layer visibility toggle (keys 1..9)
-        if !self.layer_displays.is_empty() {
+        // Quick layer visibility toggle (keys 1..9) — single-board mode only
+        if !self.layer_displays.is_empty() && self.diff_session.is_none() {
             let num_keys = [
                 Key::Num1,
                 Key::Num2,

@@ -14,7 +14,8 @@ pub use inspector::{
     InspectorAction, format_selected_feature_summary, primitive_kind_title, show_inspector_panel,
 };
 pub use layers::{
-    LayerPanelAction, LayerPreset, NcLayerSource, apply_layer_preset, show_layers_panel,
+    LayerPanelAction, LayerPreset, NcLayerSource, apply_layer_preset, layer_preset_available,
+    show_layers_panel,
 };
 pub use nets::{NetsPanelAction, NetsPanelFilter, show_nets_panel};
 pub use palette::{PaletteAction, show_command_palette};

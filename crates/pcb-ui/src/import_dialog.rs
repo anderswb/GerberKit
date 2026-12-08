@@ -485,6 +485,7 @@ impl ImportDialogState {
 
             egui::ScrollArea::both()
                 .auto_shrink([false, false])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                 .max_width(table_w)
                 .max_height(table_h)
                 .show(ui, |ui| {
@@ -851,6 +852,7 @@ impl ImportDialogState {
                     egui::Window::new("Import")
                         .collapsible(false)
                         .resizable([true, true])
+                        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                         .min_width(560.0)
                         .min_height(320.0)
                         .default_width(1040.0)

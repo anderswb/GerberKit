@@ -3,15 +3,28 @@
 use pcb_render::{DiffViewMode, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 
 use crate::config::{DisplayUnit, ThemeMode};
-use crate::panels::{LayerPanelAction, LayerPreset};
+use crate::panels::{LayerPanelAction, LayerPreset, ToolHighlight, layer_preset_available};
 
 use super::{GerberKitApp, LeftTab, RulerMode};
 
 impl GerberKitApp {
     pub(super) fn show_menu_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let has_board = self.board.is_some();
+        let has_layers = self.board.as_ref().is_some_and(|b| !b.layers.is_empty());
+        let has_netlist = self.board.as_ref().is_some_and(|b| b.netlist.is_some());
+        let in_diff_mode = self.diff_session.is_some();
         let can_reload = !self.last_import_paths.is_empty() && self.pending_import.is_none();
-        let has_selection = self.overlap_stack.get(self.overlap_index).is_some();
+        let has_selection = has_board && self.overlap_stack.get(self.overlap_index).is_some();
+        let has_clearable = !self.overlap_stack.is_empty()
+            || self.tool_highlight != ToolHighlight::None
+            || self.ruler_mode != RulerMode::Off
+            || self.overlap_popup_pos.is_some();
+        let has_any_hidden = self.layer_displays.iter().any(|d| !d.visible);
+        let has_any_visible = self.layer_displays.iter().any(|d| d.visible);
+        let has_any_collapsed = self.board.as_ref().is_some_and(|b| {
+            self.expanded_layers.len() < b.layers.len() || self.expanded_layers.iter().any(|&e| !e)
+        });
+        let has_any_expanded = self.expanded_layers.iter().any(|&e| e);
         let kb = self.config.keybindings.clone();
 
         egui::MenuBar::new().ui(ui, |ui| {
@@ -88,7 +101,10 @@ impl GerberKitApp {
             // ── Edit ──────────────────────────────────────────────────────────────
             ui.menu_button("Edit", |ui| {
                 if ui
-                    .add(egui::Button::new("Find / Jump to...").shortcut_text(&kb.search))
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Find / Jump to...").shortcut_text(&kb.search),
+                    )
                     .clicked()
                 {
                     ui.close();
@@ -126,7 +142,10 @@ impl GerberKitApp {
 
                 ui.separator();
                 if ui
-                    .add(egui::Button::new("Clear Selection & Tools").shortcut_text(&kb.cancel))
+                    .add_enabled(
+                        has_clearable,
+                        egui::Button::new("Clear Selection & Tools").shortcut_text(&kb.cancel),
+                    )
                     .clicked()
                 {
                     ui.close();
@@ -168,9 +187,12 @@ impl GerberKitApp {
                     self.zoom_viewport(1.0 / 1.25);
                 }
                 if ui
-                    .checkbox(
-                        &mut self.camera.flipped_x,
-                        format!("Flip View (Top / Bottom)  [{}]", kb.flip_view),
+                    .add_enabled(
+                        has_board,
+                        egui::Checkbox::new(
+                            &mut self.camera.flipped_x,
+                            format!("Flip View (Top / Bottom)  [{}]", kb.flip_view),
+                        ),
                     )
                     .changed()
                 {
@@ -187,8 +209,14 @@ impl GerberKitApp {
                 {
                     let _ = self.config.save();
                 }
-                ui.checkbox(&mut self.show_ipc356_overlay, "IPC-356 Test Points");
-                ui.checkbox(&mut self.show_ipc356_ratsnest, "Selected Net Ratsnest");
+                ui.add_enabled(
+                    has_netlist,
+                    egui::Checkbox::new(&mut self.show_ipc356_overlay, "IPC-356 Test Points"),
+                );
+                ui.add_enabled(
+                    has_netlist,
+                    egui::Checkbox::new(&mut self.show_ipc356_ratsnest, "Selected Net Ratsnest"),
+                );
 
                 ui.menu_button("Units", |ui| {
                     if ui
@@ -263,86 +291,99 @@ impl GerberKitApp {
                     }
                 }
 
-                ui.menu_button("Render Mode", |ui| {
-                    if ui
-                        .radio(self.render_mode == RenderMode::CamXRay, "CAM X-Ray")
-                        .clicked()
-                    {
-                        self.render_mode = RenderMode::CamXRay;
-                        ui.close();
-                    }
-                    if ui
-                        .radio(
-                            self.render_mode == RenderMode::Realistic2D,
-                            "Realistic 2D PCB  [R]",
-                        )
-                        .clicked()
-                    {
-                        self.render_mode = RenderMode::Realistic2D;
-                        ui.close();
-                    }
-                });
-
-                ui.menu_button("Board Appearance", |ui| {
-                    ui.menu_button("Solder Mask", |ui| {
+                ui.add_enabled_ui(has_board && !in_diff_mode, |ui| {
+                    ui.menu_button("Render Mode", |ui| {
                         if ui
-                            .radio(self.realistic_style.mask_color.is_none(), "Auto (.gbrjob)")
+                            .radio(self.render_mode == RenderMode::CamXRay, "CAM X-Ray")
                             .clicked()
                         {
-                            self.realistic_style.mask_color = None;
+                            self.render_mode = RenderMode::CamXRay;
                             ui.close();
                         }
-                        ui.separator();
-                        for &color in SolderMaskColor::ALL {
-                            if ui
-                                .radio(
-                                    self.realistic_style.mask_color == Some(color),
-                                    color.label(),
-                                )
-                                .clicked()
-                            {
-                                self.realistic_style.mask_color = Some(color);
-                                ui.close();
-                            }
-                        }
-                    });
-                    ui.menu_button("Surface Finish", |ui| {
                         if ui
                             .radio(
-                                self.realistic_style.surface_finish.is_none(),
-                                "Auto (.gbrjob)",
+                                self.render_mode == RenderMode::Realistic2D,
+                                format!("Realistic 2D PCB  [{}]", kb.toggle_realistic),
                             )
                             .clicked()
                         {
-                            self.realistic_style.surface_finish = None;
+                            self.render_mode = RenderMode::Realistic2D;
                             ui.close();
-                        }
-                        ui.separator();
-                        for &finish in SurfaceFinish::ALL {
-                            if ui
-                                .radio(
-                                    self.realistic_style.surface_finish == Some(finish),
-                                    finish.label(),
-                                )
-                                .clicked()
-                            {
-                                self.realistic_style.surface_finish = Some(finish);
-                                ui.close();
-                            }
-                        }
-                    });
-                    ui.menu_button("Silkscreen Ink", |ui| {
-                        for &silk in SilkscreenColor::ALL {
-                            if ui
-                                .radio(self.realistic_style.silkscreen_color == silk, silk.label())
-                                .clicked()
-                            {
-                                self.realistic_style.silkscreen_color = silk;
-                                ui.close();
-                            }
                         }
                     });
                 });
+
+                ui.add_enabled_ui(
+                    has_board && self.render_mode == RenderMode::Realistic2D,
+                    |ui| {
+                        ui.menu_button("Board Appearance", |ui| {
+                            ui.menu_button("Solder Mask", |ui| {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.mask_color.is_none(),
+                                        "Auto (.gbrjob)",
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.mask_color = None;
+                                    ui.close();
+                                }
+                                ui.separator();
+                                for &color in SolderMaskColor::ALL {
+                                    if ui
+                                        .radio(
+                                            self.realistic_style.mask_color == Some(color),
+                                            color.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.realistic_style.mask_color = Some(color);
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.menu_button("Surface Finish", |ui| {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.surface_finish.is_none(),
+                                        "Auto (.gbrjob)",
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.surface_finish = None;
+                                    ui.close();
+                                }
+                                ui.separator();
+                                for &finish in SurfaceFinish::ALL {
+                                    if ui
+                                        .radio(
+                                            self.realistic_style.surface_finish == Some(finish),
+                                            finish.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.realistic_style.surface_finish = Some(finish);
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.menu_button("Silkscreen Ink", |ui| {
+                                for &silk in SilkscreenColor::ALL {
+                                    if ui
+                                        .radio(
+                                            self.realistic_style.silkscreen_color == silk,
+                                            silk.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.realistic_style.silkscreen_color = silk;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        });
+                    },
+                );
 
                 ui.separator();
                 ui.checkbox(&mut self.show_toolbar, "Toolbar");
@@ -359,10 +400,11 @@ impl GerberKitApp {
                     ("Copper Only", LayerPreset::Copper),
                     ("Drills Only", LayerPreset::Drills),
                 ] {
-                    if ui
-                        .add_enabled(has_board, egui::Button::new(label))
-                        .clicked()
-                    {
+                    let enabled = !in_diff_mode
+                        && self.board.as_deref().is_some_and(|b| {
+                            layer_preset_available(b, &self.layer_displays, preset)
+                        });
+                    if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                         ui.close();
                         self.apply_layer_actions(vec![LayerPanelAction::Preset(preset)]);
                     }
@@ -370,14 +412,20 @@ impl GerberKitApp {
 
                 ui.separator();
                 if ui
-                    .add_enabled(has_board, egui::Button::new("Show All Layers"))
+                    .add_enabled(
+                        has_layers && !in_diff_mode && has_any_hidden,
+                        egui::Button::new("Show All Layers"),
+                    )
                     .clicked()
                 {
                     ui.close();
                     self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::All)]);
                 }
                 if ui
-                    .add_enabled(has_board, egui::Button::new("Hide All Layers"))
+                    .add_enabled(
+                        has_layers && !in_diff_mode && has_any_visible,
+                        egui::Button::new("Hide All Layers"),
+                    )
                     .clicked()
                 {
                     ui.close();
@@ -385,7 +433,7 @@ impl GerberKitApp {
                 }
                 if ui
                     .add_enabled(
-                        self.solo_layer.is_some(),
+                        self.solo_layer.is_some() && !in_diff_mode,
                         egui::Button::new("Exit Solo Mode"),
                     )
                     .clicked()
@@ -396,14 +444,20 @@ impl GerberKitApp {
 
                 ui.separator();
                 if ui
-                    .add_enabled(has_board, egui::Button::new("Expand All Details"))
+                    .add_enabled(
+                        has_layers && !in_diff_mode && has_any_collapsed,
+                        egui::Button::new("Expand All Details"),
+                    )
                     .clicked()
                 {
                     ui.close();
                     self.set_all_layers_expanded(true);
                 }
                 if ui
-                    .add_enabled(has_board, egui::Button::new("Collapse All Details"))
+                    .add_enabled(
+                        has_layers && !in_diff_mode && has_any_expanded,
+                        egui::Button::new("Collapse All Details"),
+                    )
                     .clicked()
                 {
                     ui.close();
@@ -413,36 +467,38 @@ impl GerberKitApp {
 
             // ── Tools ─────────────────────────────────────────────────────────────
             ui.menu_button("Tools", |ui| {
-                if ui
-                    .radio(
-                        self.ruler_mode == RulerMode::Off,
-                        format!("Select / Inspect  [{}]", kb.cancel),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.set_ruler_mode(RulerMode::Off);
-                }
-                if ui
-                    .radio(
-                        self.ruler_mode == RulerMode::PointToPoint,
-                        format!("Measure: Point-to-Point  [{}]", kb.ruler_toggle),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.set_ruler_mode(RulerMode::PointToPoint);
-                }
-                if ui
-                    .radio(
-                        self.ruler_mode == RulerMode::MinEdgeGap,
-                        format!("Measure: Min Edge Gap  [{}]", kb.ruler_cycle_mode),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.set_ruler_mode(RulerMode::MinEdgeGap);
-                }
+                ui.add_enabled_ui(has_board, |ui| {
+                    if ui
+                        .radio(
+                            self.ruler_mode == RulerMode::Off,
+                            format!("Select / Inspect  [{}]", kb.cancel),
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.set_ruler_mode(RulerMode::Off);
+                    }
+                    if ui
+                        .radio(
+                            self.ruler_mode == RulerMode::PointToPoint,
+                            format!("Measure: Point-to-Point  [{}]", kb.ruler_toggle),
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.set_ruler_mode(RulerMode::PointToPoint);
+                    }
+                    if ui
+                        .radio(
+                            self.ruler_mode == RulerMode::MinEdgeGap,
+                            format!("Measure: Min Edge Gap  [{}]", kb.ruler_cycle_mode),
+                        )
+                        .clicked()
+                    {
+                        ui.close();
+                        self.set_ruler_mode(RulerMode::MinEdgeGap);
+                    }
+                });
 
                 ui.separator();
                 if ui.button("Drills").clicked() {

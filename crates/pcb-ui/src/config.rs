@@ -9,7 +9,9 @@ use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{
     CopperSide, LayerRole, ParseWarning, PointNm, Side, WarningCategory, WarningSeverity,
 };
-use pcb_render::RenderMode;
+use pcb_render::{
+    DiffPalette, RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -57,12 +59,169 @@ impl DefaultRenderMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultMaskColor {
+    #[default]
+    Auto,
+    Green,
+    Black,
+    MatteBlack,
+    Blue,
+    Red,
+    White,
+    Yellow,
+    Purple,
+}
+
+impl DefaultMaskColor {
+    pub const ALL: &[Self] = &[
+        Self::Auto,
+        Self::Green,
+        Self::Black,
+        Self::MatteBlack,
+        Self::Blue,
+        Self::Red,
+        Self::White,
+        Self::Yellow,
+        Self::Purple,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto (.gbrjob)",
+            Self::Green => "Green",
+            Self::Black => "Black",
+            Self::MatteBlack => "Matte Black",
+            Self::Blue => "Blue",
+            Self::Red => "Red",
+            Self::White => "White",
+            Self::Yellow => "Yellow",
+            Self::Purple => "Purple",
+        }
+    }
+
+    #[inline]
+    pub const fn to_mask_color(self) -> Option<SolderMaskColor> {
+        match self {
+            Self::Auto => None,
+            Self::Green => Some(SolderMaskColor::Green),
+            Self::Black => Some(SolderMaskColor::Black),
+            Self::MatteBlack => Some(SolderMaskColor::MatteBlack),
+            Self::Blue => Some(SolderMaskColor::Blue),
+            Self::Red => Some(SolderMaskColor::Red),
+            Self::White => Some(SolderMaskColor::White),
+            Self::Yellow => Some(SolderMaskColor::Yellow),
+            Self::Purple => Some(SolderMaskColor::Purple),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultSurfaceFinish {
+    #[default]
+    Auto,
+    EnigGold,
+    HaslSilver,
+    BareCopper,
+}
+
+impl DefaultSurfaceFinish {
+    pub const ALL: &[Self] = &[
+        Self::Auto,
+        Self::EnigGold,
+        Self::HaslSilver,
+        Self::BareCopper,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto (.gbrjob)",
+            Self::EnigGold => "ENIG (Gold)",
+            Self::HaslSilver => "HASL (Silver)",
+            Self::BareCopper => "Bare Copper",
+        }
+    }
+
+    #[inline]
+    pub const fn to_surface_finish(self) -> Option<SurfaceFinish> {
+        match self {
+            Self::Auto => None,
+            Self::EnigGold => Some(SurfaceFinish::EnigGold),
+            Self::HaslSilver => Some(SurfaceFinish::HaslSilver),
+            Self::BareCopper => Some(SurfaceFinish::BareCopper),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultSilkscreenColor {
+    #[default]
+    Auto,
+    White,
+    Black,
+    Yellow,
+}
+
+impl DefaultSilkscreenColor {
+    pub const ALL: &[Self] = &[Self::Auto, Self::White, Self::Black, Self::Yellow];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::White => "White",
+            Self::Black => "Black",
+            Self::Yellow => "Yellow",
+        }
+    }
+
+    #[inline]
+    pub const fn to_silkscreen_color(self) -> SilkscreenColor {
+        match self {
+            Self::Auto => SilkscreenColor::Auto,
+            Self::White => SilkscreenColor::White,
+            Self::Black => SilkscreenColor::Black,
+            Self::Yellow => SilkscreenColor::Yellow,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefaultDiffPalette {
+    #[default]
+    ClassicRedGreen,
+    ColorblindBlueOrange,
+}
+
+impl DefaultDiffPalette {
+    pub const ALL: &[Self] = &[Self::ClassicRedGreen, Self::ColorblindBlueOrange];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ClassicRedGreen => "Classic (Red / Green)",
+            Self::ColorblindBlueOrange => "Colorblind (Blue / Orange)",
+        }
+    }
+
+    #[inline]
+    pub const fn to_diff_palette(self) -> DiffPalette {
+        match self {
+            Self::ClassicRedGreen => DiffPalette::ClassicRedGreen,
+            Self::ColorblindBlueOrange => DiffPalette::ColorblindBlueOrange,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeybindingsConfig {
     pub fit_view: String,
     pub flip_view: String,
     pub toggle_grid: String,
+    pub toggle_realistic: String,
     pub ruler_toggle: String,
     pub ruler_cycle_mode: String,
     pub cycle_overlap_next: String,
@@ -78,6 +237,7 @@ impl Default for KeybindingsConfig {
             fit_view: "F".into(),
             flip_view: "V".into(),
             toggle_grid: "G".into(),
+            toggle_realistic: "R".into(),
             ruler_toggle: "M".into(),
             ruler_cycle_mode: "Shift+M".into(),
             cycle_overlap_next: "Tab".into(),
@@ -197,6 +357,8 @@ pub struct ViewportConfig {
     pub invert_scroll_zoom: bool,
     pub show_grid: bool,
     pub fit_mode: FitMode,
+    pub magnetic_snap: bool,
+    pub snap_radius_px: f32,
 }
 
 impl Default for ViewportConfig {
@@ -208,6 +370,8 @@ impl Default for ViewportConfig {
             invert_scroll_zoom: false,
             show_grid: true,
             fit_mode: FitMode::VisibleLayers,
+            magnetic_snap: true,
+            snap_radius_px: 12.0,
         }
     }
 }
@@ -230,6 +394,11 @@ pub struct AppearanceConfig {
     pub canvas_bg_solid: [u8; 3],
     pub canvas_bg_top: [u8; 3],
     pub canvas_bg_bottom: [u8; 3],
+    pub realistic_mask: DefaultMaskColor,
+    pub realistic_finish: DefaultSurfaceFinish,
+    pub realistic_silkscreen: DefaultSilkscreenColor,
+    pub diff_palette: DefaultDiffPalette,
+    pub diff_unchanged_opacity: f32,
 }
 
 impl Default for AppearanceConfig {
@@ -242,6 +411,22 @@ impl Default for AppearanceConfig {
             canvas_bg_solid: [14, 17, 22],
             canvas_bg_top: [8, 10, 14],
             canvas_bg_bottom: [16, 28, 48],
+            realistic_mask: DefaultMaskColor::Auto,
+            realistic_finish: DefaultSurfaceFinish::Auto,
+            realistic_silkscreen: DefaultSilkscreenColor::Auto,
+            diff_palette: DefaultDiffPalette::ClassicRedGreen,
+            diff_unchanged_opacity: 0.25,
+        }
+    }
+}
+
+impl AppearanceConfig {
+    /// Build a [`RealisticStyle`] initialized from the configured default PCB materials.
+    pub fn to_realistic_style(&self) -> RealisticStyle {
+        RealisticStyle {
+            mask_color: self.realistic_mask.to_mask_color(),
+            surface_finish: self.realistic_finish.to_surface_finish(),
+            silkscreen_color: self.realistic_silkscreen.to_silkscreen_color(),
         }
     }
 }

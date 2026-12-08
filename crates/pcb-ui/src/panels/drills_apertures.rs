@@ -132,8 +132,13 @@ pub fn show_drills_panel(
 
     egui::ScrollArea::vertical().show(ui, |ui| {
         if let Some((&(min_dia, _), _)) = drill_stats.iter().next() {
+            let accent = if ui.visuals().dark_mode {
+                Color32::from_rgb(130, 210, 255)
+            } else {
+                Color32::from_rgb(0, 102, 180)
+            };
             ui.colored_label(
-                Color32::from_rgb(130, 210, 255),
+                accent,
                 format!("Smallest Drill: {}", units.format_len(min_dia)),
             );
             ui.add_space(4.0);
@@ -142,34 +147,47 @@ pub fn show_drills_panel(
         if drill_stats.is_empty() {
             ui.weak("No drill tools found.");
         } else {
-            ui.small(format!("Drill Tools ({})", drill_stats.len()));
-            ui.add_space(2.0);
-            for (&(dia_nm, plated), &(hits, slots, span)) in drill_stats {
-                let target = ToolHighlight::DrillDiameter {
-                    diameter_nm: dia_nm,
-                    plated,
-                };
-                let selected = *highlight == target;
-                let badge = if plated { "PTH" } else { "NPTH" };
-                let span_s = match span {
-                    Some(LayerSpan::Blind { from, to }) => format!(" Bld {from}-{to}"),
-                    Some(LayerSpan::Buried { from, to }) => format!(" Bur {from}-{to}"),
-                    Some(LayerSpan::Backdrill { from, to }) => format!(" BD {from}-{to}"),
-                    _ => String::new(),
-                };
-                let label = format!(
-                    "{} [{badge}{span_s}] — {hits}h / {slots}s",
-                    units.format_len(dia_nm)
-                );
-                if ui.selectable_label(selected, label).clicked() {
-                    *highlight = if selected {
-                        ToolHighlight::None
-                    } else {
-                        target
-                    };
-                    *zoom_cursor = 0;
-                }
-            }
+            ui.label(format!("Drill Tools ({})", drill_stats.len()));
+            ui.add_space(4.0);
+            egui::Grid::new("drills_summary_grid")
+                .striped(true)
+                .spacing([8.0, 3.0])
+                .show(ui, |ui| {
+                    ui.strong("Diam");
+                    ui.strong("Type");
+                    ui.strong("Holes");
+                    ui.strong("Slots");
+                    ui.end_row();
+                    for (&(dia_nm, plated), &(hits, slots, span)) in drill_stats {
+                        let target = ToolHighlight::DrillDiameter {
+                            diameter_nm: dia_nm,
+                            plated,
+                        };
+                        let selected = *highlight == target;
+                        let badge = if plated { "PTH" } else { "NPTH" };
+                        let span_s = match span {
+                            Some(LayerSpan::Blind { from, to }) => format!(" Bld {from}-{to}"),
+                            Some(LayerSpan::Buried { from, to }) => format!(" Bur {from}-{to}"),
+                            Some(LayerSpan::Backdrill { from, to }) => format!(" BD {from}-{to}"),
+                            _ => String::new(),
+                        };
+                        if ui
+                            .selectable_label(selected, units.format_len(dia_nm))
+                            .clicked()
+                        {
+                            *highlight = if selected {
+                                ToolHighlight::None
+                            } else {
+                                target
+                            };
+                            *zoom_cursor = 0;
+                        }
+                        ui.label(format!("{badge}{span_s}"));
+                        ui.monospace(hits.to_string());
+                        ui.monospace(slots.to_string());
+                        ui.end_row();
+                    }
+                });
         }
     });
 
@@ -215,7 +233,16 @@ pub fn show_apertures_panel(
                         let desc = aperture_summary(&ap.shape, units);
                         let cnt = counts.get(ap_idx).copied().unwrap_or(0);
                         let label = format!("D{}  {desc}  ({cnt}×)", ap.d_code);
-                        if ui.selectable_label(selected, label).clicked() {
+                        let resp = ui.add_enabled(
+                            cnt > 0 || selected,
+                            egui::Button::selectable(selected, label),
+                        );
+                        let resp = if cnt == 0 && !selected {
+                            resp.on_disabled_hover_text("No flashes using this aperture")
+                        } else {
+                            resp
+                        };
+                        if resp.clicked() {
                             *highlight = if selected {
                                 ToolHighlight::None
                             } else {

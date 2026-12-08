@@ -33,15 +33,21 @@ pub fn show_command_palette(
     egui::Window::new("Command & Jump Palette (Ctrl+K)")
         .collapsible(false)
         .resizable(true)
+        .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 72.0))
         .default_width(480.0)
         .open(&mut keep_open)
         .show(ctx, |ui| {
+            let hint = if board.is_some() {
+                format!(
+                    "Jump to x,y ({}), layer name, component refdes, or net...",
+                    units.suffix()
+                )
+            } else {
+                "Type a command (Import, Settings)...".into()
+            };
             let resp = ui.add(
                 egui::TextEdit::singleline(query)
-                    .hint_text(format!(
-                        "Jump to x,y ({}), layer name, component refdes, or net...",
-                        units.suffix()
-                    ))
+                    .hint_text(hint)
                     .desired_width(f32::INFINITY),
             );
             resp.request_focus();
@@ -83,7 +89,9 @@ pub fn show_command_palette(
             }
 
             // 1. Parse coordinate jump like "12.5, 8.0" or "12.5 8.0"
-            if let Some(pt) = parse_coord_query(q, units.primary) {
+            if board.is_some()
+                && let Some(pt) = parse_coord_query(q, units.primary)
+            {
                 let label = format!("Jump to {}", units.format_point(pt));
                 if ui.button(label).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     action = Some(PaletteAction::JumpToPoint(pt));

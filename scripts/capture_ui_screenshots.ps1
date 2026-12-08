@@ -1,0 +1,27 @@
+<#
+.SYNOPSIS
+    Captures headless Dark & Light theme UI screenshots of GerberKit across all app states.
+.EXAMPLE
+    .\scripts\capture_ui_screenshots.ps1 -OutDir .\ui_screenshots
+#>
+param(
+    [string]$OutDir = "ui_screenshots",
+    [string]$Board = "",
+    [string]$DiffNew = ""
+)
+
+$ErrorActionPreference = "Stop"
+$argsList = @("run", "-p", "pcb-ui", "--offline", "--", "--capture-ui", $OutDir)
+if ($Board -ne "") {
+    $argsList += @("--board", $Board)
+}
+if ($DiffNew -ne "") {
+    $argsList += @("--diff-new", $DiffNew)
+}
+
+Write-Host "Capturing GerberKit UI screenshots into '$OutDir'..."
+& cargo @argsList
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
+Write-Host "Done! Screenshots saved under '$OutDir\dark' and '$OutDir\light'."

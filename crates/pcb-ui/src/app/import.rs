@@ -187,7 +187,7 @@ impl GerberKitApp {
                         prev.cancel_worker();
                     }
                     self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
-                    let session = DiffSessionState::new(
+                    let mut session = DiffSessionState::new(
                         board_old,
                         Arc::new(done.board),
                         self.diff_board_gen,
@@ -195,6 +195,12 @@ impl GerberKitApp {
                         done.diff_links,
                         ctx.clone(),
                     );
+                    session.style.palette = self.config.appearance.diff_palette.to_diff_palette();
+                    session.style.unchanged_opacity = self
+                        .config
+                        .appearance
+                        .diff_unchanged_opacity
+                        .clamp(0.05, 0.85);
                     let linked_n = session
                         .pairs
                         .iter()

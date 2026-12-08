@@ -59,7 +59,7 @@ impl GerberKitApp {
                             ("Fit Board to View", &kb.fit_view),
                             ("Zoom In / Out", "+ / -"),
                             ("Flip View (Top / Bottom)", &kb.flip_view),
-                            ("Toggle Realistic 2D / X-Ray", "R"),
+                            ("Toggle Realistic 2D / X-Ray", &kb.toggle_realistic),
                             ("Toggle Grid", &kb.toggle_grid),
                             ("Toggle Ruler (P2P)", &kb.ruler_toggle),
                             ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
@@ -111,6 +111,7 @@ impl GerberKitApp {
                         .open(&mut open)
                         .collapsible(false)
                         .resizable(true)
+                        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                         .default_width(480.0)
                         .show(ui.ctx(), &mut render_contents);
                 }

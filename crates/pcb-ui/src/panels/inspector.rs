@@ -1,9 +1,11 @@
-//! Feature Inspector panel with overlap pager, X2/X3 metadata, and spatial IPC-D-356 netlist cross-referencing.
+//! Feature Inspector panel with overlap pager, aligned property cards, right-click copy menus,
+//! X2/X3 metadata, and spatial IPC-D-356 netlist cross-referencing.
 
-use egui::Color32;
+use egui::{Color32, CornerRadius, Margin, RichText};
 use pcb_geom::NetlistSpatialIndex;
 use pcb_ir::{
-    ApertureShape, Board, LayerDisplay, MountType, NetKind, NetRef, PointNm, PrimitiveKind,
+    ApertureShape, Board, CapStyle, LayerDisplay, LayerSpan, MountType, NetKind, NetRef, PointNm,
+    Polarity, PrimitiveKind, ResolvedLayer,
 };
 
 use crate::component::resolve_component_selection;
@@ -12,14 +14,16 @@ use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 
 /// Action returned by [`show_inspector_panel`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InspectorAction {
     CycleOverlap(isize),
     SelectNet(u32),
+    CopyAll,
+    CopyValue { text: String, label: String },
 }
 
-/// Draw the right-hand Feature Inspector dock with `Hit i/N` overlap pager, X2/X3 metadata,
-/// and spatial IPC-D-356 netlist cross-referencing.
+/// Draw the right-hand Feature Inspector dock with `1 / N` overlap pager, `Copy All`,
+/// aligned property cards, right-click copy menus, X2/X3 metadata, and IPC-D-356 netlist lookup.
 pub fn show_inspector_panel(
     ui: &mut egui::Ui,
     board: Option<&Board>,
@@ -30,11 +34,14 @@ pub fn show_inspector_panel(
     units: &UnitsConfig,
 ) -> Option<InspectorAction> {
     let mut action = None;
+    let has_selection = board.is_some() && overlap_stack.get(overlap_index).is_some();
+    // Use crisp high-contrast foreground (white in Dark theme, black in Light theme) matching Layers panel
+    ui.visuals_mut().override_text_color = Some(ui.visuals().strong_text_color());
 
     ui.horizontal(|ui| {
         ui.strong("Inspector");
-        if overlap_stack.len() > 1 {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if overlap_stack.len() > 1 {
                 if tinted_icon_button(
                     ui,
                     Icon::ChevronRight,
@@ -47,7 +54,7 @@ pub fn show_inspector_panel(
                 {
                     action = Some(InspectorAction::CycleOverlap(1));
                 }
-                ui.monospace(format!("Hit {}/{}", overlap_index + 1, overlap_stack.len()));
+                ui.label(format!("{} / {}", overlap_index + 1, overlap_stack.len()));
                 if tinted_icon_button(
                     ui,
                     Icon::ChevronLeft,
@@ -60,14 +67,24 @@ pub fn show_inspector_panel(
                 {
                     action = Some(InspectorAction::CycleOverlap(-1));
                 }
-            });
-        }
+            }
+            if has_selection
+                && tinted_icon_button(ui, Icon::Copy, 13.0, ui.visuals().text_color(), false)
+                    .on_hover_text("Copy all feature details (Ctrl+C)")
+                    .clicked()
+            {
+                action = Some(InspectorAction::CopyAll);
+            }
+        });
     });
     ui.separator();
 
     let (Some(board), Some(&(layer_idx, prim_idx))) = (board, overlap_stack.get(overlap_index))
     else {
-        ui.weak("Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata.");
+        ui.add_space(6.0);
+        ui.label(
+            "Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata.",
+        );
         return action;
     };
 
@@ -78,383 +95,776 @@ pub fn show_inspector_panel(
         return action;
     };
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        // Layer header
-        ui.horizontal(|ui| {
-            let [r, g, b] = layer_displays
-                .get(layer_idx)
-                .map_or(layer.display.color_rgb, |d| d.color_rgb);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-            ui.painter()
-                .rect_filled(rect, 2.0, Color32::from_rgb(r, g, b));
-            ui.strong(&layer.name);
-        });
-        ui.small(role_short_label(layer.role));
-        ui.separator();
+    let layer_rgb = layer_displays
+        .get(layer_idx)
+        .map_or(layer.display.color_rgb, |d| d.color_rgb);
 
-        // If this is a component / PNP origin feature, surface Component info prominently at the top
-        // and tuck raw track/flash geometry under a collapsed details section.
-        if let Some(comp) = resolve_component_selection(board, layer_idx, prim_idx) {
-            if let Some(refdes) = &comp.refdes {
-                ui.heading(refdes);
-            } else {
-                ui.heading(comp.part_kind.label());
-            }
-            ui.colored_label(Color32::from_rgb(120, 220, 255), comp.part_kind.label());
-            ui.add_space(4.0);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(2.0);
 
-            egui::Grid::new("inspector_component_grid")
-                .num_columns(2)
-                .spacing([12.0, 4.0])
-                .show(ui, |ui| {
-                    if let Some(pin) = &comp.pin_label {
-                        ui.weak("Pin");
-                        ui.strong(pin);
-                        ui.end_row();
-                    }
-                    if let Some(val) = &comp.value {
-                        ui.weak("Value");
-                        ui.strong(val);
-                        ui.end_row();
-                    }
-                    if let Some(ftp) = &comp.footprint {
-                        ui.weak("Footprint");
-                        ui.label(ftp);
-                        ui.end_row();
-                    }
-                    if let Some(mpn) = &comp.mpn {
-                        ui.weak("MPN");
-                        ui.label(mpn);
-                        ui.end_row();
-                    }
-                    if let Some(mount) = comp.mount {
-                        let mount_s = match mount {
-                            MountType::Smd => "SMD",
-                            MountType::ThroughHole => "Through-Hole",
-                            MountType::Pressfit => "Pressfit",
-                            MountType::Other => "Other",
-                        };
-                        ui.weak("Mount");
-                        ui.label(mount_s);
-                        ui.end_row();
-                    }
-                    if let Some(rot) = comp.rotation_deg {
-                        ui.weak("Rotation");
-                        ui.monospace(format!("{rot:.2}°"));
-                        ui.end_row();
-                    }
-                    if let Some(side) = comp.side_label {
-                        ui.weak("Side");
-                        ui.label(side);
-                        ui.end_row();
-                    }
-                    if let Some(h) = comp.height_nm {
-                        ui.weak("Height");
-                        ui.monospace(units.format_len(h));
-                        ui.end_row();
-                    }
-                    if let Some(origin) = comp.origin_nm {
-                        ui.weak("Origin");
-                        ui.monospace(units.format_point(origin));
-                        ui.end_row();
-                    }
-                });
-
-            ui.add_space(6.0);
-            ui.separator();
-            egui::CollapsingHeader::new("Raw Geometry Details")
-                .default_open(false)
-                .show(ui, |ui| {
-                    show_raw_primitive_details(ui, board, layer, prim, units);
-                });
-        } else {
-            show_raw_primitive_details(ui, board, layer, prim, units);
-        }
-
-        // IPC-D-356 Logical Netlist Cross-Reference (enriches RS-274X pads, vias & drills!)
-        if let (Some(nl), Some(nl_idx)) = (&board.netlist, netlist_index) {
-            let query_pt = match &prim.kind {
-                PrimitiveKind::Flash { position, .. } => Some(*position),
-                PrimitiveKind::DrillHit { center, .. } => Some(*center),
-                _ => pcb_geom::compute_primitive_bbox(prim, layer).map(|b| b.center()),
-            };
-            if let Some(pt) = query_pt {
-                let matches = nl_idx.find_matching_padstacks(nl, pt, layer.role, 50_000);
-                if let Some(&ps_idx) = matches.first()
-                    && let Some(ps) = nl.padstacks.get(ps_idx)
-                    && let Some(net) = nl.nets.get(ps.net_idx as usize)
-                {
-                    ui.separator();
-                    ui.strong("IPC-356 Netlist");
-                    let net_name = board.interner.resolve(net.name).unwrap_or("?");
-                    ui.horizontal(|ui| {
-                        ui.label("Net:");
-                        if net.kind == NetKind::Unconnected {
-                            ui.weak("N/C (Unconnected)");
-                        } else if ui
-                            .link(egui::RichText::new(net_name).strong())
-                            .on_hover_text("Click to highlight this net on canvas")
-                            .clicked()
-                        {
-                            action = Some(InspectorAction::SelectNet(ps.net_idx));
+            if let Some(comp) = resolve_component_selection(board, layer_idx, prim_idx) {
+                // ── Component Hero Card ───────────────────────────────────────────
+                inspector_card(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let title = comp.refdes.as_deref().unwrap_or(comp.part_kind.label());
+                        ui.label(RichText::new(title).size(15.0).strong());
+                        if let Some(mount) = comp.mount {
+                            let label = match mount {
+                                MountType::Smd => "SMD",
+                                MountType::ThroughHole => "THT",
+                                MountType::Pressfit => "Pressfit",
+                                MountType::Other => "Other",
+                            };
+                            badge_pill(ui, label);
+                        }
+                        if let Some(side) = comp.side_label {
+                            badge_pill(ui, side);
                         }
                     });
-                    if !prim.meta_id.is_none()
-                        && let NetRef::Nets(syms) = &board.meta.get(prim.meta_id).nets
-                        && net.kind != NetKind::Unconnected
-                        && !syms.iter().any(|&s| {
-                            board
-                                .interner
-                                .resolve(s)
-                                .is_some_and(|x2| x2.eq_ignore_ascii_case(net_name))
-                        })
-                    {
-                        ui.colored_label(
-                            Color32::from_rgb(255, 190, 70),
-                            "Warning: Gerber X2 net differs from IPC-356",
+                    if let Some(val) = &comp.value {
+                        ui.label(format!("{} · {val}", comp.part_kind.label()));
+                    } else {
+                        ui.label(comp.part_kind.label());
+                    }
+                    ui.add_space(4.0);
+                    show_layer_chip(ui, layer, layer_rgb, &mut action);
+                });
+
+                // ── Component Properties Card ─────────────────────────────────────
+                section_eyebrow(ui, "COMPONENT");
+                inspector_card(ui, |ui| {
+                    kv_grid(ui, "inspector_component_grid", |ui| {
+                        if let Some(pin) = &comp.pin_label {
+                            kv_text_row(ui, "Pin", pin, &mut action);
+                        }
+                        if let Some(val) = &comp.value {
+                            kv_text_row(ui, "Value", val, &mut action);
+                        }
+                        if let Some(ftp) = &comp.footprint {
+                            kv_text_row(ui, "Footprint", ftp, &mut action);
+                        }
+                        if let Some(mpn) = &comp.mpn {
+                            kv_text_row(ui, "MPN", mpn, &mut action);
+                        }
+                        if let Some(origin) = comp.origin_nm {
+                            kv_point_row(ui, "Origin", origin, units, &mut action);
+                        }
+                        if let Some(rot) = comp.rotation_deg {
+                            let deg = format!("{rot:.2}°");
+                            let bare = format!("{rot:.2}");
+                            kv_value_row(
+                                ui,
+                                "Rotation",
+                                &deg,
+                                &deg,
+                                &[("Copy number only", bare)],
+                                &mut action,
+                            );
+                        }
+                        if let Some(h) = comp.height_nm {
+                            kv_dim_row(ui, "Height", h, units, &mut action);
+                        }
+                    });
+                });
+
+                ui.add_space(8.0);
+                egui::CollapsingHeader::new("Raw Geometry Details")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        show_raw_primitive_sections(ui, board, layer, prim, units, &mut action);
+                    });
+            } else {
+                // ── Feature Hero Card ─────────────────────────────────────────────
+                inspector_card(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(primitive_kind_title(&prim.kind))
+                                .size(15.0)
+                                .strong(),
                         );
-                    }
-                    if ps.is_via {
-                        ui.label("Pin: VIA");
-                    } else if let Some(cs) = ps.component {
-                        let comp = board.interner.resolve(cs).unwrap_or("?");
-                        let pin = ps
-                            .pin
-                            .and_then(|p| board.interner.resolve(p))
-                            .unwrap_or("—");
-                        ui.label(format!("Pin: {comp}.{pin}"));
-                    }
-                    if let Some(first_pt) = ps.points.first() {
-                        let mask_str = match first_pt.solder_mask_open {
-                            Some(true) => "Mask Open",
-                            Some(false) => "Tented / Masked",
-                            None => "Mask Unknown",
-                        };
-                        let mid = if ps.is_midpoint { " · Midpoint" } else { "" };
-                        ui.small(format!(
-                            "Access: {:?} · {mask_str}{mid}",
-                            first_pt.resolved_layer
-                        ));
-                    }
-                    if let Some(h) = ps.hole {
-                        ui.small(format!(
-                            "IPC Drill: {} ({})",
-                            units.format_len(h.diameter_nm),
-                            if h.plated { "PTH" } else { "NPTH" }
-                        ));
-                    }
-                }
+                        show_hero_badges(ui, prim);
+                    });
+                    ui.add_space(4.0);
+                    show_layer_chip(ui, layer, layer_rgb, &mut action);
+                });
+
+                show_raw_primitive_sections(ui, board, layer, prim, units, &mut action);
             }
-        }
-    });
+
+            // ── IPC-D-356 Logical Netlist Cross-Reference ─────────────────────────
+            show_ipc356_section(ui, board, layer, prim, netlist_index, units, &mut action);
+
+            // ── Footer (Polarity & Draw Order) ────────────────────────────────────
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label(format!(
+                    "Polarity: {} · Draw #{}",
+                    match prim.polarity {
+                        Polarity::Dark => "Dark",
+                        Polarity::Clear => "Clear",
+                    },
+                    prim.draw_order
+                ));
+            });
+            ui.add_space(4.0);
+        });
 
     action
 }
 
-fn show_raw_primitive_details(
+fn show_hero_badges(ui: &mut egui::Ui, prim: &pcb_ir::Primitive) {
+    if prim.polarity == Polarity::Clear {
+        badge_pill(ui, "Clear");
+    }
+    match &prim.kind {
+        PrimitiveKind::DrillHit {
+            plated,
+            span,
+            is_backdrill,
+            ..
+        } => {
+            badge_pill(ui, if *plated { "PTH" } else { "NPTH" });
+            badge_pill(ui, &format_layer_span(*span));
+            if *is_backdrill {
+                badge_pill(ui, "Backdrill");
+            }
+        }
+        PrimitiveKind::DrillSlot { plated, span, .. } => {
+            badge_pill(ui, if *plated { "PTH" } else { "NPTH" });
+            badge_pill(ui, &format_layer_span(*span));
+        }
+        PrimitiveKind::TraceSegment { cap_style, .. } => {
+            let cap = match cap_style {
+                CapStyle::Round => "Round Cap",
+                CapStyle::Square => "Square Cap",
+            };
+            badge_pill(ui, cap);
+        }
+        PrimitiveKind::TraceArc {
+            clockwise,
+            full_circle,
+            ..
+        } => {
+            badge_pill(ui, if *clockwise { "CW" } else { "CCW" });
+            if *full_circle {
+                badge_pill(ui, "360°");
+            }
+        }
+        _ => {}
+    }
+}
+
+fn show_layer_chip(
+    ui: &mut egui::Ui,
+    layer: &pcb_ir::Layer,
+    rgb: [u8; 3],
+    action: &mut Option<InspectorAction>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, 2.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
+        ui.painter().rect_stroke(
+            rect,
+            2.0,
+            ui.visuals().widgets.noninteractive.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+        let name_resp = ui
+            .add(egui::Label::new(RichText::new(&layer.name).strong()).sense(egui::Sense::click()));
+        name_resp.context_menu(|ui| {
+            if ui.button(format!("Copy \"{}\"", layer.name)).clicked() {
+                *action = Some(InspectorAction::CopyValue {
+                    text: layer.name.clone(),
+                    label: layer.name.clone(),
+                });
+                ui.close();
+            }
+        });
+        ui.label(format!("· {}", role_short_label(layer.role)));
+    });
+}
+
+fn show_raw_primitive_sections(
     ui: &mut egui::Ui,
     board: &Board,
     layer: &pcb_ir::Layer,
     prim: &pcb_ir::Primitive,
     units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
 ) {
-    // Geometry details
-    ui.strong(primitive_kind_title(&prim.kind));
-    ui.small(format!(
-        "Polarity: {:?} | Draw Order: #{}",
-        prim.polarity, prim.draw_order
-    ));
+    let meta = if prim.meta_id.is_none() {
+        None
+    } else {
+        Some(board.meta.get(prim.meta_id))
+    };
+    let is_drill_or_slot = matches!(
+        prim.kind,
+        PrimitiveKind::DrillHit { .. } | PrimitiveKind::DrillSlot { .. }
+    );
+    let folded_tolerance = if is_drill_or_slot {
+        meta.and_then(|m| m.drill_tolerance)
+    } else {
+        None
+    };
 
-    match &prim.kind {
-        PrimitiveKind::Flash {
-            aperture_id,
-            position,
-            transform,
-        } => {
-            show_point_row(ui, "Center", *position, units);
-            if let Some(ap) = layer.apertures.get(aperture_id.0 as usize) {
-                ui.label(format!(
-                    "Aperture: D{} ({})",
-                    ap.d_code,
-                    aperture_summary(&ap.shape, units)
-                ));
-            }
-            if !transform.is_identity() {
-                ui.small(format!(
-                    "Transform: scale={:.3}× mirror={:?} rot={:.2}°",
-                    transform.scale_f64(),
-                    transform.mirror,
-                    transform.rotation_udeg as f64 / 1_000_000.0
-                ));
-            }
-        }
-        PrimitiveKind::TraceSegment {
-            start,
-            end,
-            width_nm,
-            cap_style,
-        } => {
-            show_point_row(ui, "Start", *start, units);
-            show_point_row(ui, "End", *end, units);
-            let len = (((end.x - start.x) as f64).hypot((end.y - start.y) as f64)).round() as i64;
-            show_dim_row(ui, "Length", len, units);
-            show_dim_row(ui, "Width", *width_nm, units);
-            ui.small(format!("Cap: {cap_style:?}"));
-        }
-        PrimitiveKind::TraceArc {
-            start,
-            end,
-            center,
-            clockwise,
-            full_circle,
-            width_nm,
-        } => {
-            show_point_row(ui, "Center", *center, units);
-            show_point_row(ui, "Start", *start, units);
-            show_point_row(ui, "End", *end, units);
-            let r =
-                (((start.x - center.x) as f64).hypot((start.y - center.y) as f64)).round() as i64;
-            show_dim_row(ui, "Radius", r, units);
-            show_dim_row(ui, "Width", *width_nm, units);
-            ui.small(format!(
-                "Direction: {}{}",
-                if *clockwise { "CW" } else { "CCW" },
-                if *full_circle { " (360°)" } else { "" }
-            ));
-        }
-        PrimitiveKind::Region { contours } => {
-            ui.label(format!("Contours: {}", contours.len()));
-            if let Some(bb) = pcb_geom::compute_primitive_bbox(prim, layer) {
-                show_dim_row(ui, "BBox W", bb.width() as i64, units);
-                show_dim_row(ui, "BBox H", bb.height() as i64, units);
-            }
-        }
-        PrimitiveKind::DrillHit {
-            center,
-            finished_diameter_nm,
-            plated,
-            span,
-            is_backdrill,
-            tool_number,
-        } => {
-            show_point_row(ui, "Center", *center, units);
-            show_dim_row(ui, "Finished Dia", *finished_diameter_nm, units);
-            ui.label(format!(
-                "Plating: {} | Span: {span:?}{}",
-                if *plated {
-                    "Plated (PTH)"
-                } else {
-                    "Non-Plated (NPTH)"
-                },
-                if *is_backdrill { " (Backdrill)" } else { "" }
-            ));
-            if let Some(t) = tool_number {
-                ui.small(format!("Tool: T{t:02}"));
-            }
-        }
-        PrimitiveKind::DrillSlot {
-            path,
-            width_nm,
-            plated,
-            span,
-            tool_number,
-        } => {
-            show_dim_row(ui, "Slot Width", *width_nm, units);
-            ui.label(format!(
-                "Segments: {} | {} | Span: {span:?}",
-                path.len(),
-                if *plated { "PTH" } else { "NPTH" }
-            ));
-            if let Some(t) = tool_number {
-                ui.small(format!("Tool: T{t:02}"));
-            }
-        }
-        PrimitiveKind::BlockInstance {
-            block_id,
-            offset,
-            transform,
-            invert_polarity,
-        } => {
-            show_point_row(ui, "Offset", *offset, units);
-            ui.small(format!(
-                "Block #{} | invert={invert_polarity} | scale={:.3}× rot={:.1}°",
-                block_id.0,
-                transform.scale_f64(),
-                transform.rotation_udeg as f64 / 1_000_000.0
-            ));
-        }
-    }
-
-    // X2 / X3 Metadata
-    if !prim.meta_id.is_none() {
-        let meta = board.meta.get(prim.meta_id);
-        ui.separator();
-        ui.strong("Gerber X2 / X3 Metadata");
-        if let Some(af) = meta.aper_function {
-            ui.label(format!("Function: {af:?}"));
-        }
-        if let Some((plus, minus)) = meta.drill_tolerance {
-            ui.small(format!(
-                "Tolerance: +{} / -{} {}",
-                units.format_val(plus),
-                units.format_val(minus),
-                units.suffix()
-            ));
-        }
-        match &meta.nets {
-            NetRef::Unassigned => {}
-            NetRef::Unconnected => {
-                ui.label("Net: (Unconnected)");
-            }
-            NetRef::NoConnect => {
-                ui.label("Net: N/C");
-            }
-            NetRef::Nets(syms) => {
-                let names: Vec<&str> = syms
-                    .iter()
-                    .filter_map(|&s| board.interner.resolve(s))
-                    .collect();
-                if !names.is_empty() {
-                    ui.label(format!("Net: {}", names.join(", ")));
+    // ── Geometry Card ─────────────────────────────────────────────────────────
+    section_eyebrow(ui, "GEOMETRY");
+    inspector_card(ui, |ui| {
+        kv_grid(ui, "inspector_geom_grid", |ui| match &prim.kind {
+            PrimitiveKind::Flash {
+                aperture_id,
+                position,
+                transform,
+            } => {
+                kv_point_row(ui, "Center", *position, units, action);
+                if let Some(ap) = layer.apertures.get(aperture_id.0 as usize) {
+                    let d_code = format!("D{}", ap.d_code);
+                    kv_text_row(ui, "Aperture", &d_code, action);
+                    let shape_s = aperture_summary(&ap.shape, units);
+                    kv_text_row(ui, "Shape", &shape_s, action);
+                }
+                if !transform.is_identity() {
+                    let t_str = format!(
+                        "{:.3}× · {:?} · {:.2}°",
+                        transform.scale_f64(),
+                        transform.mirror,
+                        transform.rotation_udeg as f64 / 1_000_000.0
+                    );
+                    kv_text_row(ui, "Transform", &t_str, action);
                 }
             }
-        }
-        if let Some(comp_sym) = meta.component_ref
-            && let Some(c) = board.interner.resolve(comp_sym)
-        {
-            ui.label(format!("Component: {c}"));
-        }
-        if let Some(pin) = &meta.pin_ref {
-            let comp = board.interner.resolve(pin.component).unwrap_or("?");
-            let pin_s = pin
-                .pin
-                .and_then(|s| board.interner.resolve(s))
-                .unwrap_or("—");
-            let func = pin
-                .function
-                .and_then(|s| board.interner.resolve(s))
-                .map(|f| format!(" ({f})"))
-                .unwrap_or_default();
-            ui.label(format!("Pin: {comp}.{pin_s}{func}"));
-        }
-        if let Some(txt) = meta.flash_text.and_then(|s| board.interner.resolve(s)) {
-            ui.small(format!("FlashText: {txt}"));
-        }
-        if let Some(cm) = &meta.component_meta {
-            if let Some(val) = cm.value.and_then(|s| board.interner.resolve(s)) {
-                ui.small(format!("Value: {val}"));
+            PrimitiveKind::TraceSegment {
+                start,
+                end,
+                width_nm,
+                ..
+            } => {
+                kv_dim_row(ui, "Width", *width_nm, units, action);
+                let len =
+                    (((end.x - start.x) as f64).hypot((end.y - start.y) as f64)).round() as i64;
+                kv_dim_row(ui, "Length", len, units, action);
+                kv_point_row(ui, "Start", *start, units, action);
+                kv_point_row(ui, "End", *end, units, action);
             }
-            if let Some(mpn) = cm.mpn.and_then(|s| board.interner.resolve(s)) {
-                ui.small(format!("MPN: {mpn}"));
+            PrimitiveKind::TraceArc {
+                start,
+                end,
+                center,
+                width_nm,
+                ..
+            } => {
+                kv_dim_row(ui, "Width", *width_nm, units, action);
+                let r = (((start.x - center.x) as f64).hypot((start.y - center.y) as f64)).round()
+                    as i64;
+                kv_dim_row(ui, "Radius", r, units, action);
+                kv_point_row(ui, "Center", *center, units, action);
+                kv_point_row(ui, "Start", *start, units, action);
+                kv_point_row(ui, "End", *end, units, action);
             }
-            if let Some(ftp) = cm.footprint.and_then(|s| board.interner.resolve(s)) {
-                ui.small(format!("Footprint: {ftp}"));
+            PrimitiveKind::Region { contours } => {
+                kv_text_row(ui, "Contours", &contours.len().to_string(), action);
+                if let Some(bb) = pcb_geom::compute_primitive_bbox(prim, layer) {
+                    kv_dim_row(ui, "Width", bb.width() as i64, units, action);
+                    kv_dim_row(ui, "Height", bb.height() as i64, units, action);
+                    kv_point_row(ui, "Center", bb.center(), units, action);
+                }
             }
-            if let Some(rot) = cm.rotation_udeg {
-                ui.small(format!("Rotation: {:.2}°", rot as f64 / 1_000_000.0));
+            PrimitiveKind::DrillHit {
+                center,
+                finished_diameter_nm,
+                tool_number,
+                ..
+            } => {
+                kv_point_row(ui, "Center", *center, units, action);
+                kv_dim_row(ui, "Diameter", *finished_diameter_nm, units, action);
+                if let Some(t) = tool_number {
+                    let tool = format!("T{t:02}");
+                    kv_text_row(ui, "Tool", &tool, action);
+                }
+                if let Some((plus, minus)) = folded_tolerance {
+                    let tol = format!(
+                        "+{} / -{} {}",
+                        units.format_val(plus),
+                        units.format_val(minus),
+                        units.suffix()
+                    );
+                    let bare =
+                        format!("+{} / -{}", units.format_val(plus), units.format_val(minus));
+                    kv_value_row(
+                        ui,
+                        "Tolerance",
+                        &tol,
+                        &tol,
+                        &[("Copy without unit", bare)],
+                        action,
+                    );
+                }
             }
+            PrimitiveKind::DrillSlot {
+                path,
+                width_nm,
+                tool_number,
+                ..
+            } => {
+                kv_dim_row(ui, "Slot Width", *width_nm, units, action);
+                kv_text_row(ui, "Segments", &path.len().to_string(), action);
+                if let Some(t) = tool_number {
+                    let tool = format!("T{t:02}");
+                    kv_text_row(ui, "Tool", &tool, action);
+                }
+                if let Some((plus, minus)) = folded_tolerance {
+                    let tol = format!(
+                        "+{} / -{} {}",
+                        units.format_val(plus),
+                        units.format_val(minus),
+                        units.suffix()
+                    );
+                    let bare =
+                        format!("+{} / -{}", units.format_val(plus), units.format_val(minus));
+                    kv_value_row(
+                        ui,
+                        "Tolerance",
+                        &tol,
+                        &tol,
+                        &[("Copy without unit", bare)],
+                        action,
+                    );
+                }
+            }
+            PrimitiveKind::BlockInstance {
+                block_id,
+                offset,
+                transform,
+                invert_polarity,
+            } => {
+                kv_text_row(ui, "Block", &format!("#{}", block_id.0), action);
+                kv_point_row(ui, "Offset", *offset, units, action);
+                let t_str = format!(
+                    "{:.3}× · {:.1}°{}",
+                    transform.scale_f64(),
+                    transform.rotation_udeg as f64 / 1_000_000.0,
+                    if *invert_polarity { " · Inverted" } else { "" }
+                );
+                kv_text_row(ui, "Transform", &t_str, action);
+            }
+        });
+    });
+
+    // ── Gerber X2 / X3 Metadata Card ──────────────────────────────────────────
+    if let Some(meta) = meta {
+        let has_nets = !matches!(meta.nets, NetRef::Unassigned);
+        let has_unfolded_tol = meta.drill_tolerance.is_some() && folded_tolerance.is_none();
+        let has_other_x2 = meta.aper_function.is_some()
+            || has_unfolded_tol
+            || has_nets
+            || meta.component_ref.is_some()
+            || meta.pin_ref.is_some()
+            || meta.flash_text.is_some()
+            || meta.component_meta.is_some();
+
+        if has_other_x2 {
+            section_eyebrow(ui, "GERBER X2 / X3");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_x2_grid", |ui| {
+                    if let Some(af) = meta.aper_function {
+                        let label = humanize_enum_debug(&format!("{af:?}"));
+                        kv_text_row(ui, "Function", &label, action);
+                    }
+                    if has_unfolded_tol && let Some((plus, minus)) = meta.drill_tolerance {
+                        let tol = format!(
+                            "+{} / -{} {}",
+                            units.format_val(plus),
+                            units.format_val(minus),
+                            units.suffix()
+                        );
+                        let bare =
+                            format!("+{} / -{}", units.format_val(plus), units.format_val(minus));
+                        kv_value_row(
+                            ui,
+                            "Tolerance",
+                            &tol,
+                            &tol,
+                            &[("Copy without unit", bare)],
+                            action,
+                        );
+                    }
+                    match &meta.nets {
+                        NetRef::Unassigned => {}
+                        NetRef::Unconnected => {
+                            kv_text_row(ui, "Net", "Unconnected", action);
+                        }
+                        NetRef::NoConnect => {
+                            kv_text_row(ui, "Net", "N/C", action);
+                        }
+                        NetRef::Nets(syms) => {
+                            let names: Vec<&str> = syms
+                                .iter()
+                                .filter_map(|&s| board.interner.resolve(s))
+                                .collect();
+                            if !names.is_empty() {
+                                let joined = names.join(", ");
+                                kv_text_row(ui, "Net", &joined, action);
+                            }
+                        }
+                    }
+                    if let Some(comp_sym) = meta.component_ref
+                        && let Some(c) = board.interner.resolve(comp_sym)
+                    {
+                        kv_text_row(ui, "Component", c, action);
+                    }
+                    if let Some(pin) = &meta.pin_ref {
+                        let comp = board.interner.resolve(pin.component).unwrap_or("?");
+                        let pin_s = pin
+                            .pin
+                            .and_then(|s| board.interner.resolve(s))
+                            .unwrap_or("—");
+                        let func = pin
+                            .function
+                            .and_then(|s| board.interner.resolve(s))
+                            .map(|f| format!(" ({f})"))
+                            .unwrap_or_default();
+                        let val = format!("{comp}.{pin_s}{func}");
+                        kv_text_row(ui, "Pin", &val, action);
+                    }
+                    if let Some(txt) = meta.flash_text.and_then(|s| board.interner.resolve(s)) {
+                        kv_text_row(ui, "Text", txt, action);
+                    }
+                    if let Some(cm) = &meta.component_meta {
+                        if let Some(val) = cm.value.and_then(|s| board.interner.resolve(s)) {
+                            kv_text_row(ui, "Value", val, action);
+                        }
+                        if let Some(mpn) = cm.mpn.and_then(|s| board.interner.resolve(s)) {
+                            kv_text_row(ui, "MPN", mpn, action);
+                        }
+                        if let Some(ftp) = cm.footprint.and_then(|s| board.interner.resolve(s)) {
+                            kv_text_row(ui, "Footprint", ftp, action);
+                        }
+                        if let Some(rot) = cm.rotation_udeg {
+                            let deg = format!("{:.2}°", rot as f64 / 1_000_000.0);
+                            let bare = format!("{:.2}", rot as f64 / 1_000_000.0);
+                            kv_value_row(
+                                ui,
+                                "Rotation",
+                                &deg,
+                                &deg,
+                                &[("Copy number only", bare)],
+                                action,
+                            );
+                        }
+                    }
+                });
+            });
         }
     }
+}
+
+fn show_ipc356_section(
+    ui: &mut egui::Ui,
+    board: &Board,
+    layer: &pcb_ir::Layer,
+    prim: &pcb_ir::Primitive,
+    netlist_index: Option<&NetlistSpatialIndex>,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let (Some(nl), Some(nl_idx)) = (&board.netlist, netlist_index) else {
+        return;
+    };
+    let query_pt = match &prim.kind {
+        PrimitiveKind::Flash { position, .. } => Some(*position),
+        PrimitiveKind::DrillHit { center, .. } => Some(*center),
+        _ => pcb_geom::compute_primitive_bbox(prim, layer).map(|b| b.center()),
+    };
+    let Some(pt) = query_pt else {
+        return;
+    };
+    let matches = nl_idx.find_matching_padstacks(nl, pt, layer.role, 50_000);
+    let Some(&ps_idx) = matches.first() else {
+        return;
+    };
+    let Some(ps) = nl.padstacks.get(ps_idx) else {
+        return;
+    };
+    let Some(net) = nl.nets.get(ps.net_idx as usize) else {
+        return;
+    };
+
+    let net_name = board.interner.resolve(net.name).unwrap_or("?");
+
+    section_eyebrow(ui, "IPC-356 NETLIST");
+    inspector_card(ui, |ui| {
+        kv_grid(ui, "inspector_ipc356_grid", |ui| {
+            // Net row: left-click highlights on canvas, right-click copies net name
+            ui.label("Net");
+            if net.kind == NetKind::Unconnected {
+                right_click_copy_label(ui, "N/C (Unconnected)", "N/C", &[], action);
+            } else {
+                let link_resp = ui
+                    .link(
+                        RichText::new(net_name)
+                            .strong()
+                            .color(ui.visuals().hyperlink_color),
+                    )
+                    .on_hover_text("Click to highlight net on canvas");
+                if link_resp.clicked() {
+                    *action = Some(InspectorAction::SelectNet(ps.net_idx));
+                }
+                link_resp.context_menu(|ui| {
+                    if ui.button(format!("Copy \"{net_name}\"")).clicked() {
+                        *action = Some(InspectorAction::CopyValue {
+                            text: net_name.to_owned(),
+                            label: net_name.to_owned(),
+                        });
+                        ui.close();
+                    }
+                });
+            }
+            ui.end_row();
+
+            if ps.is_via {
+                kv_text_row(ui, "Pin", "VIA", action);
+            } else if let Some(cs) = ps.component {
+                let comp = board.interner.resolve(cs).unwrap_or("?");
+                let pin = ps
+                    .pin
+                    .and_then(|p| board.interner.resolve(p))
+                    .unwrap_or("—");
+                let pin_str = format!("{comp}.{pin}");
+                kv_text_row(ui, "Pin", &pin_str, action);
+            }
+
+            if let Some(first_pt) = ps.points.first() {
+                let access = format_resolved_layer(first_pt.resolved_layer);
+                kv_text_row(ui, "Access", &access, action);
+
+                let mask_base = match first_pt.solder_mask_open {
+                    Some(true) => "Mask Open",
+                    Some(false) => "Tented / Masked",
+                    None => "Unknown",
+                };
+                let mask_text = if ps.is_midpoint {
+                    format!("{mask_base} · Midpoint")
+                } else {
+                    mask_base.to_owned()
+                };
+                kv_text_row(ui, "Mask", &mask_text, action);
+            }
+
+            if let Some(h) = ps.hole {
+                let dia_str = units.format_len(h.diameter_nm);
+                let bare = units.format_val(h.diameter_nm);
+                let plating = if h.plated { "PTH" } else { "NPTH" };
+                let display = format!("{dia_str} ({plating})");
+                kv_value_row(
+                    ui,
+                    "IPC Drill",
+                    &display,
+                    &dia_str,
+                    &[
+                        ("Copy number only", bare),
+                        ("Copy with plating", display.clone()),
+                    ],
+                    action,
+                );
+            }
+        });
+
+        // Gerber X2 vs IPC-356 net mismatch warning
+        if !prim.meta_id.is_none()
+            && let NetRef::Nets(syms) = &board.meta.get(prim.meta_id).nets
+            && net.kind != NetKind::Unconnected
+            && !syms.iter().any(|&s| {
+                board
+                    .interner
+                    .resolve(s)
+                    .is_some_and(|x2| x2.eq_ignore_ascii_case(net_name))
+            })
+        {
+            ui.add_space(6.0);
+            let warn_col = if ui.visuals().dark_mode {
+                Color32::from_rgb(255, 190, 70)
+            } else {
+                Color32::from_rgb(185, 95, 0)
+            };
+            ui.colored_label(warn_col, "Warning: Gerber X2 net differs from IPC-356");
+        }
+    });
+}
+
+// ── Reusable Inspector Layout Primitives ──────────────────────────────────────
+
+fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::NONE
+        .fill(ui.visuals().faint_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(CornerRadius::same(5))
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui);
+        });
+}
+
+fn section_eyebrow(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(10.0);
+    ui.label(RichText::new(title).size(11.0).strong());
+    ui.add_space(3.0);
+}
+
+fn kv_grid(ui: &mut egui::Ui, id: &str, add_rows: impl FnOnce(&mut egui::Ui)) {
+    egui::Grid::new(id)
+        .num_columns(2)
+        .min_col_width(78.0)
+        .spacing([10.0, 5.0])
+        .show(ui, add_rows);
+}
+
+fn kv_text_row(ui: &mut egui::Ui, key: &str, value: &str, action: &mut Option<InspectorAction>) {
+    kv_value_row(ui, key, value, value, &[], action);
+}
+
+fn kv_dim_row(
+    ui: &mut egui::Ui,
+    key: &str,
+    nm: i64,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let with_unit = units.format_len(nm);
+    let bare = units.format_val(nm);
+    kv_value_row(
+        ui,
+        key,
+        &with_unit,
+        &with_unit,
+        &[("Copy number only", bare)],
+        action,
+    );
+}
+
+fn kv_point_row(
+    ui: &mut egui::Ui,
+    key: &str,
+    pt: PointNm,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let x_s = units.format_val(pt.x);
+    let y_s = units.format_val(pt.y);
+    let suffix = units.suffix();
+    let display = format!("{x_s}, {y_s} {suffix}");
+    let bare = format!("{x_s}, {y_s}");
+    let x_unit = format!("{x_s} {suffix}");
+    let y_unit = format!("{y_s} {suffix}");
+    kv_value_row(
+        ui,
+        key,
+        &display,
+        &display,
+        &[
+            ("Copy without unit", bare),
+            ("Copy X", x_unit),
+            ("Copy X number only", x_s),
+            ("Copy Y", y_unit),
+            ("Copy Y number only", y_s),
+        ],
+        action,
+    );
+}
+
+fn kv_value_row(
+    ui: &mut egui::Ui,
+    key: &str,
+    display: &str,
+    primary_copy: &str,
+    alt_copies: &[(&str, String)],
+    action: &mut Option<InspectorAction>,
+) {
+    ui.label(key);
+    right_click_copy_label(ui, display, primary_copy, alt_copies, action);
+    ui.end_row();
+}
+
+/// Plain readable value label with right-click context menu for copying with/without unit.
+fn right_click_copy_label(
+    ui: &mut egui::Ui,
+    display: &str,
+    primary_copy: &str,
+    alt_copies: &[(&str, String)],
+    action: &mut Option<InspectorAction>,
+) {
+    let resp = ui.add(
+        egui::Label::new(display)
+            .truncate()
+            .sense(egui::Sense::click()),
+    );
+    resp.context_menu(|ui| {
+        if ui.button(format!("Copy \"{primary_copy}\"")).clicked() {
+            *action = Some(InspectorAction::CopyValue {
+                text: primary_copy.to_owned(),
+                label: primary_copy.to_owned(),
+            });
+            ui.close();
+        }
+        for (menu_label, val) in alt_copies {
+            if ui.button(format!("{menu_label} ({val})")).clicked() {
+                *action = Some(InspectorAction::CopyValue {
+                    text: val.clone(),
+                    label: val.clone(),
+                });
+                ui.close();
+            }
+        }
+    });
+}
+
+fn badge_pill(ui: &mut egui::Ui, text: &str) {
+    egui::Frame::NONE
+        .fill(ui.visuals().widgets.inactive.weak_bg_fill)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(11.5).strong());
+        });
+}
+
+fn format_layer_span(span: LayerSpan) -> String {
+    match span {
+        LayerSpan::ThroughHole => "Thru-Hole".into(),
+        LayerSpan::Blind { from, to } => format!("Blind L{from}–L{to}"),
+        LayerSpan::Buried { from, to } => format!("Buried L{from}–L{to}"),
+        LayerSpan::Backdrill { from, to } => format!("Backdrill L{from}–L{to}"),
+    }
+}
+
+fn format_resolved_layer(rl: ResolvedLayer) -> String {
+    match rl {
+        ResolvedLayer::Top => "Top".into(),
+        ResolvedLayer::Bottom => "Bottom".into(),
+        ResolvedLayer::Inner(n) => format!("Inner L{n}"),
+        ResolvedLayer::Both => "Both Sides".into(),
+        ResolvedLayer::Span { from, to } => format!("L{from}–L{to}"),
+        ResolvedLayer::Unknown => "Unknown".into(),
+    }
+}
+
+/// Insert spaces into PascalCase enum debug names (e.g. `"ViaPad"` -> `"Via Pad"`).
+fn humanize_enum_debug(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 4);
+    let mut prev_lower = false;
+    for ch in raw.chars() {
+        if ch.is_uppercase() && prev_lower {
+            out.push(' ');
+        }
+        out.push(ch);
+        prev_lower = ch.is_lowercase();
+    }
+    out
 }
 
 /// Format a concise multi-line text summary of a selected feature for clipboard copy (`Ctrl+C`).
@@ -462,6 +872,7 @@ pub fn format_selected_feature_summary(
     board: &Board,
     layer_idx: usize,
     prim_idx: usize,
+    netlist_index: Option<&NetlistSpatialIndex>,
     units: &UnitsConfig,
 ) -> Option<String> {
     use std::fmt::Write as _;
@@ -506,7 +917,7 @@ pub fn format_selected_feature_summary(
         if let Some(origin) = comp.origin_nm {
             let _ = writeln!(out, "Origin: {}", units.format_point(origin));
         }
-        return Some(out);
+        return Some(out.trim_end().to_string());
     }
 
     let _ = writeln!(
@@ -572,15 +983,17 @@ pub fn format_selected_feature_summary(
             center,
             finished_diameter_nm,
             plated,
+            span,
             tool_number,
             ..
         } => {
             let _ = writeln!(out, "Center: {}", units.format_point(*center));
             let _ = writeln!(
                 out,
-                "Finished Dia: {} | {}",
+                "Diameter: {} | {} | {}",
                 units.format_len(*finished_diameter_nm),
-                if *plated { "PTH" } else { "NPTH" }
+                if *plated { "PTH" } else { "NPTH" },
+                format_layer_span(*span)
             );
             if let Some(t) = tool_number {
                 let _ = writeln!(out, "Tool: T{t:02}");
@@ -590,15 +1003,17 @@ pub fn format_selected_feature_summary(
             path,
             width_nm,
             plated,
+            span,
             tool_number,
             ..
         } => {
             let _ = writeln!(
                 out,
-                "Slot Width: {} | Segments: {} | {}",
+                "Slot Width: {} | Segments: {} | {} | {}",
                 units.format_len(*width_nm),
                 path.len(),
-                if *plated { "PTH" } else { "NPTH" }
+                if *plated { "PTH" } else { "NPTH" },
+                format_layer_span(*span)
             );
             if let Some(t) = tool_number {
                 let _ = writeln!(out, "Tool: T{t:02}");
@@ -619,7 +1034,16 @@ pub fn format_selected_feature_summary(
     if !prim.meta_id.is_none() {
         let meta = board.meta.get(prim.meta_id);
         if let Some(af) = meta.aper_function {
-            let _ = writeln!(out, "Function: {af:?}");
+            let _ = writeln!(out, "Function: {}", humanize_enum_debug(&format!("{af:?}")));
+        }
+        if let Some((plus, minus)) = meta.drill_tolerance {
+            let _ = writeln!(
+                out,
+                "Tolerance: +{} / -{} {}",
+                units.format_val(plus),
+                units.format_val(minus),
+                units.suffix()
+            );
         }
         match &meta.nets {
             NetRef::Unassigned => {}
@@ -649,6 +1073,34 @@ pub fn format_selected_feature_summary(
                 .and_then(|s| board.interner.resolve(s))
                 .unwrap_or("—");
             let _ = writeln!(out, "Pin: {comp}.{pin_s}");
+        }
+    }
+
+    if let (Some(nl), Some(nl_idx)) = (&board.netlist, netlist_index) {
+        let query_pt = match &prim.kind {
+            PrimitiveKind::Flash { position, .. } => Some(*position),
+            PrimitiveKind::DrillHit { center, .. } => Some(*center),
+            _ => pcb_geom::compute_primitive_bbox(prim, layer).map(|b| b.center()),
+        };
+        if let Some(pt) = query_pt
+            && let Some(&ps_idx) = nl_idx
+                .find_matching_padstacks(nl, pt, layer.role, 50_000)
+                .first()
+            && let Some(ps) = nl.padstacks.get(ps_idx)
+            && let Some(net) = nl.nets.get(ps.net_idx as usize)
+        {
+            let net_name = board.interner.resolve(net.name).unwrap_or("?");
+            let _ = writeln!(out, "IPC-356 Net: {net_name}");
+            if ps.is_via {
+                let _ = writeln!(out, "IPC-356 Pin: VIA");
+            } else if let Some(cs) = ps.component {
+                let comp = board.interner.resolve(cs).unwrap_or("?");
+                let pin = ps
+                    .pin
+                    .and_then(|p| board.interner.resolve(p))
+                    .unwrap_or("—");
+                let _ = writeln!(out, "IPC-356 Pin: {comp}.{pin}");
+            }
         }
     }
 
@@ -710,12 +1162,4 @@ pub fn aperture_summary(shape: &ApertureShape, units: &UnitsConfig) -> String {
         ),
         ApertureShape::Macro(m) => format!("Macro ({} polys)", m.polygons.len()),
     }
-}
-
-fn show_point_row(ui: &mut egui::Ui, label: &str, pt: PointNm, units: &UnitsConfig) {
-    ui.monospace(format!("{label}: {}", units.format_point(pt)));
-}
-
-fn show_dim_row(ui: &mut egui::Ui, label: &str, nm: i64, units: &UnitsConfig) {
-    ui.monospace(format!("{label}: {}", units.format_len(nm)));
 }

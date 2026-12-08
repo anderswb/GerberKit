@@ -46,7 +46,7 @@ use crate::viewport::{
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LeftTab {
+pub(crate) enum LeftTab {
     Layers,
     Drills,
     Apertures,
@@ -172,16 +172,33 @@ pub struct GerberKitApp {
 
 impl GerberKitApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        egui_extras::install_image_loaders(&cc.egui_ctx);
-        cc.egui_ctx.all_styles_mut(|style| {
+        let gpu_info = init_gpu_resource(cc);
+        let (config, config_warning) = UserConfig::load();
+        Self::new_with_config(&cc.egui_ctx, gpu_info, config, config_warning)
+    }
+
+    pub(crate) fn new_headless(
+        ctx: &egui::Context,
+        gpu_info: Option<wgpu::AdapterInfo>,
+        config: UserConfig,
+    ) -> Self {
+        Self::new_with_config(ctx, gpu_info, config, None)
+    }
+
+    fn new_with_config(
+        ctx: &egui::Context,
+        gpu_info: Option<wgpu::AdapterInfo>,
+        config: UserConfig,
+        config_warning: Option<ParseWarning>,
+    ) -> Self {
+        egui_extras::install_image_loaders(ctx);
+        ctx.all_styles_mut(|style| {
             style.interaction.selectable_labels = false;
         });
-        let gpu_info = init_gpu_resource(cc);
 
-        let (config, config_warning) = UserConfig::load();
         match config.appearance.theme {
-            ThemeMode::Dark => cc.egui_ctx.set_visuals(egui::Visuals::dark()),
-            ThemeMode::Light => cc.egui_ctx.set_visuals(egui::Visuals::light()),
+            ThemeMode::Dark => ctx.set_visuals(egui::Visuals::dark()),
+            ThemeMode::Light => ctx.set_visuals(egui::Visuals::light()),
             ThemeMode::System => {}
         }
 
@@ -191,6 +208,7 @@ impl GerberKitApp {
         }
 
         let initial_render_mode = config.appearance.default_render_mode.to_render_mode();
+        let initial_realistic_style = config.appearance.to_realistic_style();
         let welcome_modal_open = config.show_welcome_on_startup;
 
         Self {
@@ -214,7 +232,7 @@ impl GerberKitApp {
             last_ppp: 1.0,
             needs_fit_on_next_frame: false,
             render_mode: initial_render_mode,
-            realistic_style: RealisticStyle::default(),
+            realistic_style: initial_realistic_style,
             roam_pan: RoamPanState::default(),
             show_toolbar: true,
             left_tab: LeftTab::Layers,
@@ -586,7 +604,13 @@ impl GerberKitApp {
         let Some(&(li, pi)) = self.overlap_stack.get(self.overlap_index) else {
             return;
         };
-        if let Some(summary) = format_selected_feature_summary(board, li, pi, &self.config.units) {
+        if let Some(summary) = format_selected_feature_summary(
+            board,
+            li,
+            pi,
+            self.netlist_index.as_ref(),
+            &self.config.units,
+        ) {
             ctx.copy_text(summary);
             self.show_toast("Copied selected feature info");
         }
@@ -715,8 +739,204 @@ impl GerberKitApp {
     }
 }
 
-impl eframe::App for GerberKitApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+impl GerberKitApp {
+    /// Load a board synchronously (used by headless UI screenshot capture).
+    pub(crate) fn load_board_sync(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        let plan = pcb_import::stage_paths(paths).map_err(|e| e.to_string())?;
+        let mut board = pcb_import::import_plan(&plan).map_err(|e| e.to_string())?;
+        let default_opacity = self
+            .config
+            .appearance
+            .default_layer_opacity
+            .clamp(0.05, 1.0);
+        for layer in &mut board.layers {
+            layer.display.color_rgb = self.config.layer_colors.color_for_role(layer.role);
+            layer.display.opacity = default_opacity;
+        }
+        let spatial_indices: Vec<LayerSpatialIndex> = board
+            .layers
+            .iter()
+            .map(LayerSpatialIndex::from_layer)
+            .collect();
+        let netlist_index = board
+            .netlist
+            .as_ref()
+            .map(NetlistSpatialIndex::from_netlist);
+        let layer_displays: Vec<LayerDisplay> = board.layers.iter().map(|l| l.display).collect();
+        let n = board.layers.len();
+
+        self.board = Some(Arc::new(board));
+        clear_viewport_overlay_caches();
+        self.board_gen = self.board_gen.wrapping_add(1);
+        self.layer_revs = vec![1; n];
+        self.layer_displays = layer_displays;
+        self.spatial_indices = spatial_indices;
+        self.netlist_index = netlist_index;
+        self.nc_sources = vec![None; n];
+        self.companion = plan.companion;
+        self.expanded_layers = vec![false; n];
+        self.solo_layer = None;
+        self.pre_solo_visibility.clear();
+        self.selected_net = None;
+        self.clear_selection_and_tools();
+        self.needs_fit_on_next_frame = true;
+        self.last_import_paths = paths.to_vec();
+        Ok(())
+    }
+
+    /// Start a Revision Diff session synchronously against the loaded Old board (for capture).
+    pub(crate) fn start_diff_sync(
+        &mut self,
+        new_paths: &[PathBuf],
+        ctx: &egui::Context,
+    ) -> Result<(), String> {
+        let board_old = self
+            .board
+            .as_ref()
+            .ok_or_else(|| "No Old board loaded".to_string())?;
+        let plan = pcb_import::stage_paths(new_paths).map_err(|e| e.to_string())?;
+        let board_new = pcb_import::import_plan(&plan).map_err(|e| e.to_string())?;
+        let spatial_indices_new: Vec<LayerSpatialIndex> = board_new
+            .layers
+            .iter()
+            .map(LayerSpatialIndex::from_layer)
+            .collect();
+        self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
+        let mut session = DiffSessionState::new(
+            board_old,
+            Arc::new(board_new),
+            self.diff_board_gen,
+            spatial_indices_new,
+            std::collections::HashMap::new(),
+            ctx.clone(),
+        );
+        session.style.palette = self.config.appearance.diff_palette.to_diff_palette();
+        session.style.unchanged_opacity = self
+            .config
+            .appearance
+            .diff_unchanged_opacity
+            .clamp(0.05, 0.85);
+        session.changes_drawer_open = true;
+        self.diff_session = Some(session);
+        self.render_mode = RenderMode::Diff;
+        self.left_drawer_open = true;
+        self.left_tab = LeftTab::Layers;
+        self.clear_selection_and_tools();
+        Ok(())
+    }
+
+    pub(crate) fn set_capture_theme(&mut self, ctx: &egui::Context, theme: ThemeMode) {
+        self.config.appearance.theme = theme;
+        match theme {
+            ThemeMode::Dark => ctx.set_visuals(egui::Visuals::dark()),
+            ThemeMode::Light => ctx.set_visuals(egui::Visuals::light()),
+            ThemeMode::System => {}
+        }
+    }
+
+    pub(crate) fn capture_close_all_modals(&mut self) {
+        self.welcome_modal_open = false;
+        self.about_modal_open = false;
+        self.shortcuts_modal_open = false;
+        self.palette_open = false;
+        self.import_dialog.close();
+        self.settings_dialog.cancel_and_close();
+    }
+
+    pub(crate) fn capture_set_welcome(&mut self, open: bool) {
+        self.welcome_modal_open = open;
+    }
+
+    pub(crate) fn capture_set_about(&mut self, open: bool) {
+        self.about_modal_open = open;
+    }
+
+    pub(crate) fn capture_set_palette(&mut self, open: bool, query: &str) {
+        self.palette_open = open;
+        self.palette_query = query.to_owned();
+    }
+
+    pub(crate) fn capture_open_import_empty(&mut self) {
+        self.import_dialog.open_empty(self.board.as_deref());
+    }
+
+    pub(crate) fn capture_open_import_staged(&mut self, paths: &[PathBuf]) {
+        self.import_dialog
+            .stage_fresh(paths, self.board.as_deref(), None);
+    }
+
+    pub(crate) fn capture_open_settings(
+        &mut self,
+        category: crate::settings_dialog::SettingsCategory,
+    ) {
+        self.settings_dialog.open = true;
+        self.settings_dialog.category = category;
+    }
+
+    pub(crate) fn capture_set_render_mode(&mut self, mode: RenderMode) {
+        self.render_mode = mode;
+    }
+
+    pub(crate) fn capture_set_left_tab(&mut self, tab: LeftTab) {
+        self.left_drawer_open = true;
+        self.left_tab = tab;
+    }
+
+    pub(crate) fn capture_select_sample_feature(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        // Prefer a drill hit or pad flash so Inspector shows Geometry + IPC-356 Netlist
+        let mut pick: Option<(usize, usize)> = None;
+        for (li, layer) in board.layers.iter().enumerate() {
+            for (pi, prim) in layer.primitives.iter().enumerate() {
+                if matches!(prim.kind, pcb_ir::PrimitiveKind::DrillHit { .. }) {
+                    pick = Some((li, pi));
+                    break;
+                }
+            }
+            if pick.is_some() {
+                break;
+            }
+        }
+        if pick.is_none() {
+            for (li, layer) in board.layers.iter().enumerate() {
+                if !layer.primitives.is_empty() {
+                    pick = Some((li, 0));
+                    break;
+                }
+            }
+        }
+        if let Some((li, pi)) = pick {
+            self.overlap_stack = vec![(li, pi)];
+            self.overlap_index = 0;
+        }
+    }
+
+    pub(crate) fn capture_select_first_named_net(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let Some(nl) = &board.netlist else {
+            return;
+        };
+        for (ni, net) in nl.nets.iter().enumerate() {
+            if net.kind != pcb_ir::NetKind::Unconnected && !net.padstack_indices.is_empty() {
+                self.selected_net = Some(ni as u32);
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn capture_diff_worker_running(&self) -> bool {
+        self.diff_session.as_ref().is_some_and(|s| s.worker_running)
+    }
+
+    pub(crate) fn capture_exit_diff(&mut self) {
+        self.exit_diff_mode();
+    }
+
+    pub(crate) fn render_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
 
         // Update frame time / FPS telemetry (only sample continuous active bursts; ignore reactive idle gaps)
@@ -790,41 +1010,45 @@ impl eframe::App for GerberKitApp {
                         ui.label(format!("Importing {loading_name}..."));
                     }
                     ui.separator();
-                    if icon_text_button(ui, Icon::Maximize2, 14.0, "Fit (F)", false).clicked() {
-                        self.fit_board_to_view();
-                    }
-                    let ruler_label = match self.ruler_mode {
-                        RulerMode::Off => "Ruler (M)",
-                        RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
-                        RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
-                    };
-                    if icon_text_button(
-                        ui,
-                        Icon::Ruler,
-                        14.0,
-                        ruler_label,
-                        self.ruler_mode != RulerMode::Off,
-                    )
-                    .clicked()
-                    {
-                        let next = match self.ruler_mode {
-                            RulerMode::Off => RulerMode::PointToPoint,
-                            RulerMode::PointToPoint => RulerMode::MinEdgeGap,
-                            RulerMode::MinEdgeGap => RulerMode::Off,
+                    let has_board = self.board.is_some();
+                    let in_diff_mode = self.diff_session.is_some();
+                    ui.add_enabled_ui(has_board, |ui| {
+                        if icon_text_button(ui, Icon::Maximize2, 14.0, "Fit (F)", false).clicked() {
+                            self.fit_board_to_view();
+                        }
+                        let ruler_label = match self.ruler_mode {
+                            RulerMode::Off => "Ruler (M)",
+                            RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
+                            RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
                         };
-                        self.set_ruler_mode(next);
-                    }
-                    if icon_text_button(
-                        ui,
-                        Icon::FlipHorizontal2,
-                        14.0,
-                        "Flip (V)",
-                        self.camera.flipped_x,
-                    )
-                    .clicked()
-                    {
-                        self.camera.flipped_x = !self.camera.flipped_x;
-                    }
+                        if icon_text_button(
+                            ui,
+                            Icon::Ruler,
+                            14.0,
+                            ruler_label,
+                            has_board && self.ruler_mode != RulerMode::Off,
+                        )
+                        .clicked()
+                        {
+                            let next = match self.ruler_mode {
+                                RulerMode::Off => RulerMode::PointToPoint,
+                                RulerMode::PointToPoint => RulerMode::MinEdgeGap,
+                                RulerMode::MinEdgeGap => RulerMode::Off,
+                            };
+                            self.set_ruler_mode(next);
+                        }
+                        if icon_text_button(
+                            ui,
+                            Icon::FlipHorizontal2,
+                            14.0,
+                            "Flip (V)",
+                            has_board && self.camera.flipped_x,
+                        )
+                        .clicked()
+                        {
+                            self.camera.flipped_x = !self.camera.flipped_x;
+                        }
+                    });
                     if icon_text_button(
                         ui,
                         Icon::Grid3x3,
@@ -835,20 +1059,29 @@ impl eframe::App for GerberKitApp {
                     .clicked()
                     {
                         self.config.viewport.show_grid = !self.config.viewport.show_grid;
+                        let _ = self.config.save();
                     }
                     ui.separator();
                     let is_realistic = self.render_mode == RenderMode::Realistic2D;
-                    if icon_text_button(ui, Icon::CircuitBoard, 14.0, "Realistic (R)", is_realistic)
+                    ui.add_enabled_ui(has_board && !in_diff_mode, |ui| {
+                        if icon_text_button(
+                            ui,
+                            Icon::CircuitBoard,
+                            14.0,
+                            "Realistic (R)",
+                            has_board && !in_diff_mode && is_realistic,
+                        )
                         .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
                         .clicked()
-                    {
-                        self.render_mode = if is_realistic {
-                            RenderMode::CamXRay
-                        } else {
-                            RenderMode::Realistic2D
-                        };
-                    }
-                    if is_realistic {
+                        {
+                            self.render_mode = if is_realistic {
+                                RenderMode::CamXRay
+                            } else {
+                                RenderMode::Realistic2D
+                            };
+                        }
+                    });
+                    if has_board && is_realistic {
                         let (eff_mask, eff_finish) = self.realistic_style.resolve_materials(
                             self.board.as_deref().and_then(|b| b.specs.as_ref()),
                         );
@@ -910,9 +1143,12 @@ impl eframe::App for GerberKitApp {
                         });
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_text_button(ui, Icon::Search, 14.0, "Jump / Search (Ctrl+K)", false)
-                            .clicked()
-                        {
+                        let search_label = if has_board {
+                            "Jump / Search (Ctrl+K)"
+                        } else {
+                            "Commands (Ctrl+K)"
+                        };
+                        if icon_text_button(ui, Icon::Search, 14.0, search_label, false).clicked() {
                             self.palette_open = true;
                         }
                     });
@@ -952,7 +1188,12 @@ impl eframe::App for GerberKitApp {
                 if let Some((msg, at)) = &self.status_toast {
                     if at.elapsed() < Duration::from_secs(3) {
                         ui.separator();
-                        ui.colored_label(Color32::from_rgb(120, 210, 255), msg);
+                        let toast_col = if ui.visuals().dark_mode {
+                            Color32::from_rgb(120, 210, 255)
+                        } else {
+                            Color32::from_rgb(0, 102, 180)
+                        };
+                        ui.colored_label(toast_col, msg);
                     } else {
                         self.status_toast = None;
                     }
@@ -984,7 +1225,7 @@ impl eframe::App for GerberKitApp {
             let units = self.config.units.clone();
             egui::Panel::bottom("diff_changes_drawer")
                 .resizable(true)
-                .default_size(170.0)
+                .default_size(195.0)
                 .show(ui, |ui| {
                     pending_diff_actions.extend(show_changes_drawer(ui, session, &units));
                 });
@@ -998,10 +1239,13 @@ impl eframe::App for GerberKitApp {
                 .default_size(150.0)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
+                        let can_filter =
+                            self.warning_count() > 0 || !self.diagnostics_file_filter.is_empty();
                         ui.strong("Parse Warnings & Diagnostics");
                         ui.separator();
                         ui.label("Filter file:");
-                        ui.add(
+                        ui.add_enabled(
+                            can_filter,
                             egui::TextEdit::singleline(&mut self.diagnostics_file_filter)
                                 .desired_width(180.0),
                         );
@@ -1035,10 +1279,20 @@ impl eframe::App for GerberKitApp {
                             }
                             any = true;
                             ui.horizontal(|ui| {
+                                let dark = ui.visuals().dark_mode;
                                 let sev_col = match w.severity {
-                                    WarningSeverity::Error => Color32::from_rgb(255, 95, 95),
-                                    WarningSeverity::Warning => Color32::from_rgb(255, 200, 80),
-                                    WarningSeverity::Info => Color32::from_rgb(130, 190, 255),
+                                    WarningSeverity::Error if dark => {
+                                        Color32::from_rgb(255, 105, 105)
+                                    }
+                                    WarningSeverity::Error => Color32::from_rgb(185, 28, 28),
+                                    WarningSeverity::Warning if dark => {
+                                        Color32::from_rgb(255, 200, 80)
+                                    }
+                                    WarningSeverity::Warning => Color32::from_rgb(161, 98, 7),
+                                    WarningSeverity::Info if dark => {
+                                        Color32::from_rgb(130, 190, 255)
+                                    }
+                                    WarningSeverity::Info => Color32::from_rgb(29, 78, 216),
                                 };
                                 ui.colored_label(sev_col, format!("[{:?}]", w.severity));
                                 if ui
@@ -1053,7 +1307,12 @@ impl eframe::App for GerberKitApp {
                                 }
                                 ui.label(&w.message);
                                 if let Some(loc) = w.location_nm
-                                    && ui.small_button("Jump").clicked()
+                                    && ui
+                                        .add_enabled(
+                                            self.board.is_some(),
+                                            egui::Button::new("Jump").small(),
+                                        )
+                                        .clicked()
                                 {
                                     jump_target = Some(loc);
                                 }
@@ -1301,7 +1560,8 @@ impl eframe::App for GerberKitApp {
             let mut inspector_action: Option<InspectorAction> = None;
             egui::Panel::right("right_inspector")
                 .resizable(true)
-                .default_size(280.0)
+                .default_size(300.0)
+                .min_size(260.0)
                 .show(ui, |ui| {
                     inspector_action = show_inspector_panel(
                         ui,
@@ -1323,6 +1583,13 @@ impl eframe::App for GerberKitApp {
                     self.selected_net = Some(ni);
                     self.left_tab = LeftTab::Nets;
                     self.left_drawer_open = true;
+                }
+                Some(InspectorAction::CopyAll) => {
+                    self.copy_selected_feature(&ctx);
+                }
+                Some(InspectorAction::CopyValue { text, label }) => {
+                    ctx.copy_text(text);
+                    self.show_toast(format!("Copied: {label}"));
                 }
                 _ => {}
             }
@@ -1363,15 +1630,42 @@ impl eframe::App for GerberKitApp {
                     let top_pad = ((rect.height() - (210.0 + extra_h)) * 0.5).max(16.0);
                     let mut open_recent_paths: Option<Vec<PathBuf>> = None;
                     let mut open_import_clicked = false;
+                    let canvas_dark = canvas_bg_is_dark(&self.config.appearance);
+                    let title_col = if canvas_dark {
+                        Color32::from_rgb(240, 244, 250)
+                    } else {
+                        Color32::from_rgb(24, 30, 40)
+                    };
+                    let sub_col = if canvas_dark {
+                        Color32::from_rgb(180, 194, 214)
+                    } else {
+                        Color32::from_rgb(72, 82, 98)
+                    };
+                    let link_col = if canvas_dark {
+                        Color32::from_rgb(120, 195, 255)
+                    } else {
+                        Color32::from_rgb(0, 102, 195)
+                    };
                     ui.vertical_centered(|ui| {
                         ui.add_space(top_pad);
                         ui.add(app_logo(72.0));
                         ui.add_space(8.0);
-                        ui.heading(format!("GerberKit v{}", env!("CARGO_PKG_VERSION")));
-                        ui.weak("Anders Brandt");
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "GerberKit v{}",
+                                env!("CARGO_PKG_VERSION")
+                            ))
+                            .heading()
+                            .strong()
+                            .color(title_col),
+                        );
+                        ui.label(egui::RichText::new("Anders Brandt").color(sub_col));
                         ui.add_space(8.0);
-                        ui.weak(
-                            "Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...",
+                        ui.label(
+                            egui::RichText::new(
+                                "Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...",
+                            )
+                            .color(sub_col),
                         );
                         ui.add_space(12.0);
                         if ui
@@ -1385,14 +1679,18 @@ impl eframe::App for GerberKitApp {
                         }
                         if !recent_preview.is_empty() {
                             ui.add_space(14.0);
-                            ui.weak("Recent");
+                            ui.label(egui::RichText::new("Recent").strong().color(sub_col));
                             ui.add_space(4.0);
                             for (label, paths) in &recent_preview {
                                 let hover = paths
                                     .first()
                                     .map(|p| p.display().to_string())
                                     .unwrap_or_default();
-                                if ui.link(label).on_hover_text(hover).clicked() {
+                                if ui
+                                    .link(egui::RichText::new(label).color(link_col))
+                                    .on_hover_text(hover)
+                                    .clicked()
+                                {
                                     open_recent_paths = Some(paths.clone());
                                 }
                             }
@@ -1443,11 +1741,12 @@ impl eframe::App for GerberKitApp {
                     let world_pt = screen_to_world(pointer, &self.camera, rect, ppp);
                     self.cursor_world_nm = world_pt;
 
+                    let snap_px = self.config.viewport.snap_radius_px.clamp(4.0, 32.0) as f64;
                     if let Some(session) = &self.diff_session
                         && session.snap_align != SnapAlignState::Off
                         && let Some(board_old) = &self.board
                     {
-                        let snap_radius_nm = (12.0 * self.camera.nm_per_pixel).round() as i64;
+                        let snap_radius_nm = (snap_px * self.camera.nm_per_pixel).round() as i64;
                         self.active_snap = match session.snap_align {
                             SnapAlignState::PickOld => find_nearest_snap_indexed(
                                 &board_old.layers,
@@ -1473,9 +1772,10 @@ impl eframe::App for GerberKitApp {
                             SnapAlignState::Off => None,
                         };
                     } else if self.ruler_mode == RulerMode::PointToPoint
+                        && self.config.viewport.magnetic_snap
                         && let Some(board) = &self.board
                     {
-                        let snap_radius_nm = (12.0 * self.camera.nm_per_pixel).round() as i64;
+                        let snap_radius_nm = (snap_px * self.camera.nm_per_pixel).round() as i64;
                         self.active_snap = find_nearest_snap_indexed(
                             &board.layers,
                             &self.spatial_indices,
@@ -1935,6 +2235,19 @@ impl eframe::App for GerberKitApp {
         if settings_outcome.apply_opacity_to_board {
             self.apply_opacity_to_loaded_board();
         }
+        if settings_outcome.realistic_defaults_changed {
+            self.realistic_style = self.config.appearance.to_realistic_style();
+        }
+        if settings_outcome.diff_defaults_changed
+            && let Some(session) = &mut self.diff_session
+        {
+            session.style.palette = self.config.appearance.diff_palette.to_diff_palette();
+            session.style.unchanged_opacity = self
+                .config
+                .appearance
+                .diff_unchanged_opacity
+                .clamp(0.05, 0.85);
+        }
         if settings_outcome.saved {
             self.show_toast("Settings saved");
         }
@@ -1976,6 +2289,12 @@ impl eframe::App for GerberKitApp {
             self.smoothed_frame_ms = self.smoothed_frame_ms * 0.90 + dt_ms * 0.10;
         }
         self.last_frame_was_active = active_now;
+    }
+}
+
+impl eframe::App for GerberKitApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.render_ui(ui);
     }
 }
 

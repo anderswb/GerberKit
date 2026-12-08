@@ -3,6 +3,7 @@
 //! Native desktop PCB CAM viewer entry point (`gerberkit`).
 
 mod app;
+mod capture;
 mod component;
 mod config;
 mod diff_mode;
@@ -125,6 +126,33 @@ fn load_app_icon() -> Option<egui::IconData> {
 }
 
 fn main() -> eframe::Result {
+    // Headless UI screenshot gallery capture mode:
+    //   gerberkit --capture-ui <out_dir> [--board <path>] [--diff-new <path>]
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(idx) = args.iter().position(|a| a == "--capture-ui") {
+        let out_dir = args
+            .get(idx + 1)
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("ui_screenshots"));
+        let board_path = args
+            .iter()
+            .position(|a| a == "--board")
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from);
+        let diff_new_path = args
+            .iter()
+            .position(|a| a == "--diff-new")
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from);
+        if let Err(err) =
+            capture::run_ui_capture(&out_dir, board_path.as_deref(), diff_new_path.as_deref())
+        {
+            eprintln!("UI capture failed: {err}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     install_panic_hook();
 
     tracing_subscriber::fmt()
