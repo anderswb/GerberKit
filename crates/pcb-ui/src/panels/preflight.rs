@@ -7,7 +7,6 @@ use pcb_ir::PointNm;
 
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, icon_text_button, tinted_icon_button};
-use crate::panels::NcLayerSource;
 
 /// Active tab inside the collapsible bottom diagnostics drawer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -319,7 +318,6 @@ pub(crate) fn show_preflight_drawer_tab(
     report: Option<&PreflightReport>,
     severity_filter: Option<PreflightSeverity>,
     selected_row: &mut Option<usize>,
-    nc_sources: &[Option<NcLayerSource>],
     units: &UnitsConfig,
     has_board: bool,
 ) -> Option<PreflightUiAction> {
@@ -392,14 +390,7 @@ pub(crate) fn show_preflight_drawer_tab(
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     if let Some(finding) = report.findings.get(active_idx) {
-                        show_finding_detail_card(
-                            ui,
-                            finding,
-                            nc_sources,
-                            units,
-                            has_board,
-                            &mut action,
-                        );
+                        show_finding_detail_card(ui, finding, units, has_board, &mut action);
                     }
                 },
             );
@@ -423,7 +414,7 @@ pub(crate) fn show_preflight_drawer_tab(
         );
         ui.add_space(4.0);
         if let Some(finding) = report.findings.get(active_idx) {
-            show_finding_detail_card(ui, finding, nc_sources, units, has_board, &mut action);
+            show_finding_detail_card(ui, finding, units, has_board, &mut action);
         }
     }
 
@@ -597,7 +588,6 @@ fn show_findings_list(
 fn show_finding_detail_card(
     ui: &mut egui::Ui,
     finding: &PreflightFinding,
-    nc_sources: &[Option<NcLayerSource>],
     units: &UnitsConfig,
     has_board: bool,
     action: &mut Option<PreflightUiAction>,
@@ -670,9 +660,7 @@ fn show_finding_detail_card(
                     ui.add_enabled_ui(has_board, |ui| {
                         if let Some(qa) = &finding.quick_action {
                             match qa {
-                                PreflightQuickAction::OpenExcellonFormatOverride { layer_idx }
-                                    if nc_sources.get(*layer_idx).is_some_and(Option::is_some) =>
-                                {
+                                PreflightQuickAction::OpenExcellonFormatOverride { layer_idx } => {
                                     if icon_text_button(
                                         ui,
                                         Icon::SlidersHorizontal,
@@ -680,7 +668,9 @@ fn show_finding_detail_card(
                                         "Fix NC Format",
                                         false,
                                     )
-                                    .on_hover_text("Open live Excellon format override popover")
+                                    .on_hover_text(
+                                        "Open Stackup & Formats editor with Drill Format popover",
+                                    )
                                     .clicked()
                                     {
                                         *action =
@@ -689,8 +679,7 @@ fn show_finding_detail_card(
                                             });
                                     }
                                 }
-                                PreflightQuickAction::OpenExcellonFormatOverride { layer_idx }
-                                | PreflightQuickAction::FocusLayer { layer_idx } => {
+                                PreflightQuickAction::FocusLayer { layer_idx } => {
                                     if icon_text_button(
                                         ui,
                                         Icon::Layers,

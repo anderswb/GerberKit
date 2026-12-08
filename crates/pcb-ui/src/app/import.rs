@@ -1,4 +1,4 @@
-//! Background board import, staging, reloading, and live layer/Excellon override actions.
+//! Background board import, staging, reloading, stackup editing, and layer view actions.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -6,15 +6,13 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, TryRecvError};
 
 use pcb_geom::{LayerSpatialIndex, NetlistSpatialIndex};
-use pcb_import::excellon::parse_excellon_with_companion;
-use pcb_import::{DetectedFileKind, ImportMode, ImportPlan, import_plan, merge_board, stage_paths};
-use pcb_ir::{
-    LayerDisplay, LayerRole, ParseWarning, PrimitiveKind, WarningCategory, WarningSeverity,
-};
+use pcb_import::{DetectionSource, ImportMode, ImportPlan, import_plan, merge_board, stage_paths};
+use pcb_ir::{LayerDisplay, LayerRole, ParseWarning, WarningCategory, WarningSeverity};
 use rayon::prelude::*;
 
 use crate::diff_mode::DiffSessionState;
-use crate::panels::{LayerPanelAction, NcLayerSource, apply_layer_preset};
+use crate::import_dialog::FormatPopoverKind;
+use crate::panels::{LayerPanelAction, apply_layer_preset};
 use crate::viewport::clear_viewport_overlay_caches;
 
 use super::{CompletedImport, GerberKitApp, LeftTab};
@@ -22,6 +20,23 @@ use super::{CompletedImport, GerberKitApp, LeftTab};
 impl GerberKitApp {
     pub(super) fn open_import_dialog(&mut self) {
         self.import_dialog.open_empty(self.board.as_deref());
+    }
+
+    pub(super) fn open_stackup_editor(
+        &mut self,
+        focus_file: Option<&str>,
+        open_format_popover: Option<FormatPopoverKind>,
+    ) {
+        if let Some(plan) = &self.active_plan {
+            self.import_dialog.open_edit_loaded_board(
+                plan,
+                &self.last_import_paths,
+                focus_file,
+                open_format_popover,
+            );
+        } else {
+            self.show_toast("No active import plan available for stackup editing");
+        }
     }
 
     pub(super) fn open_diff_import_dialog(&mut self) {
@@ -49,6 +64,7 @@ impl GerberKitApp {
         plan: ImportPlan,
         mode: ImportMode,
         source_paths: Vec<PathBuf>,
+        is_edit_loaded: bool,
         ctx: egui::Context,
     ) {
         let board_name = plan.board_name.clone();
@@ -64,31 +80,6 @@ impl GerberKitApp {
                     .layers
                     .par_iter()
                     .map(LayerSpatialIndex::from_layer)
-                    .collect();
-
-                // Map NC drill/rout raw bytes & formats to each parsed layer for live overrides
-                let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
-                for sf in &plan.files {
-                    if sf.include
-                        && matches!(
-                            sf.kind,
-                            DetectedFileKind::NcDrill | DetectedFileKind::NcRout
-                        )
-                        && let Some(fmt) = sf.format
-                    {
-                        nc_by_file.insert(
-                            sf.relative_path.clone(),
-                            NcLayerSource {
-                                bytes: sf.bytes.clone(),
-                                format: fmt,
-                            },
-                        );
-                    }
-                }
-                let nc_sources = board
-                    .layers
-                    .iter()
-                    .map(|l| nc_by_file.get(&l.source_filename).cloned())
                     .collect();
 
                 let netlist_index = board
@@ -128,11 +119,11 @@ impl GerberKitApp {
 
                 CompletedImport {
                     board,
+                    plan,
                     spatial_indices,
                     netlist_index,
-                    nc_sources,
-                    companion: plan.companion.clone(),
                     mode,
+                    is_edit_loaded,
                     diff_links,
                     preflight_report,
                 }
@@ -181,8 +172,33 @@ impl GerberKitApp {
                     layer.display.opacity = default_opacity;
                 }
 
+                // When editing the loaded board's stackup/formats, preserve per-layer display
+                // settings (color, opacity, visibility, render_mask_film) for unchanged roles.
+                if done.is_edit_loaded
+                    && let Some(prev_board) = &self.board
+                {
+                    let prev_displays: HashMap<(&str, &str, LayerRole), LayerDisplay> = prev_board
+                        .layers
+                        .iter()
+                        .zip(self.layer_displays.iter().copied())
+                        .map(|(l, disp)| {
+                            ((l.source_filename.as_str(), l.name.as_str(), l.role), disp)
+                        })
+                        .collect();
+                    for layer in &mut done.board.layers {
+                        if let Some(&saved) = prev_displays.get(&(
+                            layer.source_filename.as_str(),
+                            layer.name.as_str(),
+                            layer.role,
+                        )) {
+                            layer.display = saved;
+                        }
+                    }
+                }
+
                 let board_label = done.board.name.clone();
                 if done.mode == ImportMode::Diff
+                    && !done.is_edit_loaded
                     && let Some(board_old) = &self.board
                 {
                     if let Some(prev) = &mut self.diff_session {
@@ -216,7 +232,10 @@ impl GerberKitApp {
                     self.show_toast(format!(
                         "Diff started vs \"{board_label}\" ({linked_n} linked pairs)"
                     ));
-                } else if done.mode == ImportMode::Replace || self.board.is_none() {
+                } else if done.is_edit_loaded
+                    || done.mode == ImportMode::Replace
+                    || self.board.is_none()
+                {
                     if let Some(prev) = &mut self.diff_session {
                         prev.cancel_worker();
                     }
@@ -228,6 +247,7 @@ impl GerberKitApp {
                         done.board.layers.iter().map(|l| l.display).collect();
                     let n = done.board.layers.len();
                     self.board = Some(Arc::new(done.board));
+                    self.active_plan = Some(Arc::new(done.plan));
                     clear_viewport_overlay_caches();
                     self.board_gen = self.board_gen.wrapping_add(1);
                     self.layer_revs = vec![1; n];
@@ -237,19 +257,25 @@ impl GerberKitApp {
                     self.preflight_report = Some(done.preflight_report);
                     self.preflight_banner_dismissed_gen = None;
                     self.preflight_selected_row = None;
-                    self.collapsed_layer_groups.clear();
                     self.selected_net = None;
-                    self.nc_sources = done.nc_sources;
-                    self.companion = done.companion;
                     self.expanded_layers = vec![false; n];
+                    if !done.is_edit_loaded {
+                        self.collapsed_layer_groups.clear();
+                    }
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
-                    self.format_popover_layer = None;
                     self.clear_selection_and_tools();
-                    self.needs_fit_on_next_frame = true;
-                    if !imported_paths.is_empty() {
-                        self.last_import_paths = imported_paths.clone();
-                        self.config.record_recent(board_label, imported_paths);
+                    if done.is_edit_loaded {
+                        if !imported_paths.is_empty() {
+                            self.last_import_paths = imported_paths;
+                        }
+                        self.show_toast("Applied stackup & format changes");
+                    } else {
+                        self.needs_fit_on_next_frame = true;
+                        if !imported_paths.is_empty() {
+                            self.last_import_paths = imported_paths.clone();
+                            self.config.record_recent(board_label, imported_paths);
+                        }
                     }
                 } else if let Some(board_arc) = &mut self.board {
                     // Incremental Append or OverwriteMatching: preserve camera, colors, and visibility.
@@ -257,33 +283,49 @@ impl GerberKitApp {
                     let existing_len = board.layers.len();
                     let report = merge_board(board, done.board, done.mode);
 
-                    // Update companion metadata if the incoming package supplied any
-                    if done.companion.art_param.is_some() {
-                        self.companion.art_param = done.companion.art_param;
+                    // Merge incoming staged files into `active_plan` so Edit Stackup stays in sync
+                    if let Some(plan_arc) = &mut self.active_plan {
+                        let active = Arc::make_mut(plan_arc);
+                        if done.plan.companion.art_param.is_some() {
+                            active.companion.art_param = done.plan.companion.art_param;
+                        }
+                        if done.plan.companion.nc_param.is_some() {
+                            active.companion.nc_param = done.plan.companion.nc_param;
+                        }
+                        active
+                            .companion
+                            .drill_tools
+                            .extend(done.plan.companion.drill_tools);
+                        active
+                            .companion
+                            .rout_tools
+                            .extend(done.plan.companion.rout_tools);
+                        for sf in done.plan.files {
+                            if done.mode == ImportMode::OverwriteMatching
+                                && let Some(existing) = active
+                                    .files
+                                    .iter_mut()
+                                    .find(|e| e.relative_path == sf.relative_path)
+                            {
+                                *existing = sf;
+                            } else {
+                                active.files.push(sf);
+                            }
+                        }
+                    } else {
+                        self.active_plan = Some(Arc::new(done.plan));
                     }
-                    if done.companion.nc_param.is_some() {
-                        self.companion.nc_param = done.companion.nc_param;
-                    }
-                    self.companion
-                        .drill_tools
-                        .extend(done.companion.drill_tools);
-                    self.companion.rout_tools.extend(done.companion.rout_tools);
 
-                    // Reuse worker-built spatial indices and NC sources aligned by incoming_destinations
-                    // (symbol/meta remapping does not change geometry or bboxes).
-                    for ((dest_idx, si), nc) in report
+                    // Reuse worker-built spatial indices aligned by incoming_destinations
+                    for (dest_idx, si) in report
                         .incoming_destinations
                         .iter()
                         .copied()
                         .zip(done.spatial_indices)
-                        .zip(done.nc_sources)
                     {
                         if dest_idx < existing_len {
                             if let Some(slot) = self.spatial_indices.get_mut(dest_idx) {
                                 *slot = si;
-                            }
-                            if let Some(nc_slot) = self.nc_sources.get_mut(dest_idx) {
-                                *nc_slot = nc;
                             }
                             if let Some(rev) = self.layer_revs.get_mut(dest_idx) {
                                 *rev = rev.wrapping_add(1);
@@ -291,7 +333,6 @@ impl GerberKitApp {
                         } else if let Some(layer) = board.layers.get(dest_idx) {
                             self.spatial_indices.push(si);
                             self.layer_displays.push(layer.display);
-                            self.nc_sources.push(nc);
                             self.expanded_layers.push(false);
                             self.layer_revs.push(1);
                         }
@@ -308,7 +349,6 @@ impl GerberKitApp {
                     self.preflight_selected_row = None;
                     if !report.overwritten_indices.is_empty() {
                         self.clear_selection_and_tools();
-                        self.format_popover_layer = None;
                     }
                     self.selected_net = None;
                     self.solo_layer = None;
@@ -340,8 +380,36 @@ impl GerberKitApp {
         }
         let paths = self.last_import_paths.clone();
         match stage_paths(&paths) {
-            Ok(plan) => {
-                self.start_background_import(plan, ImportMode::Replace, paths, ctx);
+            Ok(mut plan) => {
+                // Carry forward user overrides & custom order from `active_plan` matched by relative_path
+                if let Some(prev) = &self.active_plan {
+                    let prev_by_path: HashMap<&str, (usize, &pcb_import::StagedFile)> = prev
+                        .files
+                        .iter()
+                        .enumerate()
+                        .map(|(i, f)| (f.relative_path.as_str(), (i, f)))
+                        .collect();
+                    for f in &mut plan.files {
+                        if let Some(&(_, pf)) = prev_by_path.get(f.relative_path.as_str()) {
+                            f.include = pf.include;
+                            if pf.format_override.is_some() {
+                                f.format_override = pf.format_override;
+                            }
+                            if pf.detection_source == DetectionSource::UserOverride {
+                                f.role = pf.role;
+                                f.polarity = pf.polarity;
+                                f.ipc356_units_override = pf.ipc356_units_override;
+                                f.detection_source = pf.detection_source;
+                            }
+                        }
+                    }
+                    plan.files.sort_by_key(|f| {
+                        prev_by_path
+                            .get(f.relative_path.as_str())
+                            .map_or(usize::MAX, |&(idx, _)| idx)
+                    });
+                }
+                self.start_background_import(plan, ImportMode::Replace, paths, false, ctx);
                 self.show_toast("Reloading board...");
             }
             Err(err) => {
@@ -361,39 +429,8 @@ impl GerberKitApp {
     pub(super) fn apply_layer_actions(&mut self, actions: Vec<LayerPanelAction>) {
         for action in actions {
             match action {
-                LayerPanelAction::Reorder { from, to } => {
-                    if let Some(board_arc) = &mut self.board {
-                        let board = Arc::make_mut(board_arc);
-                        if from < board.layers.len() && to < board.layers.len() && from != to {
-                            board.layers.swap(from, to);
-                            self.layer_displays.swap(from, to);
-                            self.spatial_indices.swap(from, to);
-                            self.nc_sources.swap(from, to);
-                            self.expanded_layers.swap(from, to);
-                            self.layer_revs.swap(from, to);
-                            if from < self.pre_solo_visibility.len()
-                                && to < self.pre_solo_visibility.len()
-                            {
-                                self.pre_solo_visibility.swap(from, to);
-                            }
-                            let remap_opt = |slot: &mut Option<usize>| {
-                                if *slot == Some(from) {
-                                    *slot = Some(to);
-                                } else if *slot == Some(to) {
-                                    *slot = Some(from);
-                                }
-                            };
-                            remap_opt(&mut self.solo_layer);
-                            remap_opt(&mut self.format_popover_layer);
-                            let report = pcb_drc::run_preflight(board, &self.spatial_indices);
-                            if !report.is_clean() {
-                                self.preflight_banner_dismissed_gen = None;
-                            }
-                            self.preflight_report = Some(report);
-                            self.clear_selection_and_tools();
-                            self.board_gen = self.board_gen.wrapping_add(1);
-                        }
-                    }
+                LayerPanelAction::OpenStackupEditor => {
+                    self.open_stackup_editor(None, None);
                 }
                 LayerPanelAction::Solo(idx) => {
                     if self.solo_layer == Some(idx) {
@@ -420,72 +457,6 @@ impl GerberKitApp {
                     self.pre_solo_visibility.clear();
                     if let Some(board) = &self.board {
                         apply_layer_preset(board, &mut self.layer_displays, preset);
-                    }
-                }
-                LayerPanelAction::OverrideExcellon { layer_idx, format } => {
-                    if let (Some(board_arc), Some(Some(src))) =
-                        (&mut self.board, self.nc_sources.get(layer_idx))
-                    {
-                        let board = Arc::make_mut(board_arc);
-                        if let Some(existing) = board.layers.get(layer_idx) {
-                            let id = existing.id;
-                            let name = existing.name.clone();
-                            let filename = existing.source_filename.clone();
-                            let role = existing.role;
-                            let display = self
-                                .layer_displays
-                                .get(layer_idx)
-                                .copied()
-                                .unwrap_or(existing.display);
-                            let mut new_warnings = Vec::new();
-                            let mut reparsed = parse_excellon_with_companion(
-                                &src.bytes,
-                                id,
-                                name.clone(),
-                                filename.clone(),
-                                role,
-                                Some(format),
-                                Some(&self.companion),
-                                &mut board.interner,
-                                &mut board.meta,
-                                &mut new_warnings,
-                            );
-                            // If this layer is a split `(PTH)` or `(NPTH)` sub-layer of a mixed drill file,
-                            // retain only primitives matching this sub-layer's plating flag.
-                            if let LayerRole::Drill {
-                                plated: want_plated,
-                                mixed_plating: false,
-                                ..
-                            } = role
-                                && (name.ends_with(" (PTH)") || name.ends_with(" (NPTH)"))
-                            {
-                                reparsed.primitives.retain(|p| match p.kind {
-                                    PrimitiveKind::DrillHit { plated, .. }
-                                    | PrimitiveKind::DrillSlot { plated, .. } => {
-                                        plated == want_plated
-                                    }
-                                    _ => true,
-                                });
-                                reparsed.bbox = pcb_geom::compute_layer_bbox(&reparsed);
-                            }
-                            reparsed.display = display;
-                            let new_spatial = LayerSpatialIndex::from_layer(&reparsed);
-                            board.layers[layer_idx] = reparsed;
-                            board.warnings.extend(new_warnings);
-                            board.recompute_bounds();
-                            if let Some(si) = self.spatial_indices.get_mut(layer_idx) {
-                                *si = new_spatial;
-                            }
-                            if let Some(rev) = self.layer_revs.get_mut(layer_idx) {
-                                *rev = rev.wrapping_add(1);
-                            }
-                            let report = pcb_drc::run_preflight(board, &self.spatial_indices);
-                            if !report.is_clean() {
-                                self.preflight_banner_dismissed_gen = None;
-                            }
-                            self.preflight_report = Some(report);
-                            self.clear_selection_and_tools();
-                        }
                     }
                 }
             }

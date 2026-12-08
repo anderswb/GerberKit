@@ -38,26 +38,10 @@ pub enum ImportError {
     EmptyInput,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum Units {
-    Millimeters,
-    Inches,
-}
+pub use pcb_ir::{CoordUnits as Units, CoordinateFormat, FormatOrigin, ZeroSuppression};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ZeroSuppression {
-    None,
-    Leading,
-    Trailing,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ExcellonFormat {
-    pub units: Units,
-    pub integer_digits: u8,
-    pub decimal_digits: u8,
-    pub zero_suppression: ZeroSuppression,
-}
+/// Backward-compatible alias for [`CoordinateFormat`] used by Excellon/XNC parsers.
+pub type ExcellonFormat = CoordinateFormat;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum DetectedFileKind {
@@ -100,13 +84,24 @@ pub struct StagedFile {
     pub kind: DetectedFileKind,
     pub role: LayerRole,
     pub polarity: FilePolarity,
-    pub format: Option<ExcellonFormat>,
+    /// Coordinate format detected from the file header or companion parameter files.
+    pub detected_format: Option<CoordinateFormat>,
+    /// Optional user override (`None` = Auto; `Some(fmt)` = supersede file header / detection).
+    pub format_override: Option<CoordinateFormat>,
     pub ipc356_header: Option<Ipc356HeaderSummary>,
     pub ipc356_units_override: Option<Units>,
     pub detection_source: DetectionSource,
     /// Optional index into an existing Old board's `layers` when `ImportMode::Diff` is selected.
     pub compare_old_layer: Option<usize>,
     pub bytes: Vec<u8>,
+}
+
+impl StagedFile {
+    /// Returns the active coordinate format (`format_override` if set, else `detected_format`).
+    #[inline]
+    pub fn effective_format(&self) -> Option<CoordinateFormat> {
+        self.format_override.or(self.detected_format)
+    }
 }
 
 /// Complete staged import plan editable by the user before parsing into [`Board`].
@@ -124,7 +119,26 @@ pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
     loader::stage_paths(paths)
 }
 
+/// Canonically sort `plan.files` by physical PCB stackup order (drills/outline -> top ->
+/// copper -> bottom -> documentation -> netlists), breaking ties by relative path.
+pub fn sort_plan_by_stackup(plan: &mut ImportPlan) {
+    plan.files.sort_by(|a, b| {
+        let kind_rank = |k: DetectedFileKind| match k {
+            DetectedFileKind::NetlistIpc356 => 1u8,
+            DetectedFileKind::GerberJob | DetectedFileKind::CompanionParam => 2u8,
+            _ => 0u8,
+        };
+        kind_rank(a.kind)
+            .cmp(&kind_rank(b.kind))
+            .then_with(|| {
+                classify::stackup_sort_key(a.role).cmp(&classify::stackup_sort_key(b.role))
+            })
+            .then_with(|| a.relative_path.cmp(&b.relative_path))
+    });
+}
+
 struct ParsedLayerBatch {
+    plan_index: usize,
     layer: Layer,
     interner: SymbolInterner,
     meta: MetaTable,
@@ -133,24 +147,29 @@ struct ParsedLayerBatch {
 
 /// Execute an approved [`ImportPlan`] in parallel via `rayon` into a unified [`Board`].
 pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
-    let included: Vec<&StagedFile> = plan.files.iter().filter(|f| f.include).collect();
+    let included: Vec<(usize, &StagedFile)> = plan
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.include)
+        .collect();
 
     // Stage 1: Parse Gerber files in parallel so we have authoritative copper/outline bboxes
     // before auto-scoring any ambiguous Excellon files.
-    let gerber_files: Vec<&StagedFile> = included
+    let gerber_files: Vec<(usize, &StagedFile)> = included
         .iter()
         .copied()
-        .filter(|f| f.kind == DetectedFileKind::Gerber)
+        .filter(|(_, f)| f.kind == DetectedFileKind::Gerber)
         .collect();
-    let drill_files: Vec<&StagedFile> = included
+    let drill_files: Vec<(usize, &StagedFile)> = included
         .iter()
         .copied()
-        .filter(|f| matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout))
+        .filter(|(_, f)| matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout))
         .collect();
-    let pnp_files: Vec<&StagedFile> = included
+    let pnp_files: Vec<(usize, &StagedFile)> = included
         .iter()
         .copied()
-        .filter(|f| f.kind == DetectedFileKind::PickAndPlace)
+        .filter(|(_, f)| f.kind == DetectedFileKind::PickAndPlace)
         .collect();
 
     debug!(
@@ -163,7 +182,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
 
     let mut parsed_batches: Vec<ParsedLayerBatch> = gerber_files
         .par_iter()
-        .map(|sf| {
+        .map(|&(plan_index, sf)| {
             let mut interner = SymbolInterner::new();
             let mut meta = MetaTable::new();
             let mut warnings = Vec::new();
@@ -175,6 +194,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
                 sf.relative_path.clone(),
                 sf.role,
                 plan.companion.art_param.as_ref(),
+                sf.format_override,
                 &mut interner,
                 &mut meta,
                 &mut warnings,
@@ -186,6 +206,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
                 layer.file_polarity = sf.polarity;
             }
             ParsedLayerBatch {
+                plan_index,
                 layer,
                 interner,
                 meta,
@@ -208,34 +229,27 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
     // Stage 2: Parse Excellon/XNC/`.rou` files in parallel
     let parsed_drills: Vec<ParsedLayerBatch> = drill_files
         .par_iter()
-        .map(|sf| {
+        .map(|&(plan_index, sf)| {
             let mut interner = SymbolInterner::new();
             let mut meta = MetaTable::new();
             let mut warnings = Vec::new();
             let display_name = layer_display_name(&sf.relative_path);
 
-            let fmt = match sf.detection_source {
-                DetectionSource::UserOverride
-                | DetectionSource::AllegroNcParam
-                | DetectionSource::XncAttribute => sf.format,
-                _ => Some(
-                    excellon::detect_excellon_format(&sf.bytes, Some(&plan.companion), ref_bbox).0,
-                ),
-            };
-
-            let layer = excellon::parse_excellon_with_companion(
+            let layer = excellon::parse_excellon_with_companion_and_ref(
                 &sf.bytes,
                 LayerId(0),
                 display_name,
                 sf.relative_path.clone(),
                 sf.role,
-                fmt,
+                sf.format_override,
                 Some(&plan.companion),
+                ref_bbox,
                 &mut interner,
                 &mut meta,
                 &mut warnings,
             );
             ParsedLayerBatch {
+                plan_index,
                 layer,
                 interner,
                 meta,
@@ -247,7 +261,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
     // Stage 3: Parse Pick-and-Place centroid files in parallel
     let parsed_pnp: Vec<ParsedLayerBatch> = pnp_files
         .par_iter()
-        .map(|sf| {
+        .map(|&(plan_index, sf)| {
             let mut interner = SymbolInterner::new();
             let mut meta = MetaTable::new();
             let display_name = layer_display_name(&sf.relative_path);
@@ -261,6 +275,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
                 &mut meta,
             );
             ParsedLayerBatch {
+                plan_index,
                 layer,
                 interner,
                 meta,
@@ -271,8 +286,10 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
 
     parsed_batches.extend(parsed_drills);
     parsed_batches.extend(parsed_pnp);
+    // Preserve explicit `plan.files` ordering (canonical on initial staging, custom after edits)
+    parsed_batches.sort_by_key(|b| b.plan_index);
 
-    // Stage 3: Merge per-layer interner & meta tables into the unified Board, sort stackup,
+    // Stage 3: Merge per-layer interner & meta tables into the unified Board,
     // assign sequential LayerIds + default colors, and reconstruct BoardProfile.
     let mut board = Board::new(plan.board_name.clone());
     board.specs = plan.specs.clone();
@@ -318,12 +335,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         }
     }
 
-    // Sort stackup canonically and assign sequential LayerIds
-    board.layers.sort_by(|a, b| {
-        classify::stackup_sort_key(a.role)
-            .cmp(&classify::stackup_sort_key(b.role))
-            .then_with(|| a.source_filename.cmp(&b.source_filename))
-    });
+    // Assign sequential LayerIds in the preserved `plan.files` order
     for (idx, layer) in board.layers.iter_mut().enumerate() {
         layer.id = LayerId(idx as u32);
     }
@@ -344,7 +356,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
     // Stage 4: Parse included IPC-D-356 / 356A / 356B netlist file(s)
     let ipc_files: Vec<&StagedFile> = included
         .iter()
-        .copied()
+        .map(|&(_, f)| f)
         .filter(|f| f.kind == DetectedFileKind::NetlistIpc356)
         .collect();
     if let Some(primary_ipc) = ipc_files.first() {
@@ -982,5 +994,83 @@ mod tests {
         assert_eq!(board.layers.len(), 2);
         assert!(board.layers.iter().any(|l| l.name == "board.drl (PTH)"));
         assert!(board.layers.iter().any(|l| l.name == "board.drl (NPTH)"));
+    }
+
+    #[test]
+    fn gerber_format_override_supersedes_file_header() {
+        // File header declares MM 4:6 LZ -> X10000000 = 10.0 mm
+        let gbr = b"%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,1.0*%\nD10*\nX10000000Y20000000D03*\nM02*\n";
+        let mut plan = stage_raw_files(
+            "fmt_test".into(),
+            vec![RawSourceFile {
+                relative_path: "top.gtl".into(),
+                bytes: gbr.to_vec(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            plan.files[0].detected_format,
+            Some(CoordinateFormat {
+                units: Units::Millimeters,
+                integer_digits: 4,
+                decimal_digits: 6,
+                zero_suppression: ZeroSuppression::Leading,
+            })
+        );
+
+        // Override to MM 4:5 LZ -> X10000000 = 100.0 mm (10x larger)
+        let ovr = CoordinateFormat {
+            units: Units::Millimeters,
+            integer_digits: 4,
+            decimal_digits: 5,
+            zero_suppression: ZeroSuppression::Leading,
+        };
+        plan.files[0].format_override = Some(ovr);
+
+        let board = import_plan(&plan).unwrap();
+        assert_eq!(board.layers.len(), 1);
+        assert_eq!(
+            board.layers[0].source_format,
+            Some((ovr, FormatOrigin::UserOverride))
+        );
+        match board.layers[0].primitives[0].kind {
+            pcb_ir::PrimitiveKind::Flash { position, .. } => {
+                assert_eq!(position.x, 100_000_000);
+                assert_eq!(position.y, 200_000_000);
+            }
+            ref other => panic!("expected Flash, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn import_plan_preserves_custom_file_order() {
+        let mut plan = stage_raw_files(
+            "order_test".into(),
+            vec![
+                RawSourceFile {
+                    relative_path: "top.gtl".into(),
+                    bytes: sample_gerber(1),
+                },
+                RawSourceFile {
+                    relative_path: "bot.gbl".into(),
+                    bytes: sample_gerber(2),
+                },
+            ],
+        )
+        .unwrap();
+        // Initial staging sorts canonically: Top Copper before Bottom Copper
+        assert_eq!(plan.files[0].relative_path, "top.gtl");
+        assert_eq!(plan.files[1].relative_path, "bot.gbl");
+
+        // User swaps order in the Stackup Editor
+        plan.files.swap(0, 1);
+        let board = import_plan(&plan).unwrap();
+        assert_eq!(board.layers[0].source_filename, "bot.gbl");
+        assert_eq!(board.layers[1].source_filename, "top.gtl");
+
+        // Auto-Sort Stackup restores canonical order
+        sort_plan_by_stackup(&mut plan);
+        assert_eq!(plan.files[0].relative_path, "top.gtl");
+        assert_eq!(plan.files[1].relative_path, "bot.gbl");
     }
 }

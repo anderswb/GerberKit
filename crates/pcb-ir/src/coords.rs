@@ -112,6 +112,55 @@ impl BBoxNm {
     }
 }
 
+/// Physical coordinate units used by Gerber / Excellon / IPC-356 source files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CoordUnits {
+    Millimeters,
+    Inches,
+}
+
+/// Zero-suppression mode for fixed-point Gerber / Excellon coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ZeroSuppression {
+    None,
+    Leading,
+    Trailing,
+}
+
+/// Unified coordinate format shared across Gerber (`%MO`/`%FS`) and Excellon/XNC drill files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct CoordinateFormat {
+    pub units: CoordUnits,
+    pub integer_digits: u8,
+    pub decimal_digits: u8,
+    pub zero_suppression: ZeroSuppression,
+}
+
+impl CoordinateFormat {
+    /// Concise display label such as `"IN 2:5 LZ"`, `"MM 3:3 TZ"`, or `"IN 2:4 None"`.
+    pub fn short_label(&self) -> String {
+        let u = match self.units {
+            CoordUnits::Millimeters => "MM",
+            CoordUnits::Inches => "IN",
+        };
+        let zs = match self.zero_suppression {
+            ZeroSuppression::None => "None",
+            ZeroSuppression::Leading => "LZ",
+            ZeroSuppression::Trailing => "TZ",
+        };
+        format!("{u} {}:{} {zs}", self.integer_digits, self.decimal_digits)
+    }
+}
+
+/// How a layer's [`CoordinateFormat`] was determined during import.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FormatOrigin {
+    FileHeader,
+    CompanionParam,
+    AutoBBox,
+    UserOverride,
+}
+
 /// Convert millimeters (`f64`) to rounded nanometers (`i64`).
 #[inline]
 pub fn mm_to_nm(mm: f64) -> i64 {

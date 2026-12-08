@@ -419,13 +419,13 @@ pub fn evaluate_manifest(exp: &CorpusExpectation, reference_dir: &Path) -> Corpu
         }
 
         if let Some(fmt) = fexp.excellon_format
-            && sf.format != Some(fmt)
+            && sf.effective_format() != Some(fmt)
         {
             mismatches.push(format!(
                 "{}: excellon_format expected {:?}, actual {:?}",
                 fexp.path,
                 Some(fmt),
-                sf.format
+                sf.effective_format()
             ));
         }
 

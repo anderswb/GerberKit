@@ -11,6 +11,7 @@ pub enum PaletteAction {
     FocusLayer(usize),
     SelectFeature(usize, usize, PointNm),
     OpenImport,
+    EditStackup,
     OpenDiff,
     OpenSettings,
     SelectNet(u32),
@@ -66,6 +67,16 @@ pub fn show_command_palette(
                 && palette_row(ui, "Action", "Import... (Ctrl+O)")
             {
                 action = Some(PaletteAction::OpenImport);
+            }
+            if board.is_some()
+                && (q_low.is_empty()
+                    || "stackup".contains(&q_low)
+                    || "format".contains(&q_low)
+                    || "edit".contains(&q_low)
+                    || "order".contains(&q_low))
+                && palette_row(ui, "Action", "Edit Stackup & Formats (Ctrl+Shift+I)")
+            {
+                action = Some(PaletteAction::EditStackup);
             }
             if board.is_some()
                 && (q_low.is_empty() || "diff".contains(&q_low) || "compare".contains(&q_low))

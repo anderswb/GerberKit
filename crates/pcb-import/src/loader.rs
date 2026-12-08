@@ -180,7 +180,9 @@ pub fn stage_raw_files(
             ),
         };
 
-        let format = if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
+        let detected_format = if kind == DetectedFileKind::Gerber {
+            Some(crate::gerber::detect_gerber_format(&rf.bytes, companion.art_param.as_ref()).0)
+        } else if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
             let (fmt, fmt_src) = detect_excellon_format(&rf.bytes, Some(&companion), None);
             if fmt_src == DetectionSource::AllegroNcParam
                 && detection_source == DetectionSource::Filename
@@ -204,7 +206,8 @@ pub fn stage_raw_files(
             kind,
             role,
             polarity,
-            format,
+            detected_format,
+            format_override: None,
             ipc356_header,
             ipc356_units_override: None,
             detection_source,
@@ -313,13 +316,15 @@ pub fn stage_raw_files(
         }
     }
 
-    Ok(ImportPlan {
+    let mut plan = ImportPlan {
         board_name,
         specs,
         companion,
         files,
         warnings,
-    })
+    };
+    crate::plan::sort_plan_by_stackup(&mut plan);
+    Ok(plan)
 }
 
 fn extract_drill_layer_pair(relative_path: &str) -> Option<(u16, u16)> {

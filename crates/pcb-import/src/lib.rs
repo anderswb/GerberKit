@@ -23,7 +23,7 @@ pub mod profile;
 
 pub use ipc356::{Ipc356HeaderSummary, Ipc356ParseOptions};
 pub use plan::{
-    DetectedFileKind, DetectionSource, ExcellonFormat, ImportError, ImportMode, ImportPlan,
-    MergeReport, RawSourceFile, StagedFile, Units, ZeroSuppression, import_plan, merge_board,
-    stage_paths,
+    CoordinateFormat, DetectedFileKind, DetectionSource, ExcellonFormat, FormatOrigin, ImportError,
+    ImportMode, ImportPlan, MergeReport, RawSourceFile, StagedFile, Units, ZeroSuppression,
+    import_plan, merge_board, sort_plan_by_stackup, stage_paths,
 };

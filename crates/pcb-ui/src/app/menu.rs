@@ -445,6 +445,19 @@ impl GerberKitApp {
                 ui.separator();
                 if ui
                     .add_enabled(
+                        has_board && !in_diff_mode && self.active_plan.is_some(),
+                        egui::Button::new("Edit Stackup & Formats...")
+                            .shortcut_text("Ctrl+Shift+I"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_stackup_editor(None, None);
+                }
+
+                ui.separator();
+                if ui
+                    .add_enabled(
                         has_layers && !in_diff_mode && has_any_collapsed,
                         egui::Button::new("Expand All Details"),
                     )

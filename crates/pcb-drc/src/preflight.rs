@@ -101,7 +101,7 @@ impl PreflightRuleId {
 /// Contextual quick action attached to a Pre-Flight finding for one-click remediation in `pcb-ui`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PreflightQuickAction {
-    /// Open the inline live Excellon format popover for `layer_idx` in the Layers panel.
+    /// Open the Stackup & Formats editor with the Drill Format popover scoped to `layer_idx`.
     OpenExcellonFormatOverride { layer_idx: usize },
     /// Expand and focus `layer_idx` in the Layers panel.
     FocusLayer { layer_idx: usize },
@@ -791,19 +791,22 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
             }
         }
         for (file, msg) in by_file {
-            let layer_idx = layer_by_file.get(file).copied();
-            let quick_action = layer_idx.map(|li| {
-                let is_nc = board.layers[li].primitives.iter().any(|p| {
-                    matches!(
-                        p.kind,
-                        PrimitiveKind::DrillHit { .. } | PrimitiveKind::DrillSlot { .. }
-                    )
-                });
-                if is_nc {
-                    PreflightQuickAction::OpenExcellonFormatOverride { layer_idx: li }
-                } else {
-                    PreflightQuickAction::FocusLayer { layer_idx: li }
-                }
+            let Some(li) = layer_by_file.get(file).copied() else {
+                continue;
+            };
+            if !matches!(board.layers[li].role, LayerRole::Drill { .. }) {
+                continue;
+            }
+            let is_nc = board.layers[li].primitives.iter().any(|p| {
+                matches!(
+                    p.kind,
+                    PrimitiveKind::DrillHit { .. } | PrimitiveKind::DrillSlot { .. }
+                )
+            });
+            let quick_action = Some(if is_nc {
+                PreflightQuickAction::OpenExcellonFormatOverride { layer_idx: li }
+            } else {
+                PreflightQuickAction::FocusLayer { layer_idx: li }
             });
             findings.push(PreflightFinding {
                 rule_id: PreflightRuleId::PF017InferredExcellonFormat,
@@ -812,7 +815,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 detail: format!(
                     "{msg}. File lacks an explicit coordinate format header; verify drill alignment or re-export with explicit decimals/format."
                 ),
-                layer_idx,
+                layer_idx: Some(li),
                 file: Some(file.to_owned()),
                 location_nm: None,
                 affected_features: Vec::new(),

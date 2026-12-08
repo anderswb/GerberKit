@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::aperture::ApertureDef;
-use crate::coords::BBoxNm;
+use crate::coords::{BBoxNm, CoordinateFormat, FormatOrigin};
 use crate::geometry::{BlockDef, Polarity, Primitive};
 use crate::intern::SymbolId;
 
@@ -165,6 +165,8 @@ pub struct Layer {
     pub primitives: Vec<Primitive>,
     pub bbox: Option<BBoxNm>,
     pub same_coordinates_id: Option<SymbolId>,
+    #[serde(default)]
+    pub source_format: Option<(CoordinateFormat, FormatOrigin)>,
 }
 
 impl Layer {
@@ -182,6 +184,7 @@ impl Layer {
             primitives: Vec::new(),
             bbox: None,
             same_coordinates_id: None,
+            source_format: None,
         }
     }
 }

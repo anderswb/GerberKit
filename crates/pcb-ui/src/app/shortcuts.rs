@@ -19,6 +19,13 @@ impl GerberKitApp {
         let kb = self.config.keybindings.clone();
 
         // Standard desktop application shortcuts
+        if shortcut_pressed(ctx, "Ctrl+Shift+I")
+            && self.board.is_some()
+            && self.diff_session.is_none()
+        {
+            self.open_stackup_editor(None, None);
+            return;
+        }
         if shortcut_pressed(ctx, "Ctrl+O") {
             self.open_import_dialog();
             return;

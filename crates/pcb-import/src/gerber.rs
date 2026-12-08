@@ -6,9 +6,10 @@ use pcb_geom::{compute_layer_bbox, compute_primitives_bbox, regular_polygon_ring
 use pcb_ir::coords::{inch_to_nm, mm_to_nm};
 use pcb_ir::{
     AperFunction, ApertureDef, ApertureId, ApertureShape, ApertureTransform, BlockDef, BlockId,
-    CapStyle, Contour, ContourSegment, FeatureKind, FeatureMeta, Layer, LayerId, LayerRole,
-    LayerSpan, MetaId, MetaTable, MirrorMode, MountType, NetRef, ParseWarning, PinRef, PointNm,
-    Polarity, Primitive, PrimitiveKind, SymbolId, SymbolInterner, WarningCategory, WarningSeverity,
+    CapStyle, Contour, ContourSegment, CoordinateFormat, FeatureKind, FeatureMeta, FormatOrigin,
+    Layer, LayerId, LayerRole, LayerSpan, MetaId, MetaTable, MirrorMode, MountType, NetRef,
+    ParseWarning, PinRef, PointNm, Polarity, Primitive, PrimitiveKind, SymbolId, SymbolInterner,
+    WarningCategory, WarningSeverity,
 };
 use smallvec::SmallVec;
 
@@ -141,6 +142,117 @@ impl LegacyImageTransform {
     }
 }
 
+/// Scan Gerber header `%MO` / `%FS` directives (with `art_param.txt` fallback) to detect
+/// the file's coordinate format without doing a full geometry parse.
+pub fn detect_gerber_format(
+    bytes: &[u8],
+    art_param: Option<&AllegroArtParam>,
+) -> (CoordinateFormat, FormatOrigin) {
+    let mut units = art_param
+        .and_then(|p| p.units)
+        .unwrap_or(Units::Millimeters);
+    let mut int_d = art_param.and_then(|p| p.integer_digits).unwrap_or(3);
+    let mut dec_d = art_param.and_then(|p| p.decimal_digits).unwrap_or(6);
+    let mut zs = art_param
+        .and_then(|p| p.zero_suppression)
+        .unwrap_or(ZeroSuppression::Leading);
+    let mut saw_mo = false;
+    let mut saw_fs = false;
+
+    let data = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    // Scan the first 64 KiB (more than enough for all Gerber headers)
+    let scan = &data[..data.len().min(65_536)];
+    let mut i = 0;
+    while i < scan.len() {
+        if scan[i] == b'%' {
+            i += 1;
+            let start = i;
+            while i < scan.len() && scan[i] != b'%' {
+                i += 1;
+            }
+            let block = &scan[start..i];
+            if i < scan.len() {
+                i += 1;
+            }
+            let trimmed = trim_ascii_bytes(block);
+            if trimmed.starts_with(b"AM") {
+                continue;
+            }
+            for sub in trimmed.split(|&b| b == b'*') {
+                let cmd = trim_ascii_bytes(sub);
+                if cmd.len() < 2 {
+                    continue;
+                }
+                let s = decode_lossy_bytes(cmd);
+                let s = s.trim();
+                if s.len() < 2 || !s.is_char_boundary(2) {
+                    continue;
+                }
+                match &s[..2] {
+                    "MO" => match &s[2..] {
+                        "MM" => {
+                            units = Units::Millimeters;
+                            saw_mo = true;
+                        }
+                        "IN" => {
+                            units = Units::Inches;
+                            saw_mo = true;
+                        }
+                        _ => {}
+                    },
+                    "FS" => {
+                        let b = &s.as_bytes()[2..];
+                        let mut k = 0;
+                        while k < b.len() {
+                            match b[k] {
+                                b'L' => zs = ZeroSuppression::Leading,
+                                b'T' => zs = ZeroSuppression::Trailing,
+                                b'X' if k + 2 < b.len() => {
+                                    if let (Some(iv), Some(dv)) = (
+                                        (b[k + 1] as char).to_digit(10),
+                                        (b[k + 2] as char).to_digit(10),
+                                    ) {
+                                        int_d = iv as u8;
+                                        dec_d = dv as u8;
+                                    }
+                                    k += 2;
+                                }
+                                _ => {}
+                            }
+                            k += 1;
+                        }
+                        saw_fs = true;
+                    }
+                    _ => {}
+                }
+            }
+            if saw_mo && saw_fs {
+                break;
+            }
+        } else {
+            i += 1;
+        }
+    }
+
+    let origin = if saw_mo || saw_fs {
+        FormatOrigin::FileHeader
+    } else if art_param.is_some() {
+        FormatOrigin::CompanionParam
+    } else {
+        FormatOrigin::FileHeader
+    };
+
+    (
+        CoordinateFormat {
+            units,
+            integer_digits: int_d,
+            decimal_digits: dec_d,
+            zero_suppression: zs,
+        },
+        origin,
+    )
+}
+
 /// Parse a single Gerber file from raw bytes (lossy UTF-8 / Windows-1252 comment handling).
 #[allow(clippy::too_many_arguments)]
 pub fn parse_gerber(
@@ -160,13 +272,15 @@ pub fn parse_gerber(
         source_filename,
         role,
         None,
+        None,
         interner,
         meta,
         warnings,
     )
 }
 
-/// Parse a Gerber file with optional companion Allegro `art_param.txt` defaults.
+/// Parse a Gerber file with optional companion Allegro `art_param.txt` defaults and
+/// optional user `format_override` (which supersedes `%MO`/`%FS` directives when `Some`).
 #[allow(clippy::too_many_arguments)]
 pub fn parse_gerber_with_art_param(
     bytes: &[u8],
@@ -175,6 +289,7 @@ pub fn parse_gerber_with_art_param(
     source_filename: String,
     role: LayerRole,
     art_param: Option<&AllegroArtParam>,
+    format_override: Option<CoordinateFormat>,
     interner: &mut SymbolInterner,
     meta: &mut MetaTable,
     warnings: &mut Vec<ParseWarning>,
@@ -197,7 +312,7 @@ pub fn parse_gerber_with_art_param(
         };
     }
 
-    let mut parser = GerberParser::new(layer, art_param, interner, meta, warnings);
+    let mut parser = GerberParser::new(layer, art_param, format_override, interner, meta, warnings);
     parser.parse_bytes(bytes);
     parser.finish()
 }
@@ -216,6 +331,8 @@ struct GerberParser<'a> {
     y_dec: u8,
     zero_suppression: ZeroSuppression,
     incremental: bool,
+    format_locked: bool,
+    format_origin: FormatOrigin,
 
     // Graphics state
     interp: InterpMode,
@@ -246,18 +363,37 @@ impl<'a> GerberParser<'a> {
     fn new(
         layer: Layer,
         art_param: Option<&AllegroArtParam>,
+        format_override: Option<CoordinateFormat>,
         interner: &'a mut SymbolInterner,
         meta: &'a mut MetaTable,
         warnings: &'a mut Vec<ParseWarning>,
     ) -> Self {
-        let units = art_param
-            .and_then(|p| p.units)
-            .unwrap_or(Units::Millimeters);
-        let int_d = art_param.and_then(|p| p.integer_digits).unwrap_or(3);
-        let dec_d = art_param.and_then(|p| p.decimal_digits).unwrap_or(6);
-        let zs = art_param
-            .and_then(|p| p.zero_suppression)
-            .unwrap_or(ZeroSuppression::Leading);
+        let (units, int_d, dec_d, zs, format_locked, format_origin) =
+            if let Some(ovr) = format_override {
+                (
+                    ovr.units,
+                    ovr.integer_digits,
+                    ovr.decimal_digits,
+                    ovr.zero_suppression,
+                    true,
+                    FormatOrigin::UserOverride,
+                )
+            } else {
+                let u = art_param
+                    .and_then(|p| p.units)
+                    .unwrap_or(Units::Millimeters);
+                let i = art_param.and_then(|p| p.integer_digits).unwrap_or(3);
+                let d = art_param.and_then(|p| p.decimal_digits).unwrap_or(6);
+                let z = art_param
+                    .and_then(|p| p.zero_suppression)
+                    .unwrap_or(ZeroSuppression::Leading);
+                let origin = if art_param.is_some() {
+                    FormatOrigin::CompanionParam
+                } else {
+                    FormatOrigin::FileHeader
+                };
+                (u, i, d, z, false, origin)
+            };
 
         Self {
             layer,
@@ -271,6 +407,8 @@ impl<'a> GerberParser<'a> {
             y_dec: dec_d,
             zero_suppression: zs,
             incremental: false,
+            format_locked,
+            format_origin,
             interp: InterpMode::Linear,
             multi_quadrant: false,
             polarity: Polarity::Dark,
@@ -382,6 +520,15 @@ impl<'a> GerberParser<'a> {
             self.layer.blocks[idx].bbox = compute_primitives_bbox(&prims, &self.layer);
         }
         self.layer.bbox = compute_layer_bbox(&self.layer);
+        self.layer.source_format = Some((
+            CoordinateFormat {
+                units: self.units,
+                integer_digits: self.x_int,
+                decimal_digits: self.x_dec,
+                zero_suppression: self.zero_suppression,
+            },
+            self.format_origin,
+        ));
         self.layer
     }
 
@@ -458,12 +605,27 @@ impl<'a> GerberParser<'a> {
             return;
         }
         match &s[..2] {
-            "MO" => match &s[2..] {
-                "MM" => self.units = Units::Millimeters,
-                "IN" => self.units = Units::Inches,
-                _ => {}
-            },
-            "FS" => self.parse_fs(&s[2..]),
+            "MO" => {
+                if !self.format_locked {
+                    match &s[2..] {
+                        "MM" => {
+                            self.units = Units::Millimeters;
+                            self.format_origin = FormatOrigin::FileHeader;
+                        }
+                        "IN" => {
+                            self.units = Units::Inches;
+                            self.format_origin = FormatOrigin::FileHeader;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            "FS" => {
+                if !self.format_locked {
+                    self.parse_fs(&s[2..]);
+                    self.format_origin = FormatOrigin::FileHeader;
+                }
+            }
             "IP" => match &s[2..] {
                 "POS" => self.layer.image_polarity = Polarity::Dark,
                 "NEG" => self.layer.image_polarity = Polarity::Clear,

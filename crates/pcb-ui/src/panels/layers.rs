@@ -3,13 +3,12 @@
 use std::collections::HashSet;
 
 use egui::{Color32, CornerRadius, Margin, RichText};
-use pcb_import::{ExcellonFormat, Units, ZeroSuppression};
 use pcb_ir::{
-    Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, Layer, LayerDisplay, LayerRole,
-    Side,
+    Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, FormatOrigin, Layer,
+    LayerDisplay, LayerRole, Side,
 };
 
-use crate::icons::{Icon, tinted_icon_button};
+use crate::icons::{Icon, icon_text_button, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 
 /// Logical PCB stackup group for the collapsible Layers panel.
@@ -64,19 +63,12 @@ impl LayerGroup {
     }
 }
 
-/// Actions emitted by the Layers panel back to `GerberKitApp`.
+/// Actions emitted by the pure-view Layers panel back to `GerberKitApp`.
 #[derive(Debug)]
 pub enum LayerPanelAction {
-    Reorder {
-        from: usize,
-        to: usize,
-    },
-    OverrideExcellon {
-        layer_idx: usize,
-        format: ExcellonFormat,
-    },
     Solo(usize),
     Preset(LayerPreset),
+    OpenStackupEditor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,16 +81,8 @@ pub enum LayerPreset {
     Off,
 }
 
-/// Cached per-layer Excellon source metadata enabling live format re-parsing without full board reload.
-#[derive(Debug, Clone)]
-pub struct NcLayerSource {
-    pub bytes: Vec<u8>,
-    pub format: ExcellonFormat,
-}
-
-/// Draw the compact collapsible Layers panel with quick presets, solo, color swatch,
-/// `NEG` / `Film` / NC format override badges, reorder controls, and click-to-expand details.
-#[allow(clippy::too_many_arguments)]
+/// Draw the pure-view collapsible Layers panel with quick presets, solo, color swatch,
+/// `NEG` / `Film` badges, `Edit Stackup…` shortcut, and click-to-expand read-only details.
 pub fn show_layers_panel(
     ui: &mut egui::Ui,
     board: &Board,
@@ -106,13 +90,21 @@ pub fn show_layers_panel(
     expanded_layers: &mut Vec<bool>,
     collapsed_groups: &mut HashSet<LayerGroup>,
     solo_layer: Option<usize>,
-    nc_sources: &mut [Option<NcLayerSource>],
-    format_popover_layer: &mut Option<usize>,
 ) -> Vec<LayerPanelAction> {
     let mut actions = Vec::new();
     expanded_layers.resize(board.layers.len(), false);
 
-    ui.strong("Layers");
+    ui.horizontal(|ui| {
+        ui.strong("Layers");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icon_text_button(ui, Icon::SlidersHorizontal, 12.0, "Edit Stackup...", false)
+                .on_hover_text("Edit stackup order, layer roles, polarity & formats (Ctrl+Shift+I)")
+                .clicked()
+            {
+                actions.push(LayerPanelAction::OpenStackupEditor);
+            }
+        });
+    });
     ui.horizontal_wrapped(|ui| {
         for (label, preset) in [
             ("Top", LayerPreset::Top),
@@ -230,7 +222,6 @@ pub fn show_layers_panel(
                     && layer.file_polarity == FilePolarity::Negative;
                 let is_neg_mask = matches!(layer.role, LayerRole::SolderMask { .. })
                     && layer.file_polarity == FilePolarity::Negative;
-                let has_nc_src = nc_sources.get(idx).and_then(|s| s.as_ref()).is_some();
 
                 ui.horizontal(|ui| {
                     // Disclosure chevron icon
@@ -358,97 +349,9 @@ pub fn show_layers_panel(
                     {
                         disp.render_mask_film = !disp.render_mask_film;
                     }
-                    if has_nc_src {
-                        let active = *format_popover_layer == Some(idx);
-                        if tinted_icon_button(
-                            ui,
-                            Icon::SlidersHorizontal,
-                            13.0,
-                            if active {
-                                ui.visuals().strong_text_color()
-                            } else {
-                                ui.visuals().text_color()
-                            },
-                            active,
-                        )
-                        .on_hover_text("Live Excellon format override")
-                        .clicked()
-                        {
-                            *format_popover_layer = if active { None } else { Some(idx) };
-                        }
-                    }
                 });
 
-                // Live Excellon format override inline popover
-                if *format_popover_layer == Some(idx)
-                    && let Some(Some(src)) = nc_sources.get_mut(idx)
-                {
-                    let card_inner_w = (ui.available_width() - 18.0).max(160.0);
-                    egui::Frame::NONE
-                        .fill(ui.visuals().faint_bg_color)
-                        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                        .corner_radius(CornerRadius::same(5))
-                        .inner_margin(Margin::symmetric(8, 6))
-                        .show(ui, |ui| {
-                            ui.set_width(card_inner_w);
-                            ui.horizontal(|ui| {
-                                ui.small("NC Format:");
-                                let mut changed = false;
-                                if ui
-                                    .small_button(match src.format.units {
-                                        Units::Millimeters => "MM",
-                                        Units::Inches => "IN",
-                                    })
-                                    .clicked()
-                                {
-                                    src.format.units = match src.format.units {
-                                        Units::Millimeters => Units::Inches,
-                                        Units::Inches => Units::Millimeters,
-                                    };
-                                    changed = true;
-                                }
-                                changed |= ui
-                                    .add(
-                                        egui::DragValue::new(&mut src.format.integer_digits)
-                                            .range(1..=6)
-                                            .speed(0.1),
-                                    )
-                                    .changed();
-                                ui.label(":");
-                                changed |= ui
-                                    .add(
-                                        egui::DragValue::new(&mut src.format.decimal_digits)
-                                            .range(1..=6)
-                                            .speed(0.1),
-                                    )
-                                    .changed();
-                                if ui
-                                    .small_button(match src.format.zero_suppression {
-                                        ZeroSuppression::None => "None",
-                                        ZeroSuppression::Leading => "LZ",
-                                        ZeroSuppression::Trailing => "TZ",
-                                    })
-                                    .clicked()
-                                {
-                                    src.format.zero_suppression = match src.format.zero_suppression
-                                    {
-                                        ZeroSuppression::None => ZeroSuppression::Leading,
-                                        ZeroSuppression::Leading => ZeroSuppression::Trailing,
-                                        ZeroSuppression::Trailing => ZeroSuppression::None,
-                                    };
-                                    changed = true;
-                                }
-                                if changed {
-                                    actions.push(LayerPanelAction::OverrideExcellon {
-                                        layer_idx: idx,
-                                        format: src.format,
-                                    });
-                                }
-                            });
-                        });
-                }
-
-                // Full-width Inspector-style expanded layer detail card
+                // Full-width Inspector-style expanded layer detail card (pure view)
                 if expanded_layers[idx] {
                     let card_inner_w = (ui.available_width() - 22.0).max(160.0);
                     egui::Frame::NONE
@@ -472,6 +375,21 @@ pub fn show_layers_panel(
                                             .color(strong),
                                     );
                                     ui.end_row();
+                                    if let Some((fmt, origin)) = layer.source_format {
+                                        ui.label(RichText::new("Format").size(11.5).color(muted));
+                                        let fmt_text = if origin == FormatOrigin::UserOverride {
+                                            format!("{} (Override)", fmt.short_label())
+                                        } else {
+                                            fmt.short_label()
+                                        };
+                                        ui.label(
+                                            RichText::new(fmt_text)
+                                                .monospace()
+                                                .size(11.5)
+                                                .color(strong),
+                                        );
+                                        ui.end_row();
+                                    }
                                     ui.label(RichText::new("Primitives").size(11.5).color(muted));
                                     ui.label(
                                         RichText::new(format!("{}", layer.primitives.len()))
@@ -496,30 +414,6 @@ pub fn show_layers_panel(
                                     egui::Slider::new(&mut disp.opacity, 0.0..=1.0)
                                         .show_value(true),
                                 );
-                            });
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add_enabled(idx > 0, egui::Button::new("Move Up").small())
-                                    .clicked()
-                                {
-                                    actions.push(LayerPanelAction::Reorder {
-                                        from: idx,
-                                        to: idx - 1,
-                                    });
-                                }
-                                if ui
-                                    .add_enabled(
-                                        idx + 1 < layer_count,
-                                        egui::Button::new("Move Down").small(),
-                                    )
-                                    .clicked()
-                                {
-                                    actions.push(LayerPanelAction::Reorder {
-                                        from: idx,
-                                        to: idx + 1,
-                                    });
-                                }
                             });
                         });
                 }

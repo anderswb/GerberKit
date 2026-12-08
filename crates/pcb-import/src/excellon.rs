@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use pcb_geom::compute_layer_bbox;
 use pcb_ir::coords::{inch_to_nm, mm_to_nm};
 use pcb_ir::{
-    AperFunction, BBoxNm, ContourSegment, DrillLayerKind, FeatureKind, FeatureMeta, Layer, LayerId,
-    LayerRole, LayerSpan, MetaId, MetaTable, ParseWarning, PointNm, Polarity, Primitive,
-    PrimitiveKind, SymbolInterner, WarningCategory, WarningSeverity,
+    AperFunction, BBoxNm, ContourSegment, DrillLayerKind, FeatureKind, FeatureMeta, FormatOrigin,
+    Layer, LayerId, LayerRole, LayerSpan, MetaId, MetaTable, ParseWarning, PointNm, Polarity,
+    Primitive, PrimitiveKind, SymbolInterner, WarningCategory, WarningSeverity,
 };
 
 use crate::allegro::{AllegroCompanionData, AllegroToolRecord};
@@ -295,10 +295,47 @@ pub fn parse_excellon_with_companion(
     meta: &mut MetaTable,
     warnings: &mut Vec<ParseWarning>,
 ) -> Layer {
+    parse_excellon_with_companion_and_ref(
+        bytes,
+        layer_id,
+        name,
+        source_filename,
+        role,
+        format_override,
+        companion,
+        None,
+        interner,
+        meta,
+        warnings,
+    )
+}
+
+/// Parse an Excellon/XNC/`.rou` file with optional companion data and Gerber reference bbox
+/// for `AutoBBox` coordinate format scoring.
+#[allow(clippy::too_many_arguments)]
+pub fn parse_excellon_with_companion_and_ref(
+    bytes: &[u8],
+    layer_id: LayerId,
+    name: String,
+    source_filename: String,
+    role: LayerRole,
+    format_override: Option<ExcellonFormat>,
+    companion: Option<&AllegroCompanionData>,
+    reference_bbox: Option<BBoxNm>,
+    interner: &mut SymbolInterner,
+    meta: &mut MetaTable,
+    warnings: &mut Vec<ParseWarning>,
+) -> Layer {
     let mut layer = Layer::new(layer_id, name, source_filename.clone(), role);
     let (mut fmt, det_src) = match format_override {
         Some(f) => (f, DetectionSource::UserOverride),
-        None => detect_excellon_format(bytes, companion, None),
+        None => detect_excellon_format(bytes, companion, reference_bbox),
+    };
+    let origin = match det_src {
+        DetectionSource::UserOverride => FormatOrigin::UserOverride,
+        DetectionSource::AllegroNcParam => FormatOrigin::CompanionParam,
+        DetectionSource::XncAttribute => FormatOrigin::FileHeader,
+        _ => FormatOrigin::AutoBBox,
     };
 
     if matches!(
@@ -835,6 +872,7 @@ pub fn parse_excellon_with_companion(
     }
 
     layer.bbox = compute_layer_bbox(&layer);
+    layer.source_format = Some((fmt, origin));
     layer
 }
 

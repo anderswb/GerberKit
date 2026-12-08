@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use pcb_diff::{StagedLinkCandidate, suggest_staged_links};
 use pcb_import::{
-    DetectedFileKind, DetectionSource, ExcellonFormat, ImportMode, ImportPlan, Units,
-    ZeroSuppression, stage_paths,
+    CoordinateFormat, DetectedFileKind, DetectionSource, ImportMode, ImportPlan, Units,
+    ZeroSuppression, sort_plan_by_stackup, stage_paths,
 };
 use pcb_ir::{
     Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, LayerRole, LayerSpan, Side,
@@ -15,13 +15,45 @@ use pcb_ir::{
 
 use crate::widgets::{wheel_cycle_index, wheel_cycle_slice};
 
+/// Whether the unified dialog is importing new sources or editing the currently loaded board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImportDialogMode {
+    #[default]
+    ImportNew,
+    EditLoadedBoard,
+}
+
+/// Which bulk/per-file coordinate format popover is open inside the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormatPopoverKind {
+    Gerber,
+    Drill,
+}
+
+#[derive(Debug, Clone)]
+struct FormatPopoverState {
+    kind: FormatPopoverKind,
+    /// `None` = all files of `kind`; `Some(path)` = single file matched by `relative_path`.
+    target_file: Option<String>,
+    draft: CoordinateFormat,
+}
+
+/// Result returned when the user commits the Import / Stackup Editor dialog.
+#[derive(Debug, Clone)]
+pub struct ImportDialogCommit {
+    pub plan: ImportPlan,
+    pub mode: ImportMode,
+    pub sources: Vec<PathBuf>,
+    pub is_edit_loaded: bool,
+}
+
 /// Preserved per-file user edits carried across additive re-staging.
 #[derive(Debug, Clone)]
 struct FileEditSnapshot {
     include: bool,
     role: LayerRole,
     polarity: FilePolarity,
-    format: Option<ExcellonFormat>,
+    format_override: Option<CoordinateFormat>,
     ipc356_units_override: Option<Units>,
     detection_source: DetectionSource,
     compare_old_layer: Option<usize>,
@@ -30,24 +62,78 @@ struct FileEditSnapshot {
 #[derive(Debug, Default)]
 pub struct ImportDialogState {
     pub open: bool,
+    pub dialog_mode: ImportDialogMode,
     pub sources: Vec<PathBuf>,
     pub plan: Option<ImportPlan>,
     pub mode: ImportMode,
     mode_locked_by_user: bool,
     links_initialized: bool,
     error_banner: Option<String>,
+    focused_file: Option<String>,
+    format_popover: Option<FormatPopoverState>,
 }
 
 impl ImportDialogState {
     /// Open the unified Import dialog in its empty state so the user can add files, archives,
     /// or folders, or drop them onto the window.
     pub fn open_empty(&mut self, existing_board: Option<&Board>) {
+        self.dialog_mode = ImportDialogMode::ImportNew;
         self.sources.clear();
         self.plan = None;
         self.error_banner = None;
+        self.focused_file = None;
+        self.format_popover = None;
         self.mode = ImportMode::Replace;
         self.mode_locked_by_user = false;
         self.links_initialized = existing_board.is_none();
+        self.open = true;
+    }
+
+    /// Re-open the dialog in `EditLoadedBoard` mode to edit stackup order, layer roles,
+    /// polarity, or Gerber/Drill coordinate formats for the currently loaded board.
+    pub fn open_edit_loaded_board(
+        &mut self,
+        plan: &ImportPlan,
+        sources: &[PathBuf],
+        focus_file: Option<&str>,
+        open_format_popover: Option<FormatPopoverKind>,
+    ) {
+        self.dialog_mode = ImportDialogMode::EditLoadedBoard;
+        self.sources = sources.to_vec();
+        self.plan = Some(plan.clone());
+        self.mode = ImportMode::Replace;
+        self.mode_locked_by_user = true;
+        self.links_initialized = false;
+        self.error_banner = None;
+        self.focused_file = focus_file.map(str::to_owned);
+        self.format_popover = open_format_popover.map(|kind| {
+            let scoped_file = focus_file.and_then(|ff| {
+                plan.files
+                    .iter()
+                    .find(|f| f.relative_path == ff && file_matches_popover_kind(f.kind, kind))
+                    .map(|f| f.relative_path.clone())
+            });
+            let seed_fmt = scoped_file
+                .as_deref()
+                .and_then(|p| {
+                    plan.files
+                        .iter()
+                        .find(|f| f.relative_path == p)
+                        .and_then(|f| f.effective_format())
+                })
+                .or_else(|| {
+                    plan.files
+                        .iter()
+                        .find(|f| file_matches_popover_kind(f.kind, kind))
+                        .and_then(|f| f.effective_format())
+                })
+                .unwrap_or_else(|| default_format_for_kind(kind));
+            FormatPopoverState {
+                kind,
+                target_file: scoped_file,
+                draft: seed_fmt,
+            }
+        });
         self.open = true;
     }
 
@@ -76,6 +162,7 @@ impl ImportDialogState {
         existing_board: Option<&Board>,
         forced_mode: Option<ImportMode>,
     ) {
+        self.dialog_mode = ImportDialogMode::ImportNew;
         self.sources.clear();
         for p in paths {
             if !self.sources.contains(p) {
@@ -84,6 +171,8 @@ impl ImportDialogState {
         }
         self.plan = None;
         self.error_banner = None;
+        self.focused_file = None;
+        self.format_popover = None;
         self.links_initialized = false;
         if let Some(m) = forced_mode {
             self.mode = if existing_board.is_some() {
@@ -117,9 +206,12 @@ impl ImportDialogState {
     /// Close the dialog and discard all staged state.
     pub fn close(&mut self) {
         self.open = false;
+        self.dialog_mode = ImportDialogMode::ImportNew;
         self.sources.clear();
         self.plan = None;
         self.error_banner = None;
+        self.focused_file = None;
+        self.format_popover = None;
         self.mode_locked_by_user = false;
         self.links_initialized = false;
     }
@@ -145,7 +237,7 @@ impl ImportDialogState {
                                 include: f.include,
                                 role: f.role,
                                 polarity: f.polarity,
-                                format: f.format,
+                                format_override: f.format_override,
                                 ipc356_units_override: f.ipc356_units_override,
                                 detection_source: f.detection_source,
                                 compare_old_layer: f.compare_old_layer,
@@ -162,10 +254,12 @@ impl ImportDialogState {
                 for f in &mut plan.files {
                     if let Some(prev) = prev_edits.get(&f.relative_path) {
                         f.include = prev.include;
+                        if prev.format_override.is_some() {
+                            f.format_override = prev.format_override;
+                        }
                         if prev.detection_source == DetectionSource::UserOverride {
                             f.role = prev.role;
                             f.polarity = prev.polarity;
-                            f.format = prev.format;
                             f.ipc356_units_override = prev.ipc356_units_override;
                             f.detection_source = prev.detection_source;
                         }
@@ -202,16 +296,17 @@ impl ImportDialogState {
         }
     }
 
-    /// Show the unified Import dialog; returns `Some((plan, mode, sources))` when committed.
+    /// Show the unified Import / Stackup & Formats dialog; returns `Some(commit)` when applied.
     pub fn show(
         &mut self,
         ctx: &egui::Context,
         existing_board: Option<&Board>,
-    ) -> Option<(ImportPlan, ImportMode, Vec<PathBuf>)> {
+    ) -> Option<ImportDialogCommit> {
         if !self.open {
             return None;
         }
-        let mut committed = None;
+        let is_edit_mode = self.dialog_mode == ImportDialogMode::EditLoadedBoard;
+        let mut committed: Option<ImportDialogCommit> = None;
         let mut keep_open = self.open;
         let mut cancelled = false;
         let mut pending_add_paths: Vec<PathBuf> = Vec::new();
@@ -266,7 +361,7 @@ impl ImportDialogState {
                 {
                     pending_add_paths.push(folder);
                 }
-                if !self.sources.is_empty() {
+                if !is_edit_mode && !self.sources.is_empty() {
                     ui.separator();
                     if ui
                         .button("Clear")
@@ -276,7 +371,307 @@ impl ImportDialogState {
                         pending_clear = true;
                     }
                 }
+
+                // Right-aligned bulk & per-file coordinate format buttons
+                let gerber_count = self.plan.as_ref().map_or(0, |p| {
+                    p.files
+                        .iter()
+                        .filter(|f| f.kind == DetectedFileKind::Gerber)
+                        .count()
+                });
+                let drill_count = self.plan.as_ref().map_or(0, |p| {
+                    p.files
+                        .iter()
+                        .filter(|f| {
+                            matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout)
+                        })
+                        .count()
+                });
+                let any_gerber_ovr = self.plan.as_ref().is_some_and(|p| {
+                    p.files
+                        .iter()
+                        .any(|f| f.kind == DetectedFileKind::Gerber && f.format_override.is_some())
+                });
+                let any_drill_ovr = self.plan.as_ref().is_some_and(|p| {
+                    p.files.iter().any(|f| {
+                        matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout)
+                            && f.format_override.is_some()
+                    })
+                });
+                let accent_col = if ui.visuals().dark_mode {
+                    egui::Color32::from_rgb(255, 195, 80)
+                } else {
+                    egui::Color32::from_rgb(180, 95, 0)
+                };
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let drill_open = self
+                        .format_popover
+                        .as_ref()
+                        .is_some_and(|p| p.kind == FormatPopoverKind::Drill);
+                    let drill_label = if any_drill_ovr {
+                        egui::RichText::new("Drill Format*...").color(accent_col)
+                    } else {
+                        egui::RichText::new("Drill Format...")
+                    };
+                    if ui
+                        .add_enabled(
+                            drill_count > 0,
+                            egui::Button::selectable(drill_open, drill_label),
+                        )
+                        .on_hover_text("Configure Excellon / XNC drill & rout coordinate format")
+                        .clicked()
+                    {
+                        if drill_open {
+                            self.format_popover = None;
+                        } else {
+                            let seed = self
+                                .plan
+                                .as_ref()
+                                .and_then(|p| {
+                                    p.files
+                                        .iter()
+                                        .find(|f| {
+                                            matches!(
+                                                f.kind,
+                                                DetectedFileKind::NcDrill
+                                                    | DetectedFileKind::NcRout
+                                            )
+                                        })
+                                        .and_then(|f| f.effective_format())
+                                })
+                                .unwrap_or_else(|| {
+                                    default_format_for_kind(FormatPopoverKind::Drill)
+                                });
+                            self.format_popover = Some(FormatPopoverState {
+                                kind: FormatPopoverKind::Drill,
+                                target_file: None,
+                                draft: seed,
+                            });
+                        }
+                    }
+
+                    let gerber_open = self
+                        .format_popover
+                        .as_ref()
+                        .is_some_and(|p| p.kind == FormatPopoverKind::Gerber);
+                    let gerber_label = if any_gerber_ovr {
+                        egui::RichText::new("Gerber Format*...").color(accent_col)
+                    } else {
+                        egui::RichText::new("Gerber Format...")
+                    };
+                    if ui
+                        .add_enabled(
+                            gerber_count > 0,
+                            egui::Button::selectable(gerber_open, gerber_label),
+                        )
+                        .on_hover_text("Configure Gerber coordinate format (%MO / %FS override)")
+                        .clicked()
+                    {
+                        if gerber_open {
+                            self.format_popover = None;
+                        } else {
+                            let seed = self
+                                .plan
+                                .as_ref()
+                                .and_then(|p| {
+                                    p.files
+                                        .iter()
+                                        .find(|f| f.kind == DetectedFileKind::Gerber)
+                                        .and_then(|f| f.effective_format())
+                                })
+                                .unwrap_or_else(|| {
+                                    default_format_for_kind(FormatPopoverKind::Gerber)
+                                });
+                            self.format_popover = Some(FormatPopoverState {
+                                kind: FormatPopoverKind::Gerber,
+                                target_file: None,
+                                draft: seed,
+                            });
+                        }
+                    }
+                });
             });
+
+            // ── Anchored Format Popover Card (when Gerber Format... or Drill Format... is open)
+            if let (Some(plan), Some(pop)) = (&mut self.plan, &mut self.format_popover) {
+                let mut close_popover = false;
+                let mut apply_override: Option<Option<CoordinateFormat>> = None;
+                let kind = pop.kind;
+                let matching_files: Vec<(String, Option<CoordinateFormat>)> = plan
+                    .files
+                    .iter()
+                    .filter(|f| file_matches_popover_kind(f.kind, kind))
+                    .map(|f| (f.relative_path.clone(), f.effective_format()))
+                    .collect();
+
+                ui.add_space(4.0);
+                egui::Frame::NONE
+                    .fill(ui.visuals().faint_bg_color)
+                    .stroke(ui.visuals().selection.stroke)
+                    .corner_radius(egui::CornerRadius::same(5))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.strong(match kind {
+                                FormatPopoverKind::Gerber => "Gerber Coordinate Format",
+                                FormatPopoverKind::Drill => "Drill / Rout Coordinate Format",
+                            });
+                            ui.separator();
+                            ui.label("Scope:");
+                            let all_label = match kind {
+                                FormatPopoverKind::Gerber => {
+                                    format!("All Gerbers ({})", matching_files.len())
+                                }
+                                FormatPopoverKind::Drill => {
+                                    format!("All Drills & Routs ({})", matching_files.len())
+                                }
+                            };
+                            let selected_scope_label = pop
+                                .target_file
+                                .as_deref()
+                                .map(|p| p.rsplit(['/', '\\']).next().unwrap_or(p).to_owned())
+                                .unwrap_or_else(|| all_label.clone());
+                            let prev_scope = pop.target_file.clone();
+                            egui::ComboBox::from_id_salt("format_popover_scope")
+                                .selected_text(selected_scope_label)
+                                .width(220.0)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut pop.target_file, None, &all_label);
+                                    for (path, _) in &matching_files {
+                                        let short = path.rsplit(['/', '\\']).next().unwrap_or(path);
+                                        ui.selectable_value(
+                                            &mut pop.target_file,
+                                            Some(path.clone()),
+                                            short,
+                                        );
+                                    }
+                                });
+                            if pop.target_file != prev_scope
+                                && let Some(target_path) = &pop.target_file
+                                && let Some((_, Some(fmt))) =
+                                    matching_files.iter().find(|(p, _)| p == target_path)
+                            {
+                                pop.draft = *fmt;
+                            }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("×").clicked() {
+                                        close_popover = true;
+                                    }
+                                },
+                            );
+                        });
+
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Units:");
+                            ui.selectable_value(&mut pop.draft.units, Units::Millimeters, "MM");
+                            ui.selectable_value(&mut pop.draft.units, Units::Inches, "IN");
+                            ui.separator();
+                            ui.label("Int : Dec");
+                            ui.add(
+                                egui::DragValue::new(&mut pop.draft.integer_digits)
+                                    .range(1..=6)
+                                    .speed(0.1),
+                            );
+                            ui.label(":");
+                            ui.add(
+                                egui::DragValue::new(&mut pop.draft.decimal_digits)
+                                    .range(1..=6)
+                                    .speed(0.1),
+                            );
+                            ui.separator();
+                            ui.label("Zero Suppression:");
+                            ui.selectable_value(
+                                &mut pop.draft.zero_suppression,
+                                ZeroSuppression::Leading,
+                                "LZ",
+                            );
+                            ui.selectable_value(
+                                &mut pop.draft.zero_suppression,
+                                ZeroSuppression::Trailing,
+                                "TZ",
+                            );
+                            ui.selectable_value(
+                                &mut pop.draft.zero_suppression,
+                                ZeroSuppression::None,
+                                "None",
+                            );
+                        });
+
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak("Presets:");
+                            let presets: &[(&str, Units, u8, u8, ZeroSuppression)] = match kind {
+                                FormatPopoverKind::Gerber => &[
+                                    ("4:6 MM", Units::Millimeters, 4, 6, ZeroSuppression::Leading),
+                                    ("3:4 MM", Units::Millimeters, 3, 4, ZeroSuppression::Leading),
+                                    ("2:4 IN", Units::Inches, 2, 4, ZeroSuppression::Leading),
+                                ],
+                                FormatPopoverKind::Drill => &[
+                                    ("3:3 MM", Units::Millimeters, 3, 3, ZeroSuppression::Leading),
+                                    ("3:2 MM", Units::Millimeters, 3, 2, ZeroSuppression::Leading),
+                                    ("2:4 IN", Units::Inches, 2, 4, ZeroSuppression::Leading),
+                                ],
+                            };
+                            for &(label, u, i, d, zs) in presets {
+                                if ui.small_button(label).clicked() {
+                                    pop.draft = CoordinateFormat {
+                                        units: u,
+                                        integer_digits: i,
+                                        decimal_digits: d,
+                                        zero_suppression: zs,
+                                    };
+                                }
+                            }
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button("Apply").clicked() {
+                                        apply_override = Some(Some(pop.draft));
+                                        close_popover = true;
+                                    }
+                                    if ui
+                                        .button("Reset to Auto")
+                                        .on_hover_text(
+                                            "Clear user format override and restore detected format",
+                                        )
+                                        .clicked()
+                                    {
+                                        apply_override = Some(None);
+                                        close_popover = true;
+                                    }
+                                },
+                            );
+                        });
+                    });
+
+                if let Some(new_ovr) = apply_override {
+                    let target_file = pop.target_file.clone();
+                    for f in &mut plan.files {
+                        if !file_matches_popover_kind(f.kind, kind) {
+                            continue;
+                        }
+                        if target_file
+                            .as_deref()
+                            .is_none_or(|tp| tp == f.relative_path.as_str())
+                        {
+                            f.format_override = new_ovr;
+                            if new_ovr.is_some() {
+                                f.detection_source = DetectionSource::UserOverride;
+                            }
+                        }
+                    }
+                }
+                if close_popover {
+                    self.format_popover = None;
+                }
+            }
 
             // ── Source Chips Row ──────────────────────────────────────────────────
             if !self.sources.is_empty() {
@@ -334,8 +729,8 @@ impl ImportDialogState {
 
             ui.separator();
 
-            // ── Target Mode Selector (when a board is already loaded) ─────────────
-            if let Some(old_board) = existing_board {
+            // ── Target Mode Selector (when a board is already loaded, ImportNew mode only)
+            if !is_edit_mode && let Some(old_board) = existing_board {
                 let prev_mode = self.mode;
                 ui.horizontal_wrapped(|ui| {
                     ui.strong("Target:");
@@ -476,9 +871,12 @@ impl ImportDialogState {
 
             ui.separator();
 
-            let is_diff_mode = self.mode == ImportMode::Diff && existing_board.is_some();
-            let mut apply_fmt_to_all: Option<ExcellonFormat> = None;
+            let is_diff_mode =
+                !is_edit_mode && self.mode == ImportMode::Diff && existing_board.is_some();
             let mut link_claim: Option<(usize, usize)> = None;
+            let mut pending_swap: Option<(usize, usize)> = None;
+            let mut open_popover_for: Option<(FormatPopoverKind, String, CoordinateFormat)> = None;
+            let total_rows = plan.files.len();
 
             let table_w = ui.available_width().max(200.0);
             let table_h = (ui.available_height() - 38.0).max(120.0);
@@ -493,6 +891,7 @@ impl ImportDialogState {
                         .striped(true)
                         .spacing([10.0, 4.0])
                         .show(ui, |ui| {
+                            ui.strong("Order");
                             ui.strong("Use");
                             ui.strong("File");
                             ui.strong("Type");
@@ -501,7 +900,7 @@ impl ImportDialogState {
                                 ui.strong("Compare With (Old Layer)");
                             }
                             ui.strong("Polarity");
-                            ui.strong("NC Format (Units / Int:Dec / Zero)");
+                            ui.strong("Format");
                             ui.strong("Source");
                             ui.end_row();
 
@@ -510,18 +909,51 @@ impl ImportDialogState {
                                     file.kind,
                                     DetectedFileKind::NcDrill | DetectedFileKind::NcRout
                                 );
+                                let is_gerber = file.kind == DetectedFileKind::Gerber;
                                 let is_ipc = file.kind == DetectedFileKind::NetlistIpc356;
                                 let is_geom = is_nc
                                     || matches!(
                                         file.kind,
                                         DetectedFileKind::Gerber | DetectedFileKind::PickAndPlace
                                     );
+                                let is_focused = self.focused_file.as_deref()
+                                    == Some(file.relative_path.as_str());
+
+                                // Order up/down chevrons for geometry rows
+                                if is_geom {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 2.0;
+                                        if order_arrow_button(ui, true, row_idx > 0)
+                                            .on_hover_text("Move layer up in stackup")
+                                            .clicked()
+                                        {
+                                            pending_swap = Some((row_idx, row_idx - 1));
+                                        }
+                                        if order_arrow_button(ui, false, row_idx + 1 < total_rows)
+                                            .on_hover_text("Move layer down in stackup")
+                                            .clicked()
+                                        {
+                                            pending_swap = Some((row_idx, row_idx + 1));
+                                        }
+                                    });
+                                } else {
+                                    ui.weak("—");
+                                }
 
                                 ui.add_enabled(
                                     is_geom || is_ipc,
                                     egui::Checkbox::without_text(&mut file.include),
                                 );
-                                ui.monospace(&file.relative_path);
+                                if is_focused {
+                                    ui.label(
+                                        egui::RichText::new(&file.relative_path)
+                                            .monospace()
+                                            .strong()
+                                            .color(ui.visuals().selection.stroke.color),
+                                    );
+                                } else {
+                                    ui.monospace(&file.relative_path);
+                                }
                                 ui.label(file_kind_label(file.kind));
 
                                 // Editable LayerRole dropdown
@@ -639,67 +1071,46 @@ impl ImportDialogState {
                                     ui.weak("—");
                                 }
 
-                                // Editable Excellon / NC format controls
-                                if is_nc {
-                                    let fmt = file.format.get_or_insert(ExcellonFormat {
-                                        units: Units::Millimeters,
-                                        integer_digits: 3,
-                                        decimal_digits: 3,
-                                        zero_suppression: ZeroSuppression::Leading,
-                                    });
-                                    let before = *fmt;
-                                    ui.horizontal(|ui| {
-                                        if ui
-                                            .small_button(match fmt.units {
-                                                Units::Millimeters => "MM",
-                                                Units::Inches => "IN",
-                                            })
-                                            .clicked()
-                                        {
-                                            fmt.units = match fmt.units {
-                                                Units::Millimeters => Units::Inches,
-                                                Units::Inches => Units::Millimeters,
-                                            };
-                                        }
-                                        ui.add(
-                                            egui::DragValue::new(&mut fmt.integer_digits)
-                                                .range(1..=6)
-                                                .speed(0.1),
-                                        );
-                                        ui.label(":");
-                                        ui.add(
-                                            egui::DragValue::new(&mut fmt.decimal_digits)
-                                                .range(1..=6)
-                                                .speed(0.1),
-                                        );
-                                        if ui
-                                            .small_button(match fmt.zero_suppression {
-                                                ZeroSuppression::None => "None",
-                                                ZeroSuppression::Leading => "LZ",
-                                                ZeroSuppression::Trailing => "TZ",
-                                            })
-                                            .clicked()
-                                        {
-                                            fmt.zero_suppression = match fmt.zero_suppression {
-                                                ZeroSuppression::None => ZeroSuppression::Leading,
-                                                ZeroSuppression::Leading => {
-                                                    ZeroSuppression::Trailing
-                                                }
-                                                ZeroSuppression::Trailing => ZeroSuppression::None,
-                                            };
-                                        }
-                                        if ui
-                                            .small_button("All")
-                                            .on_hover_text(
-                                                "Apply this format to all NC Drill/Rout files",
-                                            )
-                                            .clicked()
-                                        {
-                                            apply_fmt_to_all = Some(*fmt);
-                                        }
-                                    });
-                                    if *fmt != before {
-                                        file.detection_source = DetectionSource::UserOverride;
+                                // Read-only clickable Format cell
+                                if is_gerber || is_nc {
+                                    let kind = if is_gerber {
+                                        FormatPopoverKind::Gerber
+                                    } else {
+                                        FormatPopoverKind::Drill
+                                    };
+                                    let eff = file
+                                        .effective_format()
+                                        .unwrap_or_else(|| default_format_for_kind(kind));
+                                    let is_ovr = file.format_override.is_some();
+                                    let accent = if ui.visuals().dark_mode {
+                                        egui::Color32::from_rgb(255, 195, 80)
+                                    } else {
+                                        egui::Color32::from_rgb(180, 95, 0)
+                                    };
+                                    let text = if is_ovr {
+                                        egui::RichText::new(format!("{}*", eff.short_label()))
+                                            .monospace()
+                                            .strong()
+                                            .color(accent)
+                                    } else {
+                                        egui::RichText::new(eff.short_label()).monospace()
+                                    };
+                                    let tip = if is_ovr {
+                                        let det = file
+                                            .detected_format
+                                            .map(|f| f.short_label())
+                                            .unwrap_or_else(|| "Auto".into());
+                                        format!("Override (detected: {det}) — click to edit format")
+                                    } else {
+                                        "Click to override coordinate format for this file".into()
+                                    };
+                                    if ui
+                                        .add(egui::Label::new(text).sense(egui::Sense::click()))
+                                        .on_hover_text(tip)
+                                        .clicked()
+                                    {
+                                        open_popover_for =
+                                            Some((kind, file.relative_path.clone(), eff));
                                     }
                                 } else if is_ipc {
                                     let rev_label = file
@@ -719,25 +1130,37 @@ impl ImportDialogState {
                                             file.ipc356_header.as_ref().and_then(|h| h.units)
                                         })
                                         .unwrap_or(Units::Inches);
-                                    ui.horizontal(|ui| {
-                                        ui.weak(rev_label);
-                                        if ui
-                                            .small_button(match cur_units {
-                                                Units::Millimeters => "MM",
-                                                Units::Inches => "IN",
-                                            })
-                                            .on_hover_text(
-                                                "Click to override IPC-D-356 coordinate units",
-                                            )
-                                            .clicked()
-                                        {
-                                            file.ipc356_units_override = Some(match cur_units {
-                                                Units::Millimeters => Units::Inches,
-                                                Units::Inches => Units::Millimeters,
-                                            });
-                                            file.detection_source = DetectionSource::UserOverride;
-                                        }
-                                    });
+                                    let u_str = match cur_units {
+                                        Units::Millimeters => "MM",
+                                        Units::Inches => "IN",
+                                    };
+                                    let label = format!("{rev_label} · {u_str}");
+                                    let text = if file.ipc356_units_override.is_some() {
+                                        let accent = if ui.visuals().dark_mode {
+                                            egui::Color32::from_rgb(255, 195, 80)
+                                        } else {
+                                            egui::Color32::from_rgb(180, 95, 0)
+                                        };
+                                        egui::RichText::new(format!("{label}*"))
+                                            .monospace()
+                                            .strong()
+                                            .color(accent)
+                                    } else {
+                                        egui::RichText::new(label).monospace()
+                                    };
+                                    if ui
+                                        .add(egui::Label::new(text).sense(egui::Sense::click()))
+                                        .on_hover_text(
+                                            "Click to toggle IPC-D-356 coordinate units (IN / MM)",
+                                        )
+                                        .clicked()
+                                    {
+                                        file.ipc356_units_override = Some(match cur_units {
+                                            Units::Millimeters => Units::Inches,
+                                            Units::Inches => Units::Millimeters,
+                                        });
+                                        file.detection_source = DetectionSource::UserOverride;
+                                    }
                                 } else {
                                     ui.weak("—");
                                 }
@@ -748,22 +1171,25 @@ impl ImportDialogState {
                         });
                 });
 
+            if let Some((a, b)) = pending_swap
+                && a < plan.files.len()
+                && b < plan.files.len()
+            {
+                plan.files.swap(a, b);
+            }
+
+            if let Some((kind, path, fmt)) = open_popover_for {
+                self.format_popover = Some(FormatPopoverState {
+                    kind,
+                    target_file: Some(path),
+                    draft: fmt,
+                });
+            }
+
             if let Some((winner_row, claimed_old)) = link_claim {
                 for (idx, file) in plan.files.iter_mut().enumerate() {
                     if idx != winner_row && file.compare_old_layer == Some(claimed_old) {
                         file.compare_old_layer = None;
-                    }
-                }
-            }
-
-            if let Some(fmt) = apply_fmt_to_all {
-                for file in &mut plan.files {
-                    if matches!(
-                        file.kind,
-                        DetectedFileKind::NcDrill | DetectedFileKind::NcRout
-                    ) {
-                        file.format = Some(fmt);
-                        file.detection_source = DetectionSource::UserOverride;
                     }
                 }
             }
@@ -794,6 +1220,13 @@ impl ImportDialogState {
                         }
                     }
                 }
+                if ui
+                    .button("Auto-Sort Stackup")
+                    .on_hover_text("Restore canonical PCB stackup order")
+                    .clicked()
+                {
+                    sort_plan_by_stackup(plan);
+                }
                 if is_diff_mode
                     && let Some(old_board) = existing_board
                     && ui
@@ -808,11 +1241,15 @@ impl ImportDialogState {
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let any_included = plan.files.iter().any(|f| f.include);
-                    let commit_label = match self.mode {
-                        ImportMode::Replace => "Import Board",
-                        ImportMode::Append => "Append Layers",
-                        ImportMode::OverwriteMatching => "Overwrite & Append",
-                        ImportMode::Diff => "Start Diff",
+                    let commit_label = if is_edit_mode {
+                        "Apply Changes"
+                    } else {
+                        match self.mode {
+                            ImportMode::Replace => "Import Board",
+                            ImportMode::Append => "Append Layers",
+                            ImportMode::OverwriteMatching => "Overwrite & Append",
+                            ImportMode::Diff => "Start Diff",
+                        }
                     };
                     if (ui
                         .add_enabled(any_included, egui::Button::new(commit_label))
@@ -820,7 +1257,12 @@ impl ImportDialogState {
                         || (enter_pressed && any_included))
                         && committed.is_none()
                     {
-                        committed = Some((plan.clone(), self.mode, self.sources.clone()));
+                        committed = Some(ImportDialogCommit {
+                            plan: plan.clone(),
+                            mode: self.mode,
+                            sources: self.sources.clone(),
+                            is_edit_loaded: is_edit_mode,
+                        });
                     }
                     if ui.button("Cancel").clicked() {
                         cancelled = true;
@@ -829,8 +1271,13 @@ impl ImportDialogState {
             });
         };
 
+        let window_title = if is_edit_mode {
+            "Edit Stackup & Formats"
+        } else {
+            "Import"
+        };
         let mut builder = egui::ViewportBuilder::default()
-            .with_title("Import")
+            .with_title(window_title)
             .with_inner_size([1040.0, 580.0])
             .with_min_inner_size([560.0, 320.0])
             .with_drag_and_drop(true);
@@ -1261,6 +1708,78 @@ fn old_layer_dropdown_label(layer: &pcb_ir::Layer) -> String {
     format!("{} — {}", role_short_label(layer.role), base)
 }
 
+/// Compact vector up/down chevron button (avoids Unicode arrows missing from egui's default font).
+fn order_arrow_button(ui: &mut egui::Ui, up: bool, enabled: bool) -> egui::Response {
+    ui.add_enabled_ui(enabled, |ui| {
+        let size = egui::vec2(18.0, 18.0);
+        let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+        if ui.is_rect_visible(rect) {
+            let visuals = ui.style().interact(&resp);
+            if resp.hovered() || resp.is_pointer_button_down_on() {
+                ui.painter().rect(
+                    rect,
+                    egui::CornerRadius::same(3),
+                    visuals.weak_bg_fill,
+                    visuals.bg_stroke,
+                    egui::StrokeKind::Inside,
+                );
+            }
+            let col = if enabled {
+                visuals.fg_stroke.color
+            } else {
+                ui.visuals().weak_text_color().gamma_multiply(0.45)
+            };
+            let c = rect.center();
+            let dx = 3.5;
+            let dy = 2.0;
+            let (p0, p1, p2) = if up {
+                (
+                    egui::pos2(c.x - dx, c.y + dy),
+                    egui::pos2(c.x, c.y - dy),
+                    egui::pos2(c.x + dx, c.y + dy),
+                )
+            } else {
+                (
+                    egui::pos2(c.x - dx, c.y - dy),
+                    egui::pos2(c.x, c.y + dy),
+                    egui::pos2(c.x + dx, c.y - dy),
+                )
+            };
+            let stroke = egui::Stroke::new(1.4, col);
+            ui.painter().line_segment([p0, p1], stroke);
+            ui.painter().line_segment([p1, p2], stroke);
+        }
+        resp
+    })
+    .inner
+}
+
+fn file_matches_popover_kind(kind: DetectedFileKind, pop_kind: FormatPopoverKind) -> bool {
+    match pop_kind {
+        FormatPopoverKind::Gerber => kind == DetectedFileKind::Gerber,
+        FormatPopoverKind::Drill => {
+            matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout)
+        }
+    }
+}
+
+fn default_format_for_kind(kind: FormatPopoverKind) -> CoordinateFormat {
+    match kind {
+        FormatPopoverKind::Gerber => CoordinateFormat {
+            units: Units::Millimeters,
+            integer_digits: 4,
+            decimal_digits: 6,
+            zero_suppression: ZeroSuppression::Leading,
+        },
+        FormatPopoverKind::Drill => CoordinateFormat {
+            units: Units::Millimeters,
+            integer_digits: 3,
+            decimal_digits: 3,
+            zero_suppression: ZeroSuppression::Leading,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1287,7 +1806,8 @@ mod tests {
             kind,
             role,
             polarity: FilePolarity::Positive,
-            format: None,
+            detected_format: None,
+            format_override: None,
             detection_source: DetectionSource::Filename,
             include: true,
             compare_old_layer: None,

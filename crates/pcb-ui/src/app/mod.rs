@@ -17,8 +17,7 @@ use pcb_geom::{
     EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget, find_nearest_snap_indexed,
     min_edge_gap,
 };
-use pcb_import::ImportMode;
-use pcb_import::allegro::AllegroCompanionData;
+use pcb_import::{ImportMode, ImportPlan};
 use pcb_ir::{Board, LayerDisplay, NetRef, ParseWarning, PointNm, WarningSeverity};
 use pcb_render::{
     Camera2D, RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish,
@@ -31,13 +30,13 @@ use crate::diff_mode::{
     show_diff_layers_panel, show_drill_diff_panel,
 };
 use crate::icons::{Icon, app_logo, icon_button, icon_text_button, tinted_icon_button};
-use crate::import_dialog::ImportDialogState;
+use crate::import_dialog::{FormatPopoverKind, ImportDialogState};
 use crate::panels::{
-    DiagnosticsTab, DrillsAndAperturesStats, InspectorAction, LayerGroup, NcLayerSource,
-    NetsPanelAction, NetsPanelFilter, PaletteAction, PreflightUiAction, ToolHighlight,
-    collect_highlighted_features, format_selected_feature_summary, primitive_kind_title,
-    show_apertures_panel, show_command_palette, show_drills_panel, show_inspector_panel,
-    show_layers_panel, show_nets_panel, show_preflight_banner, show_preflight_drawer_tab,
+    DiagnosticsTab, DrillsAndAperturesStats, InspectorAction, LayerGroup, NetsPanelAction,
+    NetsPanelFilter, PaletteAction, PreflightUiAction, ToolHighlight, collect_highlighted_features,
+    format_selected_feature_summary, primitive_kind_title, show_apertures_panel,
+    show_command_palette, show_drills_panel, show_inspector_panel, show_layers_panel,
+    show_nets_panel, show_preflight_banner, show_preflight_drawer_tab,
     show_preflight_header_filters, show_preflight_status_pill,
 };
 use crate::settings_dialog::{SettingsDialogState, show_settings_dialog};
@@ -72,11 +71,11 @@ struct RoamPanState {
 
 struct CompletedImport {
     board: Board,
+    plan: ImportPlan,
     spatial_indices: Vec<LayerSpatialIndex>,
     netlist_index: Option<NetlistSpatialIndex>,
-    nc_sources: Vec<Option<NcLayerSource>>,
-    companion: AllegroCompanionData,
     mode: ImportMode,
+    is_edit_loaded: bool,
     diff_links: HashMap<usize, Option<usize>>,
     preflight_report: PreflightReport,
 }
@@ -84,13 +83,12 @@ struct CompletedImport {
 pub struct GerberKitApp {
     config: UserConfig,
     board: Option<Arc<Board>>,
+    active_plan: Option<Arc<ImportPlan>>,
     board_gen: u64,
     layer_revs: Vec<u64>,
     layer_displays: Vec<LayerDisplay>,
     spatial_indices: Vec<LayerSpatialIndex>,
     netlist_index: Option<NetlistSpatialIndex>,
-    nc_sources: Vec<Option<NcLayerSource>>,
-    companion: AllegroCompanionData,
 
     // Background import job
     pending_import: Option<Receiver<Result<CompletedImport, String>>>,
@@ -125,7 +123,6 @@ pub struct GerberKitApp {
     collapsed_layer_groups: HashSet<LayerGroup>,
     solo_layer: Option<usize>,
     pre_solo_visibility: Vec<bool>,
-    format_popover_layer: Option<usize>,
 
     // Modals & status feedback
     settings_dialog: SettingsDialogState,
@@ -224,13 +221,12 @@ impl GerberKitApp {
         Self {
             config,
             board: None,
+            active_plan: None,
             board_gen: 0,
             layer_revs: Vec::new(),
             layer_displays: Vec::new(),
             spatial_indices: Vec::new(),
             netlist_index: None,
-            nc_sources: Vec::new(),
-            companion: AllegroCompanionData::default(),
             pending_import: None,
             pending_import_name: None,
             pending_import_paths: Vec::new(),
@@ -259,7 +255,6 @@ impl GerberKitApp {
             collapsed_layer_groups: HashSet::new(),
             solo_layer: None,
             pre_solo_visibility: Vec::new(),
-            format_popover_layer: None,
             settings_dialog: SettingsDialogState::default(),
             shortcuts_modal_open: false,
             about_modal_open: false,
@@ -336,16 +331,12 @@ impl GerberKitApp {
             }
             PreflightUiAction::OpenExcellonFormatOverride { layer_idx } => {
                 self.exit_diff_mode();
-                self.left_drawer_open = true;
-                self.left_tab = LeftTab::Layers;
-                if let Some(layer) = self.board.as_ref().and_then(|b| b.layers.get(layer_idx)) {
-                    self.collapsed_layer_groups
-                        .remove(&LayerGroup::from_role(layer.role));
-                }
-                if let Some(exp) = self.expanded_layers.get_mut(layer_idx) {
-                    *exp = true;
-                }
-                self.format_popover_layer = Some(layer_idx);
+                let focus_file = self
+                    .board
+                    .as_ref()
+                    .and_then(|b| b.layers.get(layer_idx))
+                    .map(|l| l.source_filename.clone());
+                self.open_stackup_editor(focus_file.as_deref(), Some(FormatPopoverKind::Drill));
             }
             PreflightUiAction::FocusLayer { layer_idx } => {
                 self.exit_diff_mode();
@@ -459,18 +450,16 @@ impl GerberKitApp {
     fn close_board(&mut self) {
         self.exit_diff_mode();
         self.board = None;
+        self.active_plan = None;
         clear_viewport_overlay_caches();
         self.board_gen = self.board_gen.wrapping_add(1);
         self.layer_revs.clear();
         self.layer_displays.clear();
         self.spatial_indices.clear();
-        self.nc_sources.clear();
-        self.companion = AllegroCompanionData::default();
         self.expanded_layers.clear();
         self.collapsed_layer_groups.clear();
         self.solo_layer = None;
         self.pre_solo_visibility.clear();
-        self.format_popover_layer = None;
         self.cached_stats_key = None;
         self.cached_stats = DrillsAndAperturesStats::default();
         self.netlist_index = None;
@@ -866,31 +855,8 @@ impl GerberKitApp {
         let layer_displays: Vec<LayerDisplay> = board.layers.iter().map(|l| l.display).collect();
         let n = board.layers.len();
 
-        let mut nc_by_file: HashMap<String, NcLayerSource> = HashMap::new();
-        for sf in &plan.files {
-            if sf.include
-                && matches!(
-                    sf.kind,
-                    pcb_import::DetectedFileKind::NcDrill | pcb_import::DetectedFileKind::NcRout
-                )
-                && let Some(fmt) = sf.format
-            {
-                nc_by_file.insert(
-                    sf.relative_path.clone(),
-                    NcLayerSource {
-                        bytes: sf.bytes.clone(),
-                        format: fmt,
-                    },
-                );
-            }
-        }
-        let nc_sources: Vec<Option<NcLayerSource>> = board
-            .layers
-            .iter()
-            .map(|l| nc_by_file.get(&l.source_filename).cloned())
-            .collect();
-
         self.board = Some(Arc::new(board));
+        self.active_plan = Some(Arc::new(plan));
         clear_viewport_overlay_caches();
         self.board_gen = self.board_gen.wrapping_add(1);
         self.layer_revs = vec![1; n];
@@ -899,8 +865,8 @@ impl GerberKitApp {
         self.netlist_index = netlist_index;
         self.preflight_report = Some(preflight_report);
         self.preflight_banner_dismissed_gen = None;
-        self.nc_sources = nc_sources;
-        self.companion = plan.companion;
+        self.preflight_selected_row = None;
+        self.collapsed_layer_groups.clear();
         self.expanded_layers = vec![false; n];
         self.solo_layer = None;
         self.pre_solo_visibility.clear();
@@ -1070,10 +1036,10 @@ impl GerberKitApp {
             return;
         };
         let center = board.bbox.map_or(PointNm::ZERO, pcb_ir::BBoxNm::center);
-        let nc_drill_idx = self
-            .nc_sources
+        let nc_drill_idx = board
+            .layers
             .iter()
-            .position(Option::is_some)
+            .position(|l| matches!(l.role, pcb_ir::LayerRole::Drill { .. }))
             .unwrap_or(0);
         let drill_file = board
             .layers
@@ -1606,7 +1572,6 @@ impl GerberKitApp {
                                 self.preflight_report.as_ref(),
                                 self.preflight_severity_filter,
                                 &mut self.preflight_selected_row,
-                                &self.nc_sources,
                                 &self.config.units,
                                 has_board,
                             );
@@ -1811,8 +1776,6 @@ impl GerberKitApp {
                                 &mut self.expanded_layers,
                                 &mut self.collapsed_layer_groups,
                                 self.solo_layer,
-                                &mut self.nc_sources,
-                                &mut self.format_popover_layer,
                             );
                         } else {
                             ui.strong("Layers");
@@ -2567,6 +2530,9 @@ impl GerberKitApp {
                 PaletteAction::OpenImport => {
                     self.open_import_dialog();
                 }
+                PaletteAction::EditStackup => {
+                    self.open_stackup_editor(None, None);
+                }
                 PaletteAction::OpenDiff => {
                     self.open_diff_import_dialog();
                 }
@@ -2625,11 +2591,15 @@ impl GerberKitApp {
             self.apply_diff_action(act, &ctx);
         }
 
-        // Unified Import modal dialog -> launches parallel background import thread
-        if let Some((plan, mode, source_paths)) =
-            self.import_dialog.show(&ctx, self.board.as_deref())
-        {
-            self.start_background_import(plan, mode, source_paths, ctx.clone());
+        // Unified Import / Edit Stackup modal dialog -> launches parallel background import thread
+        if let Some(commit) = self.import_dialog.show(&ctx, self.board.as_deref()) {
+            self.start_background_import(
+                commit.plan,
+                commit.mode,
+                commit.sources,
+                commit.is_edit_loaded,
+                ctx.clone(),
+            );
         }
 
         if hovering_files && self.board.is_some() && !self.import_dialog.open {

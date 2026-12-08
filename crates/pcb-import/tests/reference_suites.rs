@@ -88,7 +88,7 @@ fn allegro_3306707_12_full_package_import() {
         .iter()
         .find(|f| f.relative_path.ends_with("3306707-12-1-8.drl"))
         .expect("plated drl staged");
-    let fmt = drl_p.format.expect("drl format");
+    let fmt = drl_p.effective_format().expect("drl format");
     assert_eq!(fmt.units, Units::Millimeters);
     assert_eq!(fmt.integer_digits, 3);
     assert_eq!(fmt.decimal_digits, 5);
