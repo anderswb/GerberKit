@@ -936,12 +936,20 @@ fn parse_allegro_excellon_comment(
         };
         let Some(tnum) = tnum else { return };
 
+        let is_mils = upper.contains(" MILS") || upper.contains(" MIL ") || upper.ends_with(" MIL");
         let units = if upper.contains(" MM ") || upper.ends_with(" MM") {
             Units::Millimeters
-        } else if upper.contains(" INCH") || upper.contains(" MIL") {
+        } else if upper.contains(" INCH") || is_mils {
             Units::Inches
         } else {
             default_units
+        };
+        let comment_val_to_nm = |val: f64| -> i64 {
+            if is_mils {
+                to_nm(val * 0.001, Units::Inches)
+            } else {
+                to_nm(val, units)
+            }
         };
         let mut parsed_dia_nm: Option<i64> = None;
         if let Some(eq_rel) = upper[hs_pos..].find('=') {
@@ -950,7 +958,7 @@ fn parse_allegro_excellon_comment(
             if let Ok(dia_val) = dia_tok.parse::<f64>()
                 && dia_val > 0.0
             {
-                parsed_dia_nm = Some(to_nm(dia_val, units));
+                parsed_dia_nm = Some(comment_val_to_nm(dia_val));
             }
         }
         let plated = if upper.contains("NON_PLATED") || upper.contains("NON-PLATED") {
@@ -969,7 +977,7 @@ fn parse_allegro_excellon_comment(
             if let Some((p_s, m_s)) = tol_tok.split_once('/')
                 && let (Ok(pv), Ok(mv)) = (p_s.parse::<f64>(), m_s.parse::<f64>())
             {
-                tol = Some((to_nm(pv.abs(), units), to_nm(mv.abs(), units)));
+                tol = Some((comment_val_to_nm(pv.abs()), comment_val_to_nm(mv.abs())));
             }
         }
         let entry = tools.entry(tnum).or_insert(ToolInfo {
@@ -1296,5 +1304,62 @@ mod tests {
                 _ => panic!("expected DrillHit"),
             }
         }
+    }
+
+    #[test]
+    fn parses_allegro_holesize_mils_not_inches() {
+        // Allegro `ENHANCED_EXCELLON NO` with `OUTPUT-UNITS ENGLISH` emits diameters in MILS (0.001 in),
+        // not inches. `8.000000 MILS` must parse as 203,200 nm (0.2032 mm), NOT 203.2 mm!
+        let drl = b";T01 Holesize 1. = 8.000000 Tolerance = +1.000000/-1.000000 PLATED MILS Quantity = 1\n;T02 Holesize 2. = 105.000000 Tolerance = +0.000000/-0.000000 NON_PLATED MILS Quantity = 1\n%\nG90\nT01\nX010000Y020000\nT02\nX030000Y040000\nM30\n";
+        let mut interner = SymbolInterner::new();
+        let mut meta = MetaTable::new();
+        let mut warnings = Vec::new();
+        let fmt = ExcellonFormat {
+            units: Units::Inches,
+            integer_digits: 2,
+            decimal_digits: 4,
+            zero_suppression: ZeroSuppression::None,
+        };
+        let layer = parse_excellon(
+            drl,
+            LayerId(0),
+            "Drill".into(),
+            "ncdrill-1-12.drl".into(),
+            LayerRole::Drill {
+                kind: DrillLayerKind::Drill,
+                plated: true,
+                span: LayerSpan::ThroughHole,
+                mixed_plating: true,
+            },
+            Some(fmt),
+            &mut interner,
+            &mut meta,
+            &mut warnings,
+        );
+        assert_eq!(layer.primitives.len(), 2);
+        match layer.primitives[0].kind {
+            PrimitiveKind::DrillHit {
+                finished_diameter_nm,
+                plated,
+                ..
+            } => {
+                assert_eq!(finished_diameter_nm, 203_200); // 8 mil = 0.2032 mm
+                assert!(plated);
+            }
+            _ => panic!("expected DrillHit"),
+        }
+        match layer.primitives[1].kind {
+            PrimitiveKind::DrillHit {
+                finished_diameter_nm,
+                plated,
+                ..
+            } => {
+                assert_eq!(finished_diameter_nm, 2_667_000); // 105 mil = 2.667 mm
+                assert!(!plated);
+            }
+            _ => panic!("expected DrillHit"),
+        }
+        let m0 = meta.get(layer.primitives[0].meta_id);
+        assert_eq!(m0.drill_tolerance, Some((25_400, 25_400))); // +/- 1 mil
     }
 }

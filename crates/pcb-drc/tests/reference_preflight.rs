@@ -130,3 +130,62 @@ fn adi_allegro_tool_select_no_drills_not_empty() {
         .sum();
     assert_eq!(drill_hits, 696 + 602, "Expected 696 + 602 drill hits");
 }
+
+#[test]
+fn adi_allegro_ad9081_mils_drills_scale_and_preflight() {
+    let path = repo_root()
+        .join("reference/samples/packages/ADI_ALLEGRO_GERBER_NCDRILL_IPC356_ad9081-ad9082.zip");
+    if !path.exists() {
+        eprintln!("Skipping missing local fixture: {}", path.display());
+        return;
+    }
+
+    let plan = stage_paths(&[path]).expect("stage_paths failed");
+    let board = import_plan(&plan).expect("import_plan failed");
+    let spatial: Vec<LayerSpatialIndex> = board
+        .layers
+        .par_iter()
+        .map(LayerSpatialIndex::from_layer)
+        .collect();
+    let report = run_preflight(&board, &spatial);
+
+    for layer in &board.layers {
+        if matches!(layer.role, pcb_ir::LayerRole::Drill { .. }) {
+            assert!(
+                !layer.primitives.is_empty(),
+                "Drill layer {} empty",
+                layer.name
+            );
+            for prim in &layer.primitives {
+                if let pcb_ir::PrimitiveKind::DrillHit {
+                    finished_diameter_nm,
+                    ..
+                } = prim.kind
+                {
+                    assert!(
+                        (100_000..=5_000_000).contains(&finished_diameter_nm),
+                        "Unexpected drill diameter {finished_diameter_nm} nm in {}",
+                        layer.name
+                    );
+                }
+            }
+        }
+    }
+
+    let bad_drill_findings: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| {
+            matches!(
+                f.rule_id,
+                pcb_drc::PreflightRuleId::PF003DrillRegistrationMismatch
+                    | pcb_drc::PreflightRuleId::PF014EmptyPhysicalLayer
+                    | pcb_drc::PreflightRuleId::PF016ZeroDiameterDrillTool
+            )
+        })
+        .collect();
+    assert!(
+        bad_drill_findings.is_empty(),
+        "Expected zero drill errors/warnings on ad9081-ad9082, got: {bad_drill_findings:?}"
+    );
+}
