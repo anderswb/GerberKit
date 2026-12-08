@@ -241,11 +241,12 @@ pub(super) fn run_pass1(
                     }
                     job = Some(val.to_owned());
                 }
-                "CODE" => {}
+                "CODE" | "DIM" | "FORM" | "TOL" => {}
                 "TITLE" => title = Some(val.to_owned()),
                 "NUM" => {}
                 "REV" => rev = Some(val.to_owned()),
-                "DIM" => {}
+                s if s.starts_with("AREA")
+                    && (s.len() == 4 || s[4..].bytes().all(|b| b.is_ascii_digit())) => {}
                 "ARRAYDIM" => {
                     if writer.is_none() {
                         writer = Some("KiCad".into());

@@ -188,4 +188,14 @@ fn adi_allegro_ad9081_mils_drills_scale_and_preflight() {
         bad_drill_findings.is_empty(),
         "Expected zero drill errors/warnings on ad9081-ad9082, got: {bad_drill_findings:?}"
     );
+
+    let ipc_warnings: Vec<_> = board
+        .warnings
+        .iter()
+        .filter(|w| w.file.ends_with(".ipc"))
+        .collect();
+    assert!(
+        ipc_warnings.is_empty(),
+        "Expected zero IPC-356 warnings on ad9081-ad9082, got: {ipc_warnings:?}"
+    );
 }
