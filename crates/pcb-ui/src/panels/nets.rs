@@ -1,7 +1,8 @@
 //! Nets & Test Points browser panel for imported IPC-D-356 / logical netlists.
 
-use pcb_ir::coords::nm_to_mm;
 use pcb_ir::{Board, NetKind, NetlistSourceKind, PointNm, ResolvedLayer};
+
+use crate::config::UnitsConfig;
 
 /// Filter chips for the left-drawer Nets & Test Points panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -20,6 +21,7 @@ pub enum NetsPanelAction {
     ClearNet,
     FitNet(u32),
     JumpToPoint(PointNm),
+    ImportNetlist,
 }
 
 /// Draw the left-drawer Nets & Test Points browser for an imported IPC-D-356 / logical netlist.
@@ -29,6 +31,7 @@ pub fn show_nets_panel(
     selected_net: Option<u32>,
     search_query: &mut String,
     filter: &mut NetsPanelFilter,
+    units: &UnitsConfig,
 ) -> Option<NetsPanelAction> {
     let mut action = None;
 
@@ -45,6 +48,10 @@ pub fn show_nets_panel(
         ui.small(
             "Import an IPC-D-356 / 356A / 356B (.ipc, .356, .d356) file alongside your Gerbers.",
         );
+        ui.add_space(6.0);
+        if ui.button("+ Add IPC-356 Netlist...").clicked() {
+            action = Some(NetsPanelAction::ImportNetlist);
+        }
         return action;
     };
 
@@ -191,9 +198,8 @@ pub fn show_nets_panel(
                         let pos = nl.registered_position(ps);
                         if ui
                             .small_button(format!(
-                                "{node_label} [{layer_tag}] ({:.2}, {:.2})",
-                                nm_to_mm(pos.x),
-                                nm_to_mm(pos.y)
+                                "{node_label} [{layer_tag}] {}",
+                                units.format_point(pos)
                             ))
                             .clicked()
                         {

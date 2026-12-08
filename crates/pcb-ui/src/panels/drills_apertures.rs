@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 
 use egui::Color32;
-use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{ApertureId, Board, LayerDisplay, LayerSpan, PointNm, PrimitiveKind};
+
+use crate::config::UnitsConfig;
 
 use super::inspector::aperture_summary;
 
@@ -121,6 +122,7 @@ pub fn show_drills_panel(
     highlight: &mut ToolHighlight,
     highlighted_features: &[(usize, usize)],
     zoom_cursor: &mut usize,
+    units: &UnitsConfig,
 ) -> Option<PointNm> {
     ui.strong("Drills");
     let jump_to = show_highlight_toolbar(ui, board, highlight, highlighted_features, zoom_cursor);
@@ -132,11 +134,7 @@ pub fn show_drills_panel(
         if let Some((&(min_dia, _), _)) = drill_stats.iter().next() {
             ui.colored_label(
                 Color32::from_rgb(130, 210, 255),
-                format!(
-                    "Smallest Drill: {:.3} mm ({:.1} mil)",
-                    nm_to_mm(min_dia),
-                    nm_to_mil(min_dia)
-                ),
+                format!("Smallest Drill: {}", units.format_len(min_dia)),
             );
             ui.add_space(4.0);
         }
@@ -160,9 +158,8 @@ pub fn show_drills_panel(
                     _ => String::new(),
                 };
                 let label = format!(
-                    "{:.3} mm ({:.1} mil) [{badge}{span_s}] — {hits}h / {slots}s",
-                    nm_to_mm(dia_nm),
-                    nm_to_mil(dia_nm)
+                    "{} [{badge}{span_s}] — {hits}h / {slots}s",
+                    units.format_len(dia_nm)
                 );
                 if ui.selectable_label(selected, label).clicked() {
                     *highlight = if selected {
@@ -188,6 +185,7 @@ pub fn show_apertures_panel(
     highlight: &mut ToolHighlight,
     highlighted_features: &[(usize, usize)],
     zoom_cursor: &mut usize,
+    units: &UnitsConfig,
 ) -> Option<PointNm> {
     ui.strong("Apertures");
     let jump_to = show_highlight_toolbar(ui, board, highlight, highlighted_features, zoom_cursor);
@@ -214,7 +212,7 @@ pub fn show_apertures_panel(
                             aperture_id: ap.id,
                         };
                         let selected = *highlight == target;
-                        let desc = aperture_summary(&ap.shape);
+                        let desc = aperture_summary(&ap.shape, units);
                         let cnt = counts.get(ap_idx).copied().unwrap_or(0);
                         let label = format!("D{}  {desc}  ({cnt}×)", ap.d_code);
                         if ui.selectable_label(selected, label).clicked() {

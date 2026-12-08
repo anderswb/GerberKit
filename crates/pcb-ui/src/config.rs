@@ -5,7 +5,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use directories::ProjectDirs;
-use pcb_ir::{CopperSide, LayerRole, ParseWarning, Side, WarningCategory, WarningSeverity};
+use pcb_ir::coords::{nm_to_mil, nm_to_mm};
+use pcb_ir::{
+    CopperSide, LayerRole, ParseWarning, PointNm, Side, WarningCategory, WarningSeverity,
+};
 use pcb_render::RenderMode;
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +104,78 @@ impl Default for UnitsConfig {
             mm_decimals: 3,
             mil_decimals: 2,
         }
+    }
+}
+
+impl UnitsConfig {
+    /// Short unit suffix (`"mm"` or `"mil"`) for the active display unit.
+    #[inline]
+    pub const fn suffix(&self) -> &'static str {
+        match self.primary {
+            DisplayUnit::Mm => "mm",
+            DisplayUnit::Mil => "mil",
+        }
+    }
+
+    /// Configured decimal places for the active display unit.
+    #[inline]
+    pub const fn decimals(&self) -> usize {
+        match self.primary {
+            DisplayUnit::Mm => self.mm_decimals as usize,
+            DisplayUnit::Mil => self.mil_decimals as usize,
+        }
+    }
+
+    /// Convert nanometers to the active display unit.
+    #[inline]
+    pub fn nm_to_display(&self, nm: i64) -> f64 {
+        match self.primary {
+            DisplayUnit::Mm => nm_to_mm(nm),
+            DisplayUnit::Mil => nm_to_mil(nm),
+        }
+    }
+
+    /// Convert a value in the active display unit back to nanometers.
+    #[inline]
+    pub fn display_to_nm(&self, val: f64) -> i64 {
+        match self.primary {
+            DisplayUnit::Mm => (val * 1_000_000.0).round() as i64,
+            DisplayUnit::Mil => (val * 25_400.0).round() as i64,
+        }
+    }
+
+    /// Format a nanometer scalar in the active unit without the unit suffix.
+    pub fn format_val(&self, nm: i64) -> String {
+        let d = self.decimals();
+        format!("{:.d$}", self.nm_to_display(nm))
+    }
+
+    /// Format a nanometer length in the active unit (e.g. `1.250 mm` or `49.21 mil`).
+    pub fn format_len(&self, nm: i64) -> String {
+        let d = self.decimals();
+        format!("{:.d$} {}", self.nm_to_display(nm), self.suffix())
+    }
+
+    /// Format a 2D point in the active unit (e.g. `(12.500, 8.000) mm`).
+    pub fn format_point(&self, pt: PointNm) -> String {
+        let d = self.decimals();
+        format!(
+            "({:.d$}, {:.d$}) {}",
+            self.nm_to_display(pt.x),
+            self.nm_to_display(pt.y),
+            self.suffix()
+        )
+    }
+
+    /// Format a status-bar XY readout in the active unit (e.g. `X 12.500 mm  Y 8.000 mm`).
+    pub fn format_xy(&self, pt: PointNm) -> String {
+        let d = self.decimals();
+        let u = self.suffix();
+        format!(
+            "X {:.d$} {u}  Y {:.d$} {u}",
+            self.nm_to_display(pt.x),
+            self.nm_to_display(pt.y)
+        )
     }
 }
 

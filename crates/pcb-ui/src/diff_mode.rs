@@ -13,12 +13,11 @@ use pcb_diff::{
     ProfileAlignAnchor, auto_align_profile, compute_drill_diff, diff_layer_pair, match_layers,
 };
 use pcb_geom::LayerSpatialIndex;
-use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{BBoxNm, Board, LayerDisplay, PointNm};
 use pcb_render::{DiffPalette, DiffRenderItem, DiffStyle, DiffViewMode};
 use rayon::prelude::*;
 
-use crate::config::DisplayUnit;
+use crate::config::{DisplayUnit, UnitsConfig};
 use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 use crate::widgets::{wheel_cycle_index, wheel_cycle_slice};
@@ -444,7 +443,7 @@ pub fn show_diff_controls_bar(
     ui: &mut egui::Ui,
     session: &mut DiffSessionState,
     board_old: &Board,
-    unit: DisplayUnit,
+    units: &UnitsConfig,
 ) -> Vec<DiffUiAction> {
     let mut actions = Vec::new();
 
@@ -586,8 +585,8 @@ pub fn show_diff_controls_bar(
         // Alignment popover
         let align_text = format!(
             "Align: ({}, {})",
-            format_coord(session.alignment.dx_nm, unit),
-            format_coord(session.alignment.dy_nm, unit),
+            units.format_len(session.alignment.dx_nm),
+            units.format_len(session.alignment.dy_nm),
         );
         ui.menu_button(align_text, |ui| {
             if ui.button("Reset Origin (0, 0)").clicked() {
@@ -623,33 +622,39 @@ pub fn show_diff_controls_bar(
                 ui.close();
             }
             ui.separator();
-            let mut dx_mm = nm_to_mm(session.alignment.dx_nm);
-            let mut dy_mm = nm_to_mm(session.alignment.dy_nm);
+            let mut dx_val = units.nm_to_display(session.alignment.dx_nm);
+            let mut dy_val = units.nm_to_display(session.alignment.dy_nm);
+            let u_suffix = units.suffix();
+            let u_decimals = units.decimals();
+            let step_speed = match units.primary {
+                DisplayUnit::Mm => 0.05,
+                DisplayUnit::Mil => 1.0,
+            };
             let mut changed = false;
             ui.horizontal(|ui| {
-                ui.label("ΔX (mm):");
+                ui.label(format!("ΔX ({u_suffix}):"));
                 changed |= ui
                     .add(
-                        egui::DragValue::new(&mut dx_mm)
-                            .speed(0.05)
-                            .fixed_decimals(3),
+                        egui::DragValue::new(&mut dx_val)
+                            .speed(step_speed)
+                            .fixed_decimals(u_decimals),
                     )
                     .changed();
             });
             ui.horizontal(|ui| {
-                ui.label("ΔY (mm):");
+                ui.label(format!("ΔY ({u_suffix}):"));
                 changed |= ui
                     .add(
-                        egui::DragValue::new(&mut dy_mm)
-                            .speed(0.05)
-                            .fixed_decimals(3),
+                        egui::DragValue::new(&mut dy_val)
+                            .speed(step_speed)
+                            .fixed_decimals(u_decimals),
                     )
                     .changed();
             });
             if changed {
                 actions.push(DiffUiAction::SetAlignment(AlignmentOffset {
-                    dx_nm: (dx_mm * 1_000_000.0).round() as i64,
-                    dy_nm: (dy_mm * 1_000_000.0).round() as i64,
+                    dx_nm: units.display_to_nm(dx_val),
+                    dy_nm: units.display_to_nm(dy_val),
                 }));
             }
         });
@@ -1023,7 +1028,7 @@ fn show_relink_combo(
 pub fn show_drill_diff_panel(
     ui: &mut egui::Ui,
     session: &mut DiffSessionState,
-    unit: DisplayUnit,
+    units: &UnitsConfig,
 ) -> Vec<DiffUiAction> {
     let mut actions = Vec::new();
     ui.strong("Drill & Rout Diff");
@@ -1070,7 +1075,7 @@ pub fn show_drill_diff_panel(
                     ui.end_row();
                     for td in &summary.tool_deltas {
                         let delta = td.count_b as isize - td.count_a as isize;
-                        ui.monospace(format_coord(td.diameter_nm, unit));
+                        ui.monospace(units.format_len(td.diameter_nm));
                         ui.label(if td.plated { "PTH" } else { "NPTH" });
                         ui.monospace(td.count_a.to_string());
                         ui.monospace(td.count_b.to_string());
@@ -1099,7 +1104,7 @@ pub fn show_drill_diff_panel(
             ui.small(format!("Changes ({})", summary.items.len()));
             for (idx, item) in summary.items.iter().enumerate() {
                 let selected = session.selected_drill == Some(idx);
-                let label = format_drill_item(item, unit);
+                let label = format_drill_item(item, units);
                 if ui.selectable_label(selected, label).clicked() {
                     session.selected_drill = Some(idx);
                     session.highlight_point = Some(item.location_nm);
@@ -1119,7 +1124,7 @@ pub fn show_drill_diff_panel(
 pub fn show_changes_drawer(
     ui: &mut egui::Ui,
     session: &mut DiffSessionState,
-    unit: DisplayUnit,
+    units: &UnitsConfig,
 ) -> Vec<DiffUiAction> {
     let mut actions = Vec::new();
 
@@ -1183,11 +1188,15 @@ pub fn show_changes_drawer(
                     DiffRegionKind::Removed => ("[DEL]", Color32::from_rgb(239, 68, 68)),
                     DiffRegionKind::Modified => ("[MOD]", Color32::from_rgb(245, 158, 11)),
                 };
-                let area_mm2 = (area_nm2 as f64) / 1.0e12;
+                let area_str = match units.primary {
+                    DisplayUnit::Mm => format!("{:.4} mm²", (area_nm2 as f64) / 1.0e12),
+                    DisplayUnit::Mil => {
+                        format!("{:.2} mil²", (area_nm2 as f64) / (25_400.0 * 25_400.0))
+                    }
+                };
                 let text = format!(
-                    "{badge} {pair_label}  ({}, {})  {area_mm2:.4} mm²",
-                    format_coord(center.x, unit),
-                    format_coord(center.y, unit),
+                    "{badge} {pair_label}  {}  {area_str}",
+                    units.format_point(center),
                 );
                 if ui
                     .selectable_label(selected, egui::RichText::new(text).color(col))
@@ -1207,7 +1216,7 @@ pub fn show_changes_drawer(
     actions
 }
 
-fn format_drill_item(item: &DrillDiffItem, unit: DisplayUnit) -> String {
+fn format_drill_item(item: &DrillDiffItem, units: &UnitsConfig) -> String {
     let tag = match item.kind {
         DrillChangeKind::Added => "[ADD]",
         DrillChangeKind::Removed => "[DEL]",
@@ -1220,25 +1229,16 @@ fn format_drill_item(item: &DrillDiffItem, unit: DisplayUnit) -> String {
             old_diam_nm,
             new_diam_nm,
         } => format!(
-            "{tag} {kind_s} {} → {} @ ({}, {})",
-            format_coord(old_diam_nm, unit),
-            format_coord(new_diam_nm, unit),
-            format_coord(item.location_nm.x, unit),
-            format_coord(item.location_nm.y, unit),
+            "{tag} {kind_s} {} → {} @ {}",
+            units.format_len(old_diam_nm),
+            units.format_len(new_diam_nm),
+            units.format_point(item.location_nm),
         ),
         _ => format!(
-            "{tag} {kind_s} {} @ ({}, {})",
-            format_coord(item.diameter_nm, unit),
-            format_coord(item.location_nm.x, unit),
-            format_coord(item.location_nm.y, unit),
+            "{tag} {kind_s} {} @ {}",
+            units.format_len(item.diameter_nm),
+            units.format_point(item.location_nm),
         ),
-    }
-}
-
-fn format_coord(nm: i64, unit: DisplayUnit) -> String {
-    match unit {
-        DisplayUnit::Mm => format!("{:.3} mm", nm_to_mm(nm)),
-        DisplayUnit::Mil => format!("{:.1} mil", nm_to_mil(nm)),
     }
 }
 

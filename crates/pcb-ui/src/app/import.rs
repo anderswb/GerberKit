@@ -20,53 +20,27 @@ use crate::viewport::clear_viewport_overlay_caches;
 use super::{CompletedImport, GerberKitApp, LeftTab};
 
 impl GerberKitApp {
+    pub(super) fn open_import_dialog(&mut self) {
+        self.import_dialog.open_empty(self.board.as_deref());
+    }
+
+    pub(super) fn open_diff_import_dialog(&mut self) {
+        self.import_dialog.open_for_diff(self.board.as_deref());
+    }
+
+    pub(super) fn open_append_import_dialog(&mut self) {
+        self.import_dialog.open_for_append(self.board.as_deref());
+    }
+
     pub(super) fn stage_import_paths(&mut self, paths: &[PathBuf]) {
         if paths.is_empty() {
             return;
         }
-        match stage_paths(paths) {
-            Ok(plan) => {
-                self.staged_import_paths = paths.to_vec();
-                self.import_dialog.stage(plan, self.board.as_deref());
-            }
-            Err(err) => {
-                self.startup_warnings.push(ParseWarning {
-                    file: paths[0].display().to_string(),
-                    line: None,
-                    severity: WarningSeverity::Error,
-                    category: WarningCategory::Syntax,
-                    message: format!("Import staging failed: {err}"),
-                    location_nm: None,
-                });
-                self.diagnostics_open = true;
-            }
-        }
-    }
-
-    pub(super) fn stage_diff_paths(&mut self, paths: &[PathBuf]) {
-        if paths.is_empty() {
-            return;
-        }
-        let Some(existing) = self.board.as_deref() else {
-            self.stage_import_paths(paths);
-            return;
-        };
-        match stage_paths(paths) {
-            Ok(plan) => {
-                self.staged_import_paths = paths.to_vec();
-                self.import_dialog.stage_for_diff(plan, existing);
-            }
-            Err(err) => {
-                self.startup_warnings.push(ParseWarning {
-                    file: paths[0].display().to_string(),
-                    line: None,
-                    severity: WarningSeverity::Error,
-                    category: WarningCategory::Syntax,
-                    message: format!("Diff staging failed: {err}"),
-                    location_nm: None,
-                });
-                self.diagnostics_open = true;
-            }
+        if self.import_dialog.open {
+            self.import_dialog.add_paths(paths, self.board.as_deref());
+        } else {
+            self.import_dialog
+                .stage_fresh(paths, self.board.as_deref(), None);
         }
     }
 
@@ -323,6 +297,11 @@ impl GerberKitApp {
                     self.selected_net = None;
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
+                    for p in imported_paths {
+                        if !self.last_import_paths.contains(&p) {
+                            self.last_import_paths.push(p);
+                        }
+                    }
                 }
             }
             Err(err) => {
@@ -336,42 +315,6 @@ impl GerberKitApp {
                 });
                 self.diagnostics_open = true;
             }
-        }
-    }
-
-    pub(super) fn trigger_file_import(&mut self) {
-        if let Some(files) = rfd::FileDialog::new()
-            .set_title("Import Gerber / Excellon / Zip Package")
-            .pick_files()
-        {
-            self.stage_import_paths(&files);
-        }
-    }
-
-    pub(super) fn trigger_diff_import(&mut self) {
-        if let Some(files) = rfd::FileDialog::new()
-            .set_title("Compare Revisions — Select New Package or Gerbers")
-            .pick_files()
-        {
-            self.stage_diff_paths(&files);
-        }
-    }
-
-    pub(super) fn trigger_diff_folder_import(&mut self) {
-        if let Some(folder) = rfd::FileDialog::new()
-            .set_title("Compare Revisions — Select New Manufacturing Folder")
-            .pick_folder()
-        {
-            self.stage_diff_paths(&[folder]);
-        }
-    }
-
-    pub(super) fn trigger_folder_import(&mut self) {
-        if let Some(folder) = rfd::FileDialog::new()
-            .set_title("Import Manufacturing Folder")
-            .pick_folder()
-        {
-            self.stage_import_paths(&[folder]);
         }
     }
 

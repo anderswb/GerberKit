@@ -48,8 +48,7 @@ impl GerberKitApp {
                     .striped(true)
                     .show(ui, |ui| {
                         let rows: &[(&str, &str)] = &[
-                            ("Import Files / Archive", "Ctrl+O"),
-                            ("Import Folder", "Ctrl+Shift+O"),
+                            ("Import...", "Ctrl+O"),
                             ("Reload Board", "Ctrl+R / F5"),
                             ("Close Board", "Ctrl+W"),
                             ("Find / Jump to...", &kb.search),
@@ -129,7 +128,7 @@ impl GerberKitApp {
         }
         let mut ok_clicked = false;
 
-        let modal = egui::Modal::new(egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
+        egui::Modal::new(egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
             ui.set_width(460.0);
 
             ui.horizontal(|ui| {
@@ -191,7 +190,7 @@ impl GerberKitApp {
             });
         });
 
-        if ok_clicked || modal.should_close() {
+        if ok_clicked {
             self.welcome_modal_open = false;
         }
     }

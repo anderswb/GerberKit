@@ -1,7 +1,8 @@
 //! Command & Jump Palette modal (`Ctrl+K` / `/` / `Ctrl+F`) for jumping to coordinates, layers, components, or nets.
 
-use pcb_ir::coords::nm_to_mm;
 use pcb_ir::{Board, NetKind, NetRef, PointNm};
+
+use crate::config::{DisplayUnit, UnitsConfig};
 
 /// Command & Jump Palette (`Ctrl+K` / `/` / `Ctrl+F`) action result.
 #[derive(Debug)]
@@ -9,6 +10,8 @@ pub enum PaletteAction {
     JumpToPoint(PointNm),
     FocusLayer(usize),
     SelectFeature(usize, usize, PointNm),
+    OpenImport,
+    OpenDiff,
     OpenSettings,
     SelectNet(u32),
 }
@@ -19,6 +22,7 @@ pub fn show_command_palette(
     open: &mut bool,
     query: &mut String,
     board: Option<&Board>,
+    units: &UnitsConfig,
 ) -> Option<PaletteAction> {
     if !*open {
         return None;
@@ -34,7 +38,10 @@ pub fn show_command_palette(
         .show(ctx, |ui| {
             let resp = ui.add(
                 egui::TextEdit::singleline(query)
-                    .hint_text("Jump to x,y (mm), layer name, component refdes, or net...")
+                    .hint_text(format!(
+                        "Jump to x,y ({}), layer name, component refdes, or net...",
+                        units.suffix()
+                    ))
                     .desired_width(f32::INFINITY),
             );
             resp.request_focus();
@@ -44,6 +51,26 @@ pub fn show_command_palette(
             ui.separator();
 
             // 0. Quick app actions
+            if (q_low.is_empty()
+                || "import".contains(&q_low)
+                || "open".contains(&q_low)
+                || "gerber".contains(&q_low)
+                || "folder".contains(&q_low)
+                || "zip".contains(&q_low))
+                && ui
+                    .selectable_label(false, "[Action] Import... (Ctrl+O)")
+                    .clicked()
+            {
+                action = Some(PaletteAction::OpenImport);
+            }
+            if board.is_some()
+                && (q_low.is_empty() || "diff".contains(&q_low) || "compare".contains(&q_low))
+                && ui
+                    .selectable_label(false, "[Action] Compare Revisions / Diff...")
+                    .clicked()
+            {
+                action = Some(PaletteAction::OpenDiff);
+            }
             if (q_low.is_empty()
                 || "settings".contains(&q_low)
                 || "preferences".contains(&q_low)
@@ -56,12 +83,8 @@ pub fn show_command_palette(
             }
 
             // 1. Parse coordinate jump like "12.5, 8.0" or "12.5 8.0"
-            if let Some(pt) = parse_coord_query(q) {
-                let label = format!(
-                    "Jump to ({:.3} mm, {:.3} mm)",
-                    nm_to_mm(pt.x),
-                    nm_to_mm(pt.y)
-                );
+            if let Some(pt) = parse_coord_query(q, units.primary) {
+                let label = format!("Jump to {}", units.format_point(pt));
                 if ui.button(label).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     action = Some(PaletteAction::JumpToPoint(pt));
                 }
@@ -217,7 +240,7 @@ pub fn show_command_palette(
     action
 }
 
-fn parse_coord_query(q: &str) -> Option<PointNm> {
+fn parse_coord_query(q: &str, default_unit: DisplayUnit) -> Option<PointNm> {
     let parts: Vec<&str> = q
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|s| !s.is_empty())
@@ -230,10 +253,15 @@ fn parse_coord_query(q: &str) -> Option<PointNm> {
         if let Some(v) = lower.strip_suffix("mil") {
             let n: f64 = v.parse().ok()?;
             Some((n * 25_400.0).round() as i64)
-        } else {
-            let v = lower.strip_suffix("mm").unwrap_or(&lower);
+        } else if let Some(v) = lower.strip_suffix("mm") {
             let n: f64 = v.parse().ok()?;
             Some((n * 1_000_000.0).round() as i64)
+        } else {
+            let n: f64 = lower.parse().ok()?;
+            Some(match default_unit {
+                DisplayUnit::Mm => (n * 1_000_000.0).round() as i64,
+                DisplayUnit::Mil => (n * 25_400.0).round() as i64,
+            })
         }
     };
     Some(PointNm::new(parse_val(parts[0])?, parse_val(parts[1])?))

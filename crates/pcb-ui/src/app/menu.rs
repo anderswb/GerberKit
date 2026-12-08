@@ -18,38 +18,11 @@ impl GerberKitApp {
             // ── File ──────────────────────────────────────────────────────────────
             ui.menu_button("File", |ui| {
                 if ui
-                    .add(egui::Button::new("Import Files / Archive...").shortcut_text("Ctrl+O"))
+                    .add(egui::Button::new("Import...").shortcut_text("Ctrl+O"))
                     .clicked()
                 {
                     ui.close();
-                    self.trigger_file_import();
-                }
-                if ui
-                    .add(egui::Button::new("Import Folder...").shortcut_text("Ctrl+Shift+O"))
-                    .clicked()
-                {
-                    ui.close();
-                    self.trigger_folder_import();
-                }
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Compare Revisions (Files / Zip)..."),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.trigger_diff_import();
-                }
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Compare Revisions (Folder)..."),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.trigger_diff_folder_import();
+                    self.open_import_dialog();
                 }
 
                 let recent = self.config.recent_imports.clone();
@@ -65,7 +38,11 @@ impl GerberKitApp {
                                 .unwrap_or_default();
                             if ui.button(&entry.label).on_hover_text(hover).clicked() {
                                 ui.close();
-                                self.stage_import_paths(&entry.paths);
+                                self.import_dialog.stage_fresh(
+                                    &entry.paths,
+                                    self.board.as_deref(),
+                                    None,
+                                );
                             }
                         }
                         ui.separator();
@@ -484,7 +461,7 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    self.trigger_diff_import();
+                    self.open_diff_import_dialog();
                 }
             });
 

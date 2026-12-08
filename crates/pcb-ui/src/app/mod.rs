@@ -18,7 +18,6 @@ use pcb_geom::{
 };
 use pcb_import::ImportMode;
 use pcb_import::allegro::AllegroCompanionData;
-use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{Board, LayerDisplay, NetRef, ParseWarning, PointNm, WarningSeverity};
 use pcb_render::{
     Camera2D, RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish,
@@ -93,7 +92,6 @@ pub struct GerberKitApp {
     pending_import: Option<Receiver<Result<CompletedImport, String>>>,
     pending_import_name: Option<String>,
     pending_import_paths: Vec<PathBuf>,
-    staged_import_paths: Vec<PathBuf>,
     last_import_paths: Vec<PathBuf>,
 
     // Camera & viewport state
@@ -208,7 +206,6 @@ impl GerberKitApp {
             pending_import: None,
             pending_import_name: None,
             pending_import_paths: Vec::new(),
-            staged_import_paths: Vec::new(),
             last_import_paths: Vec::new(),
             camera: Camera2D::default(),
             prev_camera: Camera2D::default(),
@@ -571,24 +568,13 @@ impl GerberKitApp {
     }
 
     fn copy_cursor_coords(&mut self, ctx: &egui::Context) {
-        let text = match self.config.units.primary {
-            DisplayUnit::Mm => {
-                let d = self.config.units.mm_decimals as usize;
-                format!(
-                    "{:.d$}, {:.d$} mm",
-                    nm_to_mm(self.cursor_world_nm.x),
-                    nm_to_mm(self.cursor_world_nm.y)
-                )
-            }
-            DisplayUnit::Mil => {
-                let d = self.config.units.mil_decimals as usize;
-                format!(
-                    "{:.d$}, {:.d$} mil",
-                    nm_to_mil(self.cursor_world_nm.x),
-                    nm_to_mil(self.cursor_world_nm.y)
-                )
-            }
-        };
+        let u = &self.config.units;
+        let text = format!(
+            "{}, {} {}",
+            u.format_val(self.cursor_world_nm.x),
+            u.format_val(self.cursor_world_nm.y),
+            u.suffix()
+        );
         ctx.copy_text(text.clone());
         self.show_toast(format!("Copied coordinates: {text}"));
     }
@@ -600,7 +586,7 @@ impl GerberKitApp {
         let Some(&(li, pi)) = self.overlap_stack.get(self.overlap_index) else {
             return;
         };
-        if let Some(summary) = format_selected_feature_summary(board, li, pi) {
+        if let Some(summary) = format_selected_feature_summary(board, li, pi, &self.config.units) {
             ctx.copy_text(summary);
             self.show_toast("Copied selected feature info");
         }
@@ -747,14 +733,17 @@ impl eframe::App for GerberKitApp {
         }
 
         // Handle OS drag-and-drop onto window
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
-            i.raw
+        let (dropped, hovering_files): (Vec<PathBuf>, bool) = ctx.input(|i| {
+            let paths = i
+                .raw
                 .dropped_files
                 .iter()
                 .map(|f| f.path().to_path_buf())
-                .collect()
+                .collect();
+            (paths, !i.raw.hovered_files.is_empty())
         });
         if !dropped.is_empty() {
+            self.welcome_modal_open = false;
             self.stage_import_paths(&dropped);
         }
 
@@ -769,9 +758,9 @@ impl eframe::App for GerberKitApp {
         // Contextual Diff Controls bar (shown directly below menu bar / toolbar while Diff Mode is active)
         let mut pending_diff_actions: Vec<DiffUiAction> = Vec::new();
         if let (Some(board_old), Some(session)) = (&self.board, &mut self.diff_session) {
-            let unit = self.config.units.primary;
+            let units = self.config.units.clone();
             egui::Panel::top("diff_controls_bar").show(ui, |ui| {
-                pending_diff_actions.extend(show_diff_controls_bar(ui, session, board_old, unit));
+                pending_diff_actions.extend(show_diff_controls_bar(ui, session, board_old, &units));
             });
         }
 
@@ -779,6 +768,14 @@ impl eframe::App for GerberKitApp {
         if self.show_toolbar {
             egui::Panel::top("top_toolbar").show(ui, |ui| {
                 ui.horizontal(|ui| {
+                    if ui
+                        .button("Import...")
+                        .on_hover_text("Import files, folder, or archive (Ctrl+O)")
+                        .clicked()
+                    {
+                        self.open_import_dialog();
+                    }
+                    ui.separator();
                     let title = self
                         .board
                         .as_ref()
@@ -926,19 +923,14 @@ impl eframe::App for GerberKitApp {
         // Bottom status bar
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                let x_mm = nm_to_mm(self.cursor_world_nm.x);
-                let y_mm = nm_to_mm(self.cursor_world_nm.y);
-                let x_mil = nm_to_mil(self.cursor_world_nm.x);
-                let y_mil = nm_to_mil(self.cursor_world_nm.y);
-                ui.monospace(format!(
-                    "X {x_mm:.3} mm ({x_mil:.1} mil)  Y {y_mm:.3} mm ({y_mil:.1} mil)"
-                ));
+                ui.monospace(self.config.units.format_xy(self.cursor_world_nm));
                 ui.separator();
                 if ui
                     .button(match self.config.units.primary {
                         DisplayUnit::Mm => "Units: mm",
                         DisplayUnit::Mil => "Units: mil",
                     })
+                    .on_hover_text("Click to switch display units (mm / mil)")
                     .clicked()
                 {
                     self.config.units.primary = match self.config.units.primary {
@@ -989,12 +981,12 @@ impl eframe::App for GerberKitApp {
         if let Some(session) = &mut self.diff_session
             && session.changes_drawer_open
         {
-            let unit = self.config.units.primary;
+            let units = self.config.units.clone();
             egui::Panel::bottom("diff_changes_drawer")
                 .resizable(true)
                 .default_size(170.0)
                 .show(ui, |ui| {
-                    pending_diff_actions.extend(show_changes_drawer(ui, session, unit));
+                    pending_diff_actions.extend(show_changes_drawer(ui, session, &units));
                 });
         }
 
@@ -1207,8 +1199,8 @@ impl eframe::App for GerberKitApp {
                     LeftTab::Drills | LeftTab::Apertures => {
                         let is_drills = self.left_tab == LeftTab::Drills;
                         if is_drills && let Some(session) = &mut self.diff_session {
-                            let unit = self.config.units.primary;
-                            pending_diff_actions.extend(show_drill_diff_panel(ui, session, unit));
+                            let units = self.config.units.clone();
+                            pending_diff_actions.extend(show_drill_diff_panel(ui, session, &units));
                         } else if let Some(board) = &self.board {
                             let stats_dirty =
                                 self.cached_stats_key.as_ref().is_none_or(|(gen_id, revs)| {
@@ -1228,6 +1220,7 @@ impl eframe::App for GerberKitApp {
                                     &mut self.tool_highlight,
                                     &self.highlighted_features,
                                     &mut self.highlight_zoom_cursor,
+                                    &self.config.units,
                                 )
                             } else {
                                 show_apertures_panel(
@@ -1237,6 +1230,7 @@ impl eframe::App for GerberKitApp {
                                     &mut self.tool_highlight,
                                     &self.highlighted_features,
                                     &mut self.highlight_zoom_cursor,
+                                    &self.config.units,
                                 )
                             };
                             if self.tool_highlight != prev_hl {
@@ -1264,6 +1258,7 @@ impl eframe::App for GerberKitApp {
                                 self.selected_net,
                                 &mut self.nets_search,
                                 &mut self.nets_filter,
+                                &self.config.units,
                             );
                         } else {
                             ui.strong("Nets & Test Points");
@@ -1294,6 +1289,9 @@ impl eframe::App for GerberKitApp {
                     NetsPanelAction::JumpToPoint(pt) => {
                         self.jump_camera_to(pt);
                     }
+                    NetsPanelAction::ImportNetlist => {
+                        self.open_append_import_dialog();
+                    }
                 }
             }
         }
@@ -1312,6 +1310,7 @@ impl eframe::App for GerberKitApp {
                         &self.overlap_stack,
                         self.overlap_index,
                         self.netlist_index.as_ref(),
+                        &self.config.units,
                     );
                 });
             match inspector_action {
@@ -1349,16 +1348,64 @@ impl eframe::App for GerberKitApp {
                     if self.roam_pan.active {
                         self.end_camera_roam(&ctx, true);
                     }
-                    let top_pad = ((rect.height() - 156.0) * 0.5).max(16.0);
+                    let recent_preview: Vec<(String, Vec<PathBuf>)> = self
+                        .config
+                        .recent_imports
+                        .iter()
+                        .take(4)
+                        .map(|r| (r.label.clone(), r.paths.clone()))
+                        .collect();
+                    let extra_h = if recent_preview.is_empty() {
+                        0.0
+                    } else {
+                        28.0 + recent_preview.len() as f32 * 22.0
+                    };
+                    let top_pad = ((rect.height() - (210.0 + extra_h)) * 0.5).max(16.0);
+                    let mut open_recent_paths: Option<Vec<PathBuf>> = None;
+                    let mut open_import_clicked = false;
                     ui.vertical_centered(|ui| {
                         ui.add_space(top_pad);
                         ui.add(app_logo(72.0));
                         ui.add_space(8.0);
                         ui.heading(format!("GerberKit v{}", env!("CARGO_PKG_VERSION")));
                         ui.weak("Anders Brandt");
-                        ui.add_space(6.0);
-                        ui.weak("Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...");
+                        ui.add_space(8.0);
+                        ui.weak(
+                            "Drop a .zip archive, folder, or Gerber/Excellon files here — or use File > Import...",
+                        );
+                        ui.add_space(12.0);
+                        if ui
+                            .add(
+                                egui::Button::new("Import... (Ctrl+O)")
+                                    .min_size(egui::vec2(160.0, 30.0)),
+                            )
+                            .clicked()
+                        {
+                            open_import_clicked = true;
+                        }
+                        if !recent_preview.is_empty() {
+                            ui.add_space(14.0);
+                            ui.weak("Recent");
+                            ui.add_space(4.0);
+                            for (label, paths) in &recent_preview {
+                                let hover = paths
+                                    .first()
+                                    .map(|p| p.display().to_string())
+                                    .unwrap_or_default();
+                                if ui.link(label).on_hover_text(hover).clicked() {
+                                    open_recent_paths = Some(paths.clone());
+                                }
+                            }
+                        }
                     });
+                    if hovering_files && !self.import_dialog.open {
+                        paint_drop_overlay(ui.painter(), rect);
+                    }
+                    if open_import_clicked {
+                        self.open_import_dialog();
+                    } else if let Some(paths) = open_recent_paths {
+                        self.import_dialog.stage_fresh(&paths, None, None);
+                    }
                     return;
                 }
 
@@ -1737,12 +1784,27 @@ impl eframe::App for GerberKitApp {
                             .p2p_end
                             .or_else(|| self.active_snap.map(|s| s.point))
                             .unwrap_or(self.cursor_world_nm);
-                        paint_p2p_ruler(&painter, start, end, &self.camera, rect, ppp);
+                        paint_p2p_ruler(
+                            &painter,
+                            start,
+                            end,
+                            &self.camera,
+                            rect,
+                            ppp,
+                            &self.config.units,
+                        );
                     }
                     if self.ruler_mode == RulerMode::MinEdgeGap
                         && let Some(gap) = self.gap_result
                     {
-                        paint_edge_gap_ruler(&painter, gap, &self.camera, rect, ppp);
+                        paint_edge_gap_ruler(
+                            &painter,
+                            gap,
+                            &self.camera,
+                            rect,
+                            ppp,
+                            &self.config.units,
+                        );
                     }
                 }
             });
@@ -1818,6 +1880,7 @@ impl eframe::App for GerberKitApp {
             &mut self.palette_open,
             &mut self.palette_query,
             self.board.as_deref(),
+            &self.config.units,
         ) {
             match action {
                 PaletteAction::JumpToPoint(pt) => self.jump_camera_to(pt),
@@ -1835,6 +1898,12 @@ impl eframe::App for GerberKitApp {
                     self.overlap_stack = vec![(li, pi)];
                     self.overlap_index = 0;
                     self.jump_camera_to(pt);
+                }
+                PaletteAction::OpenImport => {
+                    self.open_import_dialog();
+                }
+                PaletteAction::OpenDiff => {
+                    self.open_diff_import_dialog();
                 }
                 PaletteAction::OpenSettings => {
                     self.settings_dialog.open = true;
@@ -1878,10 +1947,21 @@ impl eframe::App for GerberKitApp {
             self.apply_diff_action(act, &ctx);
         }
 
-        // Import Review modal dialog -> launches parallel background import thread
-        if let Some((plan, mode)) = self.import_dialog.show(&ctx, self.board.as_deref()) {
-            let source_paths = std::mem::take(&mut self.staged_import_paths);
+        // Unified Import modal dialog -> launches parallel background import thread
+        if let Some((plan, mode, source_paths)) =
+            self.import_dialog.show(&ctx, self.board.as_deref())
+        {
             self.start_background_import(plan, mode, source_paths, ctx.clone());
+        }
+
+        if hovering_files && self.board.is_some() && !self.import_dialog.open {
+            paint_drop_overlay(
+                &ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::unique("main_window_drop_overlay"),
+                )),
+                self.last_viewport_rect,
+            );
         }
 
         // Help & startup modals
@@ -1897,6 +1977,29 @@ impl eframe::App for GerberKitApp {
         }
         self.last_frame_was_active = active_now;
     }
+}
+
+/// Paint a translucent drop-zone cue over `rect` while OS files are hovered over the window.
+fn paint_drop_overlay(painter: &egui::Painter, rect: Rect) {
+    let inner = rect.shrink(12.0);
+    painter.rect_filled(
+        inner,
+        egui::CornerRadius::same(10),
+        Color32::from_rgba_unmultiplied(30, 110, 210, 36),
+    );
+    painter.rect_stroke(
+        inner,
+        egui::CornerRadius::same(10),
+        egui::Stroke::new(2.0, Color32::from_rgb(90, 170, 255)),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        inner.center(),
+        egui::Align2::CENTER_CENTER,
+        "Drop files, folders, or .zip archives to import",
+        egui::FontId::proportional(18.0),
+        Color32::WHITE,
+    );
 }
 
 /// Open a file or directory using the OS default handler (Explorer / Finder / xdg-open).

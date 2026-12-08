@@ -12,20 +12,15 @@ impl GerberKitApp {
         if ctx.egui_wants_keyboard_input() || self.settings_dialog.is_capturing_key() {
             return;
         }
-        // Block main-window shortcuts while Welcome or About modal is open
-        // (`egui::Modal::should_close` handles Escape dismissal).
+        // Block main-window shortcuts while Welcome or About modal is open.
         if self.welcome_modal_open || self.about_modal_open {
             return;
         }
         let kb = self.config.keybindings.clone();
 
         // Standard desktop application shortcuts
-        if shortcut_pressed(ctx, "Ctrl+Shift+O") {
-            self.trigger_folder_import();
-            return;
-        }
         if shortcut_pressed(ctx, "Ctrl+O") {
-            self.trigger_file_import();
+            self.open_import_dialog();
             return;
         }
         if shortcut_pressed(ctx, "Ctrl+R")

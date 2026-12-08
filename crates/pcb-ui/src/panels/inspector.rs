@@ -2,12 +2,12 @@
 
 use egui::Color32;
 use pcb_geom::NetlistSpatialIndex;
-use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{
     ApertureShape, Board, LayerDisplay, MountType, NetKind, NetRef, PointNm, PrimitiveKind,
 };
 
 use crate::component::resolve_component_selection;
+use crate::config::UnitsConfig;
 use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 
@@ -27,6 +27,7 @@ pub fn show_inspector_panel(
     overlap_stack: &[(usize, usize)],
     overlap_index: usize,
     netlist_index: Option<&NetlistSpatialIndex>,
+    units: &UnitsConfig,
 ) -> Option<InspectorAction> {
     let mut action = None;
 
@@ -149,23 +150,12 @@ pub fn show_inspector_panel(
                     }
                     if let Some(h) = comp.height_nm {
                         ui.weak("Height");
-                        ui.monospace(format!("{:.3} mm ({:.1} mil)", nm_to_mm(h), nm_to_mil(h)));
+                        ui.monospace(units.format_len(h));
                         ui.end_row();
                     }
                     if let Some(origin) = comp.origin_nm {
                         ui.weak("Origin");
-                        ui.monospace(format!(
-                            "({:.3}, {:.3}) mm",
-                            nm_to_mm(origin.x),
-                            nm_to_mm(origin.y)
-                        ));
-                        ui.end_row();
-                        ui.weak("");
-                        ui.small(format!(
-                            "({:.2}, {:.2}) mil",
-                            nm_to_mil(origin.x),
-                            nm_to_mil(origin.y)
-                        ));
+                        ui.monospace(units.format_point(origin));
                         ui.end_row();
                     }
                 });
@@ -175,10 +165,10 @@ pub fn show_inspector_panel(
             egui::CollapsingHeader::new("Raw Geometry Details")
                 .default_open(false)
                 .show(ui, |ui| {
-                    show_raw_primitive_details(ui, board, layer, prim);
+                    show_raw_primitive_details(ui, board, layer, prim, units);
                 });
         } else {
-            show_raw_primitive_details(ui, board, layer, prim);
+            show_raw_primitive_details(ui, board, layer, prim, units);
         }
 
         // IPC-D-356 Logical Netlist Cross-Reference (enriches RS-274X pads, vias & drills!)
@@ -248,8 +238,8 @@ pub fn show_inspector_panel(
                     }
                     if let Some(h) = ps.hole {
                         ui.small(format!(
-                            "IPC Drill: {:.3} mm ({})",
-                            nm_to_mm(h.diameter_nm),
+                            "IPC Drill: {} ({})",
+                            units.format_len(h.diameter_nm),
                             if h.plated { "PTH" } else { "NPTH" }
                         ));
                     }
@@ -266,6 +256,7 @@ fn show_raw_primitive_details(
     board: &Board,
     layer: &pcb_ir::Layer,
     prim: &pcb_ir::Primitive,
+    units: &UnitsConfig,
 ) {
     // Geometry details
     ui.strong(primitive_kind_title(&prim.kind));
@@ -280,12 +271,12 @@ fn show_raw_primitive_details(
             position,
             transform,
         } => {
-            show_point_row(ui, "Center", *position);
+            show_point_row(ui, "Center", *position, units);
             if let Some(ap) = layer.apertures.get(aperture_id.0 as usize) {
                 ui.label(format!(
                     "Aperture: D{} ({})",
                     ap.d_code,
-                    aperture_summary(&ap.shape)
+                    aperture_summary(&ap.shape, units)
                 ));
             }
             if !transform.is_identity() {
@@ -303,11 +294,11 @@ fn show_raw_primitive_details(
             width_nm,
             cap_style,
         } => {
-            show_point_row(ui, "Start", *start);
-            show_point_row(ui, "End", *end);
+            show_point_row(ui, "Start", *start, units);
+            show_point_row(ui, "End", *end, units);
             let len = (((end.x - start.x) as f64).hypot((end.y - start.y) as f64)).round() as i64;
-            show_dim_row(ui, "Length", len);
-            show_dim_row(ui, "Width", *width_nm);
+            show_dim_row(ui, "Length", len, units);
+            show_dim_row(ui, "Width", *width_nm, units);
             ui.small(format!("Cap: {cap_style:?}"));
         }
         PrimitiveKind::TraceArc {
@@ -318,13 +309,13 @@ fn show_raw_primitive_details(
             full_circle,
             width_nm,
         } => {
-            show_point_row(ui, "Center", *center);
-            show_point_row(ui, "Start", *start);
-            show_point_row(ui, "End", *end);
+            show_point_row(ui, "Center", *center, units);
+            show_point_row(ui, "Start", *start, units);
+            show_point_row(ui, "End", *end, units);
             let r =
                 (((start.x - center.x) as f64).hypot((start.y - center.y) as f64)).round() as i64;
-            show_dim_row(ui, "Radius", r);
-            show_dim_row(ui, "Width", *width_nm);
+            show_dim_row(ui, "Radius", r, units);
+            show_dim_row(ui, "Width", *width_nm, units);
             ui.small(format!(
                 "Direction: {}{}",
                 if *clockwise { "CW" } else { "CCW" },
@@ -334,8 +325,8 @@ fn show_raw_primitive_details(
         PrimitiveKind::Region { contours } => {
             ui.label(format!("Contours: {}", contours.len()));
             if let Some(bb) = pcb_geom::compute_primitive_bbox(prim, layer) {
-                show_dim_row(ui, "BBox W", bb.width() as i64);
-                show_dim_row(ui, "BBox H", bb.height() as i64);
+                show_dim_row(ui, "BBox W", bb.width() as i64, units);
+                show_dim_row(ui, "BBox H", bb.height() as i64, units);
             }
         }
         PrimitiveKind::DrillHit {
@@ -346,8 +337,8 @@ fn show_raw_primitive_details(
             is_backdrill,
             tool_number,
         } => {
-            show_point_row(ui, "Center", *center);
-            show_dim_row(ui, "Finished Dia", *finished_diameter_nm);
+            show_point_row(ui, "Center", *center, units);
+            show_dim_row(ui, "Finished Dia", *finished_diameter_nm, units);
             ui.label(format!(
                 "Plating: {} | Span: {span:?}{}",
                 if *plated {
@@ -368,7 +359,7 @@ fn show_raw_primitive_details(
             span,
             tool_number,
         } => {
-            show_dim_row(ui, "Slot Width", *width_nm);
+            show_dim_row(ui, "Slot Width", *width_nm, units);
             ui.label(format!(
                 "Segments: {} | {} | Span: {span:?}",
                 path.len(),
@@ -384,7 +375,7 @@ fn show_raw_primitive_details(
             transform,
             invert_polarity,
         } => {
-            show_point_row(ui, "Offset", *offset);
+            show_point_row(ui, "Offset", *offset, units);
             ui.small(format!(
                 "Block #{} | invert={invert_polarity} | scale={:.3}× rot={:.1}°",
                 block_id.0,
@@ -404,9 +395,10 @@ fn show_raw_primitive_details(
         }
         if let Some((plus, minus)) = meta.drill_tolerance {
             ui.small(format!(
-                "Tolerance: +{:.3} / -{:.3} mm",
-                nm_to_mm(plus),
-                nm_to_mm(minus)
+                "Tolerance: +{} / -{} {}",
+                units.format_val(plus),
+                units.format_val(minus),
+                units.suffix()
             ));
         }
         match &meta.nets {
@@ -470,6 +462,7 @@ pub fn format_selected_feature_summary(
     board: &Board,
     layer_idx: usize,
     prim_idx: usize,
+    units: &UnitsConfig,
 ) -> Option<String> {
     use std::fmt::Write as _;
 
@@ -508,22 +501,10 @@ pub fn format_selected_feature_summary(
             let _ = writeln!(out, "Rotation: {rot:.2}°");
         }
         if let Some(h) = comp.height_nm {
-            let _ = writeln!(
-                out,
-                "Height: {:.3} mm ({:.1} mil)",
-                nm_to_mm(h),
-                nm_to_mil(h)
-            );
+            let _ = writeln!(out, "Height: {}", units.format_len(h));
         }
         if let Some(origin) = comp.origin_nm {
-            let _ = writeln!(
-                out,
-                "Origin: ({:.4}, {:.4}) mm ({:.2}, {:.2}) mil",
-                nm_to_mm(origin.x),
-                nm_to_mm(origin.y),
-                nm_to_mil(origin.x),
-                nm_to_mil(origin.y)
-            );
+            let _ = writeln!(out, "Origin: {}", units.format_point(origin));
         }
         return Some(out);
     }
@@ -542,20 +523,13 @@ pub fn format_selected_feature_summary(
             position,
             ..
         } => {
-            let _ = writeln!(
-                out,
-                "Center: ({:.4}, {:.4}) mm ({:.2}, {:.2}) mil",
-                nm_to_mm(position.x),
-                nm_to_mm(position.y),
-                nm_to_mil(position.x),
-                nm_to_mil(position.y)
-            );
+            let _ = writeln!(out, "Center: {}", units.format_point(*position));
             if let Some(ap) = layer.apertures.get(aperture_id.0 as usize) {
                 let _ = writeln!(
                     out,
                     "Aperture: D{} ({})",
                     ap.d_code,
-                    aperture_summary(&ap.shape)
+                    aperture_summary(&ap.shape, units)
                 );
             }
         }
@@ -567,18 +541,11 @@ pub fn format_selected_feature_summary(
         } => {
             let _ = writeln!(
                 out,
-                "Start: ({:.4}, {:.4}) mm  End: ({:.4}, {:.4}) mm",
-                nm_to_mm(start.x),
-                nm_to_mm(start.y),
-                nm_to_mm(end.x),
-                nm_to_mm(end.y)
+                "Start: {}  End: {}",
+                units.format_point(*start),
+                units.format_point(*end)
             );
-            let _ = writeln!(
-                out,
-                "Width: {:.4} mm ({:.2} mil)",
-                nm_to_mm(*width_nm),
-                nm_to_mil(*width_nm)
-            );
+            let _ = writeln!(out, "Width: {}", units.format_len(*width_nm));
         }
         PrimitiveKind::TraceArc {
             start,
@@ -590,21 +557,13 @@ pub fn format_selected_feature_summary(
         } => {
             let _ = writeln!(
                 out,
-                "Arc ({}): Start ({:.4}, {:.4}) -> End ({:.4}, {:.4}) Center ({:.4}, {:.4}) mm",
+                "Arc ({}): Start {} -> End {} Center {}",
                 if *clockwise { "CW" } else { "CCW" },
-                nm_to_mm(start.x),
-                nm_to_mm(start.y),
-                nm_to_mm(end.x),
-                nm_to_mm(end.y),
-                nm_to_mm(center.x),
-                nm_to_mm(center.y)
+                units.format_point(*start),
+                units.format_point(*end),
+                units.format_point(*center)
             );
-            let _ = writeln!(
-                out,
-                "Width: {:.4} mm ({:.2} mil)",
-                nm_to_mm(*width_nm),
-                nm_to_mil(*width_nm)
-            );
+            let _ = writeln!(out, "Width: {}", units.format_len(*width_nm));
         }
         PrimitiveKind::Region { contours } => {
             let _ = writeln!(out, "Contours: {}", contours.len());
@@ -616,19 +575,11 @@ pub fn format_selected_feature_summary(
             tool_number,
             ..
         } => {
+            let _ = writeln!(out, "Center: {}", units.format_point(*center));
             let _ = writeln!(
                 out,
-                "Center: ({:.4}, {:.4}) mm ({:.2}, {:.2}) mil",
-                nm_to_mm(center.x),
-                nm_to_mm(center.y),
-                nm_to_mil(center.x),
-                nm_to_mil(center.y)
-            );
-            let _ = writeln!(
-                out,
-                "Finished Dia: {:.4} mm ({:.2} mil) | {}",
-                nm_to_mm(*finished_diameter_nm),
-                nm_to_mil(*finished_diameter_nm),
+                "Finished Dia: {} | {}",
+                units.format_len(*finished_diameter_nm),
                 if *plated { "PTH" } else { "NPTH" }
             );
             if let Some(t) = tool_number {
@@ -644,9 +595,8 @@ pub fn format_selected_feature_summary(
         } => {
             let _ = writeln!(
                 out,
-                "Slot Width: {:.4} mm ({:.2} mil) | Segments: {} | {}",
-                nm_to_mm(*width_nm),
-                nm_to_mil(*width_nm),
+                "Slot Width: {} | Segments: {} | {}",
+                units.format_len(*width_nm),
                 path.len(),
                 if *plated { "PTH" } else { "NPTH" }
             );
@@ -659,10 +609,9 @@ pub fn format_selected_feature_summary(
         } => {
             let _ = writeln!(
                 out,
-                "Block #{} @ ({:.4}, {:.4}) mm",
+                "Block #{} @ {}",
                 block_id.0,
-                nm_to_mm(offset.x),
-                nm_to_mm(offset.y)
+                units.format_point(*offset)
             );
         }
     }
@@ -718,63 +667,55 @@ pub fn primitive_kind_title(kind: &PrimitiveKind) -> &'static str {
     }
 }
 
-pub fn aperture_summary(shape: &ApertureShape) -> String {
+pub fn aperture_summary(shape: &ApertureShape, units: &UnitsConfig) -> String {
     match shape {
         ApertureShape::Circle {
             diameter_nm,
             hole_diameter_nm,
         } => match hole_diameter_nm {
             Some(h) => format!(
-                "Circle Ø{:.3} mm (hole {:.3})",
-                nm_to_mm(*diameter_nm),
-                nm_to_mm(*h)
+                "Circle Ø{} (hole {})",
+                units.format_len(*diameter_nm),
+                units.format_val(*h)
             ),
-            None => format!("Circle Ø{:.3} mm", nm_to_mm(*diameter_nm)),
+            None => format!("Circle Ø{}", units.format_len(*diameter_nm)),
         },
         ApertureShape::Rectangle {
             width_nm,
             height_nm,
             ..
         } => format!(
-            "Rect {:.3}×{:.3} mm",
-            nm_to_mm(*width_nm),
-            nm_to_mm(*height_nm)
+            "Rect {}×{} {}",
+            units.format_val(*width_nm),
+            units.format_val(*height_nm),
+            units.suffix()
         ),
         ApertureShape::Obround {
             width_nm,
             height_nm,
             ..
         } => format!(
-            "Obround {:.3}×{:.3} mm",
-            nm_to_mm(*width_nm),
-            nm_to_mm(*height_nm)
+            "Obround {}×{} {}",
+            units.format_val(*width_nm),
+            units.format_val(*height_nm),
+            units.suffix()
         ),
         ApertureShape::Polygon {
             outer_diameter_nm,
             vertices,
             ..
         } => format!(
-            "Polygon {vertices}v Ø{:.3} mm",
-            nm_to_mm(*outer_diameter_nm)
+            "Polygon {vertices}v Ø{}",
+            units.format_len(*outer_diameter_nm)
         ),
         ApertureShape::Macro(m) => format!("Macro ({} polys)", m.polygons.len()),
     }
 }
 
-fn show_point_row(ui: &mut egui::Ui, label: &str, pt: PointNm) {
-    ui.monospace(format!(
-        "{label}: ({:.3}, {:.3}) mm ({:.1}, {:.1} mil)",
-        nm_to_mm(pt.x),
-        nm_to_mm(pt.y),
-        nm_to_mil(pt.x),
-        nm_to_mil(pt.y)
-    ));
+fn show_point_row(ui: &mut egui::Ui, label: &str, pt: PointNm, units: &UnitsConfig) {
+    ui.monospace(format!("{label}: {}", units.format_point(pt)));
 }
 
-fn show_dim_row(ui: &mut egui::Ui, label: &str, nm: i64) {
-    ui.monospace(format!(
-        "{label}: {:.3} mm ({:.2} mil)",
-        nm_to_mm(nm),
-        nm_to_mil(nm)
-    ));
+fn show_dim_row(ui: &mut egui::Ui, label: &str, nm: i64, units: &UnitsConfig) {
+    ui.monospace(format!("{label}: {}", units.format_len(nm)));
 }

@@ -12,14 +12,13 @@ use pcb_geom::{
     EdgeGapResult, NetlistSpatialIndex, SnapTarget, compute_net_mst, compute_primitive_bbox,
     linearize_contour, normalize_region_contours, regular_polygon_ring,
 };
-use pcb_ir::coords::{nm_to_mil, nm_to_mm};
 use pcb_ir::{
     ApertureShape, ApertureTransform, BBoxNm, Board, CapStyle, ContourSegment, Layer, LayerDisplay,
     PointNm, PolygonNm, Primitive, PrimitiveKind, ResolvedLayer,
 };
 use pcb_render::{BoardRenderer, Camera2D, DiffRenderItem, DiffStyle, RealisticStyle, RenderMode};
 
-use crate::config::{AppearanceConfig, CanvasBackgroundMode, DisplayUnit};
+use crate::config::{AppearanceConfig, CanvasBackgroundMode, DisplayUnit, UnitsConfig};
 
 /// Shared GPU renderer state stored inside `egui_wgpu::CallbackResources`.
 pub struct PcbGpuResource {
@@ -1272,6 +1271,7 @@ pub fn paint_p2p_ruler(
     camera: &Camera2D,
     rect: Rect,
     ppp: f32,
+    units: &UnitsConfig,
 ) {
     let p0 = world_to_screen(start, camera, rect, ppp);
     let p1 = world_to_screen(end, camera, rect, ppp);
@@ -1286,11 +1286,10 @@ pub fn paint_p2p_ruler(
     let angle_deg = (dy_nm as f64).atan2(dx_nm as f64).to_degrees();
 
     let label = format!(
-        "D: {:.3} mm ({:.2} mil) | dX: {:.3} mm, dY: {:.3} mm | {:.1}°",
-        nm_to_mm(dist_nm),
-        nm_to_mil(dist_nm),
-        nm_to_mm(dx_nm),
-        nm_to_mm(dy_nm),
+        "D: {} | dX: {}, dY: {} | {:.1}°",
+        units.format_len(dist_nm),
+        units.format_len(dx_nm),
+        units.format_len(dy_nm),
         angle_deg
     );
     paint_hud_pill(
@@ -1308,6 +1307,7 @@ pub fn paint_edge_gap_ruler(
     camera: &Camera2D,
     rect: Rect,
     ppp: f32,
+    units: &UnitsConfig,
 ) {
     let p0 = world_to_screen(gap.point_a, camera, rect, ppp);
     let p1 = world_to_screen(gap.point_b, camera, rect, ppp);
@@ -1322,13 +1322,9 @@ pub fn paint_edge_gap_ruler(
 
     let gap_nm = gap.gap_nm.round() as i64;
     let label = if gap.overlapping {
-        "Min Edge Gap: 0.000 mm (OVERLAPPING)".to_string()
+        format!("Min Edge Gap: {} (OVERLAPPING)", units.format_len(0))
     } else {
-        format!(
-            "Min Edge Gap: {:.4} mm ({:.2} mil)",
-            nm_to_mm(gap_nm),
-            nm_to_mil(gap_nm)
-        )
+        format!("Min Edge Gap: {}", units.format_len(gap_nm))
     };
     paint_hud_pill(
         painter,
