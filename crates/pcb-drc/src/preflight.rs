@@ -17,10 +17,8 @@ use serde::{Deserialize, Serialize};
 const PROFILE_MARGIN_NM: i64 = 2 * MM_NM;
 /// Maximum bounding-box span of a single painted-pad cluster for `PF012` (5.0 mm).
 const PAINTED_PAD_MAX_SPAN_NM: i128 = 5 * (MM_NM as i128);
-/// Maximum number of painted-pad sample clusters reported per copper layer.
-const MAX_PAINTED_PAD_SAMPLES_PER_LAYER: usize = 20;
-/// Maximum number of `(layer_idx, prim_idx)` highlights attached to a single `PF012` finding.
-const MAX_PAINTED_PAD_HIGHLIGHTS: usize = 200;
+/// Maximum number of painted-pad findings reported per copper layer.
+const MAX_PAINTED_PAD_SAMPLES_PER_LAYER: usize = 10;
 
 /// Severity of a Pre-Flight Audit finding.
 ///
@@ -1031,18 +1029,23 @@ fn detect_painted_pads(
         .iter()
         .enumerate()
         .filter_map(|(i, l)| match l.role {
-            LayerRole::Copper { side, .. } => Some((i, side)),
+            LayerRole::Copper {
+                side: side @ (CopperSide::Top | CopperSide::Bottom),
+                ..
+            } => Some((i, side)),
             _ => None,
         })
         .collect();
 
     copper_layers
         .into_par_iter()
-        .filter_map(|(li, side)| {
+        .flat_map(|(li, side)| {
             let layer = &board.layers[li];
-            let index = spatial_indices.get(li)?;
+            let Some(index) = spatial_indices.get(li) else {
+                return Vec::new();
+            };
             if layer.primitives.len() < 4 || index.is_empty() {
-                return None;
+                return Vec::new();
             }
             let mask_layer_and_idx =
                 match side {
@@ -1113,11 +1116,12 @@ fn extract_compact_seg(layer: &Layer, prim_idx: usize) -> Option<SegInfo> {
     })
 }
 
-/// Returns `true` if `a` and `b` are parallel strokes of equal width that touch or overlap
-/// side-by-side (`0 < d_perp <= width_nm`) and overlap along their direction axis.
-///
-/// Requiring `d_perp <= width_nm` distinguishes genuinely "painted" (stroked-fill) copper
-/// pads from normal parallel signal/bus traces that have an air gap between them.
+/// Returns `true` if `a` and `b` are side-by-side parallel strokes of equal width that:
+/// 1. Are parallel within ~2 degrees,
+/// 2. Are separated perpendicularly by `0.25 * width <= d_perp <= 1.05 * width`
+///    (rejecting both air-gapped bus traces AND near-collinear micro-jogged trace segments), and
+/// 3. Actually overlap longitudinally along `a`'s axis by at least 50% of `min(len_a, len_b)`
+///    (rejecting end-to-end segments of a single trace).
 fn are_parallel_adjacent_strokes(a: SegInfo, b: SegInfo) -> bool {
     if a.width_nm != b.width_nm {
         return false;
@@ -1137,20 +1141,33 @@ fn are_parallel_adjacent_strokes(a: SegInfo, b: SegInfo) -> bool {
 
     // Perpendicular distance squared: ((mx_2 * dy - my_2 * dx) / 2)^2 / len_a^2
     let perp_num = mx_2 * a.dy - my_2 * a.dx;
-    if perp_num == 0 {
-        // Collinear segments — not side-by-side painted strokes
-        return false;
-    }
-    // Painted strokes overlap or touch: d_perp <= width_nm (with 5% tolerance for rounding)
+    let perp_num_sq = perp_num * perp_num;
+    // Require genuine sideways step (0.25 * width <= d_perp <= 1.05 * width)
+    let min_perp = i128::from(a.width_nm) * 25 / 100;
     let max_perp = i128::from(a.width_nm) * 105 / 100;
-    // (perp_num / 2)^2 <= max_perp^2 * len_sq  <=>  perp_num^2 <= 4 * max_perp^2 * len_sq
-    if perp_num * perp_num > 4 * max_perp * max_perp * a.len_sq {
+    if perp_num_sq < 4 * min_perp * min_perp * a.len_sq
+        || perp_num_sq > 4 * max_perp * max_perp * a.len_sq
+    {
         return false;
     }
 
-    // Longitudinal overlap check: midpoint offset along `a` must be <= len_a
-    let para_num = (mx_2 * a.dx + my_2 * a.dy).abs();
-    para_num <= 2 * a.len_sq
+    // True longitudinal overlap along `a`'s direction axis:
+    // Project `b.start` and `b.end` relative to `a.start` onto `(a.dx, a.dy)`.
+    // On `a`'s axis, `a` spans `[0, a.len_sq]`.
+    let p0 = (i128::from(b.start.x) - i128::from(a.start.x)) * a.dx
+        + (i128::from(b.start.y) - i128::from(a.start.y)) * a.dy;
+    let p1 = (i128::from(b.end.x) - i128::from(a.start.x)) * a.dx
+        + (i128::from(b.end.y) - i128::from(a.start.y)) * a.dy;
+    let b_min = p0.min(p1);
+    let b_max = p0.max(p1);
+    let overlap = b_max.min(a.len_sq) - b_min.max(0);
+    if overlap <= 0 {
+        return false;
+    }
+    let b_proj_len = (b_max - b_min).max(1);
+    let min_span = a.len_sq.min(b_proj_len);
+    // Require at least 50% longitudinal overlap of the shorter stroke
+    overlap * 2 >= min_span
 }
 
 fn detect_painted_pads_in_layer(
@@ -1158,15 +1175,14 @@ fn detect_painted_pads_in_layer(
     layer: &Layer,
     index: &LayerSpatialIndex,
     mask_layer_and_idx: Option<(&Layer, &LayerSpatialIndex)>,
-) -> Option<PreflightFinding> {
+) -> Vec<PreflightFinding> {
     let mut visited = vec![false; layer.primitives.len()];
-    let mut sample_centers: Vec<PointNm> = Vec::new();
-    let mut affected_features: Vec<(usize, usize)> = Vec::new();
+    let mut findings: Vec<PreflightFinding> = Vec::new();
     let mut queue: VecDeque<SegInfo> = VecDeque::new();
     let mut cluster_prims: Vec<usize> = Vec::new();
 
     for prim_idx in 0..layer.primitives.len() {
-        if sample_centers.len() >= MAX_PAINTED_PAD_SAMPLES_PER_LAYER {
+        if findings.len() >= MAX_PAINTED_PAD_SAMPLES_PER_LAYER {
             break;
         }
         if visited[prim_idx] {
@@ -1233,38 +1249,25 @@ fn detect_painted_pads_in_layer(
             }
         }
 
-        sample_centers.push(cluster_bbox.center());
-        for &pi in &cluster_prims {
-            if affected_features.len() < MAX_PAINTED_PAD_HIGHLIGHTS {
-                affected_features.push((layer_idx, pi));
-            }
-        }
+        let affected_features: Vec<(usize, usize)> =
+            cluster_prims.iter().map(|&pi| (layer_idx, pi)).collect();
+        let stroke_count = cluster_prims.len();
+        findings.push(PreflightFinding {
+            rule_id: PreflightRuleId::PF012PaintedPadsDetected,
+            severity: PreflightSeverity::Info,
+            title: format!("Painted (stroked) pad detected ({})", layer.name),
+            detail: format!(
+                "Compact cluster of {stroke_count} side-by-side parallel strokes resembling a legacy painted pad instead of a flashed aperture."
+            ),
+            layer_idx: Some(layer_idx),
+            file: Some(layer.source_filename.clone()),
+            location_nm: Some(cluster_bbox.center()),
+            affected_features,
+            quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx }),
+        });
     }
 
-    if sample_centers.is_empty() {
-        return None;
-    }
-
-    let count = sample_centers.len();
-    let capped_note = if count >= MAX_PAINTED_PAD_SAMPLES_PER_LAYER {
-        format!("{count}+")
-    } else {
-        count.to_string()
-    };
-
-    Some(PreflightFinding {
-        rule_id: PreflightRuleId::PF012PaintedPadsDetected,
-        severity: PreflightSeverity::Info,
-        title: format!("Painted (stroked) pads detected ({})", layer.name),
-        detail: format!(
-            "Found {capped_note} compact parallel-stroke cluster(s) resembling legacy painted pads instead of flashed apertures."
-        ),
-        layer_idx: Some(layer_idx),
-        file: Some(layer.source_filename.clone()),
-        location_nm: Some(sample_centers[0]),
-        affected_features,
-        quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx }),
-    })
+    findings
 }
 
 #[cfg(test)]
@@ -1993,5 +1996,62 @@ mod tests {
         assert_eq!(report.findings[0].severity, PreflightSeverity::Error);
         assert_eq!(report.findings[1].severity, PreflightSeverity::Warning);
         assert_eq!(report.findings[2].severity, PreflightSeverity::Info);
+    }
+
+    #[test]
+    fn pf012_ignores_end_to_end_micro_jogged_trace() {
+        let mut board = make_valid_2layer_board();
+        // 4 end-to-end segments along Y with 1-4 um X micro-jogs (a single straight trace, not painted strokes)
+        let segs = [
+            (43_650_000, 26_230_000, 43_650_000, 25_869_300),
+            (43_649_000, 25_868_300, 43_649_000, 25_516_300),
+            (43_647_500, 25_514_800, 43_647_500, 25_430_900),
+            (43_643_000, 25_426_400, 43_643_000, 25_411_400),
+        ];
+        for (i, &(x0, y0, x1, y1)) in segs.iter().enumerate() {
+            board.layers[0].primitives.push(Primitive {
+                polarity: Polarity::Dark,
+                draw_order: 20 + i as u32,
+                meta_id: MetaId::NONE,
+                kind: PrimitiveKind::TraceSegment {
+                    start: PointNm::new(x0, y0),
+                    end: PointNm::new(x1, y1),
+                    width_nm: 78_000,
+                    cap_style: CapStyle::Round,
+                },
+            });
+        }
+        let sm_idx = board
+            .layers
+            .iter()
+            .position(|l| {
+                matches!(
+                    l.role,
+                    LayerRole::SolderMask {
+                        side: Side::Top,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        board.layers[sm_idx].primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 50,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: PointNm::new(43_650_000, 25_800_000),
+                transform: ApertureTransform::IDENTITY,
+            },
+        });
+
+        let report = run_with_indices(&board);
+        assert!(
+            !report
+                .findings
+                .iter()
+                .any(|f| f.rule_id == PreflightRuleId::PF012PaintedPadsDetected),
+            "End-to-end micro-jogged trace should not trigger PF012"
+        );
     }
 }

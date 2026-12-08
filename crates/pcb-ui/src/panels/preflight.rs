@@ -218,7 +218,7 @@ pub(crate) fn show_preflight_banner(
     action
 }
 
-/// Compact clickable status-bar pill (`Pre-Flight: OK` or `Pre-Flight: 1E 2W`).
+/// Compact clickable status-bar pill (`Pre-Flight: OK`, `Pre-Flight: OK · 1I`, or `Pre-Flight: 1E 2W`).
 pub(crate) fn show_preflight_status_pill(
     ui: &mut egui::Ui,
     report: &PreflightReport,
@@ -226,14 +226,21 @@ pub(crate) fn show_preflight_status_pill(
 ) -> egui::Response {
     let dark = ui.visuals().dark_mode;
     let (label, color) = if report.is_clean() {
-        (
-            "Pre-Flight: OK".to_owned(),
-            if dark {
-                Color32::from_rgb(100, 220, 140)
-            } else {
-                Color32::from_rgb(21, 128, 61)
-            },
-        )
+        if report.info_count > 0 {
+            (
+                format!("Pre-Flight: OK · {}I", report.info_count),
+                severity_color(PreflightSeverity::Info, dark),
+            )
+        } else {
+            (
+                "Pre-Flight: OK".to_owned(),
+                if dark {
+                    Color32::from_rgb(100, 220, 140)
+                } else {
+                    Color32::from_rgb(21, 128, 61)
+                },
+            )
+        }
     } else {
         let mut parts = Vec::new();
         if report.error_count > 0 {
@@ -241,6 +248,9 @@ pub(crate) fn show_preflight_status_pill(
         }
         if report.warning_count > 0 {
             parts.push(format!("{}W", report.warning_count));
+        }
+        if report.info_count > 0 {
+            parts.push(format!("{}I", report.info_count));
         }
         let col = if report.error_count > 0 {
             severity_color(PreflightSeverity::Error, dark)
