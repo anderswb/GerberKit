@@ -7,8 +7,8 @@ use egui::{Color32, CornerRadius, Key, Margin, Modifiers};
 use crate::config::{
     AppearanceConfig, CanvasBackgroundMode, DefaultDiffPalette, DefaultMaskColor,
     DefaultRenderMode, DefaultSilkscreenColor, DefaultSurfaceFinish, DisplayUnit, FitMode,
-    KeybindingsConfig, LayerColorsConfig, PanMode, ThemeMode, UnitsConfig, UserConfig,
-    ViewportConfig,
+    InputDeviceMode, KeybindingsConfig, LayerColorsConfig, PanMode, ThemeMode, UnitsConfig,
+    UserConfig, ViewportConfig,
 };
 use crate::icons::{Icon, sidebar_icon_button};
 use crate::viewport::paint_canvas_background;
@@ -59,6 +59,7 @@ pub enum KeybindingField {
     FlipView,
     ToggleGrid,
     ToggleRealistic,
+    RoamHold,
     RulerToggle,
     RulerCycleMode,
     CycleOverlapNext,
@@ -69,11 +70,12 @@ pub enum KeybindingField {
 }
 
 impl KeybindingField {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::FitView,
         Self::FlipView,
         Self::ToggleGrid,
         Self::ToggleRealistic,
+        Self::RoamHold,
         Self::RulerToggle,
         Self::RulerCycleMode,
         Self::CycleOverlapNext,
@@ -89,6 +91,7 @@ impl KeybindingField {
             Self::FlipView => "Flip View (Top / Bottom)",
             Self::ToggleGrid => "Toggle Grid",
             Self::ToggleRealistic => "Toggle Realistic 2D / X-Ray",
+            Self::RoamHold => "Hold to Camera Roam",
             Self::RulerToggle => "Toggle Ruler (Point-to-Point)",
             Self::RulerCycleMode => "Cycle Ruler Mode (P2P / Edge Gap)",
             Self::CycleOverlapNext => "Cycle Overlapping Hits (Next)",
@@ -105,6 +108,7 @@ impl KeybindingField {
             Self::FlipView => &kb.flip_view,
             Self::ToggleGrid => &kb.toggle_grid,
             Self::ToggleRealistic => &kb.toggle_realistic,
+            Self::RoamHold => &kb.roam_hold,
             Self::RulerToggle => &kb.ruler_toggle,
             Self::RulerCycleMode => &kb.ruler_cycle_mode,
             Self::CycleOverlapNext => &kb.cycle_overlap_next,
@@ -121,6 +125,7 @@ impl KeybindingField {
             Self::FlipView => &mut kb.flip_view,
             Self::ToggleGrid => &mut kb.toggle_grid,
             Self::ToggleRealistic => &mut kb.toggle_realistic,
+            Self::RoamHold => &mut kb.roam_hold,
             Self::RulerToggle => &mut kb.ruler_toggle,
             Self::RulerCycleMode => &mut kb.ruler_cycle_mode,
             Self::CycleOverlapNext => &mut kb.cycle_overlap_next,
@@ -538,10 +543,37 @@ fn show_general_tab(
 fn show_navigation_tab(ui: &mut egui::Ui, vp: &mut ViewportConfig) {
     ui.heading("Navigation");
 
-    settings_card(ui, "Middle-Button Pan Mode", |ui| {
-        ui.weak("Only the middle mouse button (center button) pans the canvas.");
+    settings_card(ui, "Input Device & Trackpad", |ui| {
+        ui.radio_value(
+            &mut vp.input_device,
+            InputDeviceMode::Mouse,
+            "Mouse (Default)",
+        );
+        ui.indent("input_mouse_desc", |ui| {
+            ui.weak(
+                "Scroll wheel zooms at cursor; middle mouse button pans. Pinch or Ctrl+Scroll also zooms at cursor.",
+            );
+        });
         ui.add_space(4.0);
 
+        ui.radio_value(&mut vp.input_device, InputDeviceMode::Trackpad, "Trackpad");
+        ui.indent("input_trackpad_desc", |ui| {
+            ui.weak(
+                "Two-finger scroll pans smoothly in 2D; two-finger pinch or Ctrl+Scroll zooms at cursor.",
+            );
+        });
+        ui.add_space(6.0);
+
+        ui.checkbox(
+            &mut vp.right_drag_pan,
+            "Right-drag to pan canvas (short right-click remains free for context menus)",
+        );
+        ui.weak(
+            "Tip: Hold Space (configurable in Keybindings) over the canvas for Camera Roam without a middle button, or use Arrow keys (Shift+Arrow for fast pan).",
+        );
+    });
+
+    settings_card(ui, "Middle-Button Pan Mode", |ui| {
         ui.radio_value(
             &mut vp.pan_mode,
             PanMode::CameraRoam,
@@ -563,20 +595,20 @@ fn show_navigation_tab(ui: &mut egui::Ui, vp: &mut ViewportConfig) {
     });
 
     settings_card(ui, "Sensitivity & Viewport Defaults", |ui| {
-        let is_roam = vp.pan_mode == PanMode::CameraRoam;
         egui::Grid::new("settings_nav_grid")
             .num_columns(2)
             .min_col_width(150.0)
             .spacing([16.0, 8.0])
             .show(ui, |ui| {
                 ui.label("Roam Sensitivity:");
-                ui.add_enabled(
-                    is_roam,
+                ui.add(
                     egui::Slider::new(&mut vp.roam_sensitivity, 0.5..=10.0)
                         .fixed_decimals(2)
                         .suffix("×"),
                 )
-                .on_disabled_hover_text("Canvas Drag always moves 1:1 with the cursor (1.0×).");
+                .on_hover_text(
+                    "Applies to Middle-Button Camera Roam and Hold-Key Camera Roam (Canvas Drag and Right-Drag always move 1:1).",
+                );
                 ui.end_row();
 
                 ui.label("Zoom Sensitivity:");

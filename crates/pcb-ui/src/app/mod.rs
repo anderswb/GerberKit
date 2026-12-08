@@ -24,7 +24,7 @@ use pcb_render::{
 };
 
 use crate::component::{expand_selection_group, resolve_component_selection};
-use crate::config::{DisplayUnit, FitMode, PanMode, ThemeMode, UserConfig};
+use crate::config::{DisplayUnit, FitMode, InputDeviceMode, PanMode, ThemeMode, UserConfig};
 use crate::diff_mode::{
     DiffSessionState, DiffUiAction, SnapAlignState, show_changes_drawer, show_diff_controls_bar,
     show_diff_layers_panel, show_drill_diff_panel,
@@ -62,11 +62,20 @@ enum RulerMode {
     MinEdgeGap,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoamTrigger {
+    MiddleMouse,
+    Key,
+}
+
 #[derive(Debug, Default)]
 struct RoamPanState {
     active: bool,
-    /// Pointer position (in egui logical points) where MMB was pressed so we can restore it on release.
+    trigger: Option<RoamTrigger>,
+    /// Pointer position (in egui logical points) where roam began so we can restore it on release.
     anchor_pos: Option<Pos2>,
+    /// Whether any pointer motion occurred during this roam session.
+    moved: bool,
 }
 
 struct CompletedImport {
@@ -639,13 +648,51 @@ impl GerberKitApp {
     }
 
     fn zoom_viewport(&mut self, factor: f64) {
+        self.zoom_viewport_at(factor, None);
+    }
+
+    fn zoom_viewport_at(&mut self, factor: f64, anchor: Option<Pos2>) {
         if self.board.is_none() {
             return;
         }
-        let w_px = (self.last_viewport_rect.width() * self.last_ppp).max(1.0) as f64;
-        let h_px = (self.last_viewport_rect.height() * self.last_ppp).max(1.0) as f64;
-        self.camera
-            .zoom_at(factor, w_px * 0.5, h_px * 0.5, w_px, h_px);
+        let rect = self.last_viewport_rect;
+        let ppp = self.last_ppp;
+        let w_px = (rect.width() * ppp).max(1.0) as f64;
+        let h_px = (rect.height() * ppp).max(1.0) as f64;
+        let (sx, sy) = match anchor {
+            Some(pos) if rect.contains(pos) => (
+                ((pos.x - rect.left()) * ppp) as f64,
+                ((pos.y - rect.top()) * ppp) as f64,
+            ),
+            _ => (w_px * 0.5, h_px * 0.5),
+        };
+        self.camera.zoom_at(factor, sx, sy, w_px, h_px);
+    }
+
+    fn pan_viewport_fraction(&mut self, dx_frac: f64, dy_frac: f64) {
+        if self.board.is_none() {
+            return;
+        }
+        let rect = self.last_viewport_rect;
+        let ppp = self.last_ppp;
+        let w_px = (rect.width() * ppp).max(1.0) as f64;
+        let h_px = (rect.height() * ppp).max(1.0) as f64;
+        let flip = if self.camera.flipped_x { -1.0 } else { 1.0 };
+        self.camera.center_x_nm += dx_frac * w_px * self.camera.nm_per_pixel * flip;
+        self.camera.center_y_nm += dy_frac * h_px * self.camera.nm_per_pixel;
+    }
+
+    fn toggle_input_device(&mut self) {
+        self.config.viewport.input_device = match self.config.viewport.input_device {
+            InputDeviceMode::Mouse => InputDeviceMode::Trackpad,
+            InputDeviceMode::Trackpad => InputDeviceMode::Mouse,
+        };
+        let _ = self.config.save();
+        let msg = match self.config.viewport.input_device {
+            InputDeviceMode::Mouse => "Input Mode: Mouse (scroll zooms)",
+            InputDeviceMode::Trackpad => "Input Mode: Trackpad (2-finger scroll pans, pinch zooms)",
+        };
+        self.show_toast(msg);
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context, theme: ThemeMode) {
@@ -763,9 +810,11 @@ impl GerberKitApp {
             || self.import_dialog.open
     }
 
-    fn begin_camera_roam(&mut self, ctx: &egui::Context, anchor_pos: Pos2) {
+    fn begin_camera_roam(&mut self, ctx: &egui::Context, anchor_pos: Pos2, trigger: RoamTrigger) {
         self.roam_pan.active = true;
+        self.roam_pan.trigger = Some(trigger);
         self.roam_pan.anchor_pos = Some(anchor_pos);
+        self.roam_pan.moved = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorVisible(false));
         #[cfg(target_os = "windows")]
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(
@@ -780,6 +829,8 @@ impl GerberKitApp {
             return;
         }
         self.roam_pan.active = false;
+        self.roam_pan.trigger = None;
+        self.roam_pan.moved = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::CursorGrab(egui::CursorGrab::None));
         if restore_cursor && let Some(anchor) = self.roam_pan.anchor_pos.take() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(anchor));
@@ -1381,6 +1432,19 @@ impl GerberKitApp {
                         DisplayUnit::Mm => DisplayUnit::Mil,
                         DisplayUnit::Mil => DisplayUnit::Mm,
                     };
+                }
+                ui.separator();
+                if ui
+                    .button(match self.config.viewport.input_device {
+                        InputDeviceMode::Mouse => "Input: Mouse",
+                        InputDeviceMode::Trackpad => "Input: Trackpad",
+                    })
+                    .on_hover_text(
+                        "Click to switch between Mouse (scroll zooms) and Trackpad (2-finger scroll pans, pinch zooms)",
+                    )
+                    .clicked()
+                {
+                    self.toggle_input_device();
                 }
                 ui.separator();
                 ui.label(match (self.render_mode, self.camera.flipped_x) {
@@ -2038,7 +2102,16 @@ impl GerberKitApp {
                 let response = ui.allocate_rect(rect, Sense::click_and_drag());
 
                 // Safety invariant: always exit Camera Roam if window loses focus, modal opens,
-                // pan mode switched away, or Middle Mouse Button is released.
+                // or the active trigger (Middle Mouse Button or Roam Hold key) is released.
+                let roam_binding = self.config.keybindings.roam_hold.clone();
+                let can_use_roam_key = !ctx.egui_wants_keyboard_input()
+                    && !self.any_modal_open()
+                    && !self.settings_dialog.is_capturing_key();
+                let roam_key_pressed =
+                    can_use_roam_key && shortcuts::shortcut_pressed(&ctx, &roam_binding);
+                let roam_key_down =
+                    can_use_roam_key && shortcuts::binding_key_down(&ctx, &roam_binding);
+
                 let (window_focused, mmb_down, mmb_pressed, raw_mouse_delta) = ctx.input(|i| {
                     let mut raw = egui::Vec2::ZERO;
                     for ev in &i.events {
@@ -2053,13 +2126,33 @@ impl GerberKitApp {
                         raw,
                     )
                 });
-                if self.roam_pan.active
-                    && (!window_focused
-                        || !mmb_down
-                        || self.any_modal_open()
-                        || self.config.viewport.pan_mode != PanMode::CameraRoam)
-                {
-                    self.end_camera_roam(&ctx, window_focused);
+                if self.roam_pan.active {
+                    let should_exit = match self.roam_pan.trigger {
+                        Some(RoamTrigger::MiddleMouse) => {
+                            !window_focused
+                                || !mmb_down
+                                || self.any_modal_open()
+                                || self.config.viewport.pan_mode != PanMode::CameraRoam
+                        }
+                        Some(RoamTrigger::Key) => {
+                            !window_focused || !roam_key_down || !can_use_roam_key
+                        }
+                        None => true,
+                    };
+                    if should_exit {
+                        let was_unmoved_space_tap = self.roam_pan.trigger == Some(RoamTrigger::Key)
+                            && !self.roam_pan.moved
+                            && !roam_key_down
+                            && roam_binding.eq_ignore_ascii_case("Space");
+                        self.end_camera_roam(&ctx, window_focused);
+                        // In Diff Mode, a quick Space tap (no pointer motion) blinks Old <-> New.
+                        if was_unmoved_space_tap && let Some(session) = &mut self.diff_session {
+                            session.auto_blink_hz = None;
+                            let next_new = !session.style.blink_override.unwrap_or(false);
+                            session.blink_show_new = next_new;
+                            session.style.blink_override = Some(next_new);
+                        }
+                    }
                 }
 
                 // Cursor world tracking + magnetic snap preview for P2P ruler (paused during Camera Roam)
@@ -2116,60 +2209,92 @@ impl GerberKitApp {
                     }
                 }
 
-                // Smooth cursor-centered scroll zoom
+                // Smooth cursor-centered zoom (pinch / Ctrl+scroll in all modes; scroll wheel in Mouse mode)
+                // and 2-finger scroll panning in Trackpad mode.
+                let flip = if self.camera.flipped_x { -1.0 } else { 1.0 };
                 if !self.roam_pan.active && response.hovered() {
-                    let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
-                    if scroll_y.abs() > 0.01
+                    let (pinch_zoom, scroll_delta) =
+                        ui.input(|i| (i.zoom_delta() as f64, i.smooth_scroll_delta));
+                    if (pinch_zoom - 1.0).abs() > 1e-4
                         && let Some(pointer) = response.hover_pos()
                     {
-                        let sens = self.config.viewport.zoom_sensitivity.clamp(1.02, 2.0) as f64;
-                        let dir = if self.config.viewport.invert_scroll_zoom {
-                            -1.0
-                        } else {
-                            1.0
-                        };
-                        let factor = sens.powf((scroll_y as f64 / 40.0) * dir);
                         let sx = ((pointer.x - rect.left()) * ppp) as f64;
                         let sy = ((pointer.y - rect.top()) * ppp) as f64;
                         let w_px = (rect.width() * ppp).max(1.0) as f64;
                         let h_px = (rect.height() * ppp).max(1.0) as f64;
-                        self.camera.zoom_at(factor, sx, sy, w_px, h_px);
+                        self.camera.zoom_at(pinch_zoom, sx, sy, w_px, h_px);
+                    } else {
+                        match self.config.viewport.input_device {
+                            InputDeviceMode::Mouse => {
+                                let scroll_y = scroll_delta.y;
+                                if scroll_y.abs() > 0.01
+                                    && let Some(pointer) = response.hover_pos()
+                                {
+                                    let sens =
+                                        self.config.viewport.zoom_sensitivity.clamp(1.02, 2.0)
+                                            as f64;
+                                    let dir = if self.config.viewport.invert_scroll_zoom {
+                                        -1.0
+                                    } else {
+                                        1.0
+                                    };
+                                    let factor = sens.powf((scroll_y as f64 / 40.0) * dir);
+                                    let sx = ((pointer.x - rect.left()) * ppp) as f64;
+                                    let sy = ((pointer.y - rect.top()) * ppp) as f64;
+                                    let w_px = (rect.width() * ppp).max(1.0) as f64;
+                                    let h_px = (rect.height() * ppp).max(1.0) as f64;
+                                    self.camera.zoom_at(factor, sx, sy, w_px, h_px);
+                                }
+                            }
+                            InputDeviceMode::Trackpad => {
+                                if scroll_delta.x.abs() > 0.01 || scroll_delta.y.abs() > 0.01 {
+                                    self.camera.center_x_nm -= (scroll_delta.x * ppp) as f64
+                                        * self.camera.nm_per_pixel
+                                        * flip;
+                                    self.camera.center_y_nm +=
+                                        (scroll_delta.y * ppp) as f64 * self.camera.nm_per_pixel;
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Pan: Middle Mouse Button ONLY in all modes
-                let flip = if self.camera.flipped_x { -1.0 } else { 1.0 };
-                match self.config.viewport.pan_mode {
-                    PanMode::CameraRoam => {
-                        if !self.roam_pan.active
-                            && mmb_pressed
-                            && !self.any_modal_open()
-                            && let Some(pointer) = response.hover_pos()
-                        {
-                            self.begin_camera_roam(&ctx, pointer);
-                        } else if self.roam_pan.active && raw_mouse_delta != egui::Vec2::ZERO {
-                            let roam_sens =
-                                self.config.viewport.roam_sensitivity.clamp(0.5, 10.0) as f64;
-                            let scale = self.camera.nm_per_pixel * roam_sens;
-                            // Camera Roam: moving mouse up (-y) moves view up (+center_y);
-                            // moving mouse right (+x) moves view right (+center_x, flipped when bottom view).
-                            self.camera.center_x_nm += raw_mouse_delta.x as f64 * scale * flip;
-                            self.camera.center_y_nm -= raw_mouse_delta.y as f64 * scale;
-                            #[cfg(target_os = "windows")]
-                            ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(
-                                rect.center(),
-                            ));
-                        }
-                    }
-                    PanMode::CanvasDrag => {
-                        // Canvas Drag always moves 1:1 with the cursor (1.0x).
-                        if response.dragged_by(egui::PointerButton::Middle) {
-                            let delta = response.drag_delta();
-                            self.camera.center_x_nm -=
-                                (delta.x * ppp) as f64 * self.camera.nm_per_pixel * flip;
-                            self.camera.center_y_nm +=
-                                (delta.y * ppp) as f64 * self.camera.nm_per_pixel;
-                        }
+                // Pan: Hold-Key Camera Roam, Middle Mouse Button (CameraRoam / CanvasDrag), and Right-Drag Pan
+                if !self.roam_pan.active
+                    && roam_key_pressed
+                    && response.hovered()
+                    && let Some(pointer) = response.hover_pos()
+                {
+                    self.begin_camera_roam(&ctx, pointer, RoamTrigger::Key);
+                } else if !self.roam_pan.active
+                    && self.config.viewport.pan_mode == PanMode::CameraRoam
+                    && mmb_pressed
+                    && !self.any_modal_open()
+                    && let Some(pointer) = response.hover_pos()
+                {
+                    self.begin_camera_roam(&ctx, pointer, RoamTrigger::MiddleMouse);
+                } else if self.roam_pan.active && raw_mouse_delta != egui::Vec2::ZERO {
+                    self.roam_pan.moved = true;
+                    let roam_sens = self.config.viewport.roam_sensitivity.clamp(0.5, 10.0) as f64;
+                    let scale = self.camera.nm_per_pixel * roam_sens;
+                    // Camera Roam: moving mouse up (-y) moves view up (+center_y);
+                    // moving mouse right (+x) moves view right (+center_x, flipped when bottom view).
+                    self.camera.center_x_nm += raw_mouse_delta.x as f64 * scale * flip;
+                    self.camera.center_y_nm -= raw_mouse_delta.y as f64 * scale;
+                    #[cfg(target_os = "windows")]
+                    ctx.send_viewport_cmd(egui::ViewportCommand::CursorPosition(rect.center()));
+                } else if !self.roam_pan.active {
+                    let mmb_drag = self.config.viewport.pan_mode == PanMode::CanvasDrag
+                        && response.dragged_by(egui::PointerButton::Middle);
+                    let rmb_drag = self.config.viewport.right_drag_pan
+                        && response.dragged_by(egui::PointerButton::Secondary);
+                    if mmb_drag || rmb_drag {
+                        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                        let delta = response.drag_delta();
+                        self.camera.center_x_nm -=
+                            (delta.x * ppp) as f64 * self.camera.nm_per_pixel * flip;
+                        self.camera.center_y_nm +=
+                            (delta.y * ppp) as f64 * self.camera.nm_per_pixel;
                     }
                 }
 
@@ -2538,6 +2663,9 @@ impl GerberKitApp {
                 }
                 PaletteAction::OpenSettings => {
                     self.settings_dialog.open = true;
+                }
+                PaletteAction::ToggleInputDevice => {
+                    self.toggle_input_device();
                 }
                 PaletteAction::SelectNet(ni) => {
                     self.selected_net = Some(ni);

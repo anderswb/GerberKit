@@ -1,6 +1,6 @@
 //! Modal dialogs: Keyboard Shortcuts, First-Run Welcome, and About GerberKit.
 
-use crate::config::{PanMode, UserConfig};
+use crate::config::{InputDeviceMode, PanMode, UserConfig};
 use crate::icons::app_logo;
 
 use super::GerberKitApp;
@@ -39,6 +39,24 @@ impl GerberKitApp {
         let mut open = self.shortcuts_modal_open;
         let mut open_settings = false;
         let pan_mode = self.config.viewport.pan_mode;
+        let input_device = self.config.viewport.input_device;
+        let right_drag_pan = self.config.viewport.right_drag_pan;
+        let roam_hold_label = format!("Hold {} (Camera Roam)", kb.roam_hold);
+        let overlap_label = format!("{} / {}", kb.cycle_overlap_next, kb.cycle_overlap_prev);
+        let zoom_label = match input_device {
+            InputDeviceMode::Mouse => "+ / - / Scroll / Pinch",
+            InputDeviceMode::Trackpad => "+ / - / Pinch / Ctrl+Scroll",
+        };
+        let pan_mouse_label = match pan_mode {
+            PanMode::CameraRoam => "Hold Middle Mouse (Camera Roam)",
+            PanMode::CanvasDrag => "Middle Mouse Drag (Canvas Drag)",
+        };
+        let pan_alt_label = match (input_device, right_drag_pan) {
+            (InputDeviceMode::Trackpad, true) => "2-Finger Scroll / Right-Drag",
+            (InputDeviceMode::Trackpad, false) => "2-Finger Scroll",
+            (InputDeviceMode::Mouse, true) => "Right-Drag",
+            (InputDeviceMode::Mouse, false) => "Disabled (enable in Settings)",
+        };
 
         let mut render_contents = |ui: &mut egui::Ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
@@ -57,27 +75,21 @@ impl GerberKitApp {
                             ("Copy Selected Feature", "Ctrl+C"),
                             ("Open Settings", "Ctrl+,"),
                             ("Fit Board to View", &kb.fit_view),
-                            ("Zoom In / Out", "+ / -"),
+                            ("Zoom In / Out (at cursor)", zoom_label),
                             ("Flip View (Top / Bottom)", &kb.flip_view),
                             ("Toggle Realistic 2D / X-Ray", &kb.toggle_realistic),
                             ("Toggle Grid", &kb.toggle_grid),
                             ("Toggle Ruler (P2P)", &kb.ruler_toggle),
                             ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
-                            (
-                                "Cycle Overlapping Hits",
-                                &format!("{} / {}", kb.cycle_overlap_next, kb.cycle_overlap_prev),
-                            ),
+                            ("Cycle Overlapping Hits", &overlap_label),
                             ("Toggle Layer 1–9", "1 – 9"),
                             ("Toggle Left Drawer", "Ctrl+B"),
                             ("Toggle Diagnostics", "Ctrl+J"),
                             ("Clear Selection / Close Popup", &kb.cancel),
-                            (
-                                "Pan Canvas",
-                                match pan_mode {
-                                    PanMode::CameraRoam => "Hold Middle Mouse (Camera Roam)",
-                                    PanMode::CanvasDrag => "Middle Mouse Drag (Canvas Drag)",
-                                },
-                            ),
+                            ("Pan Canvas (Middle Button)", pan_mouse_label),
+                            ("Pan Canvas (Roam Key)", &roam_hold_label),
+                            ("Pan Canvas (Trackpad / Right-Drag)", pan_alt_label),
+                            ("Pan Canvas (Keyboard)", "Arrow Keys (Shift = Fast)"),
                         ];
                         for &(action, keys) in rows {
                             ui.label(action);

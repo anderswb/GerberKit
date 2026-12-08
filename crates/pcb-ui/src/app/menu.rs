@@ -2,7 +2,7 @@
 
 use pcb_render::{DiffViewMode, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 
-use crate::config::{DisplayUnit, ThemeMode};
+use crate::config::{DisplayUnit, InputDeviceMode, ThemeMode};
 use crate::panels::{LayerPanelAction, LayerPreset, ToolHighlight, layer_preset_available};
 
 use super::{GerberKitApp, LeftTab, RulerMode};
@@ -235,6 +235,31 @@ impl GerberKitApp {
                             &mut self.config.units.primary,
                             DisplayUnit::Mil,
                             "Mils (mil)",
+                        )
+                        .clicked()
+                    {
+                        let _ = self.config.save();
+                        ui.close();
+                    }
+                });
+
+                ui.menu_button("Input Device", |ui| {
+                    if ui
+                        .radio_value(
+                            &mut self.config.viewport.input_device,
+                            InputDeviceMode::Mouse,
+                            "Mouse (Scroll Zooms)",
+                        )
+                        .clicked()
+                    {
+                        let _ = self.config.save();
+                        ui.close();
+                    }
+                    if ui
+                        .radio_value(
+                            &mut self.config.viewport.input_device,
+                            InputDeviceMode::Trackpad,
+                            "Trackpad (2-Finger Scroll Pans)",
                         )
                         .clicked()
                     {

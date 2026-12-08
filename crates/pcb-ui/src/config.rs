@@ -33,6 +33,16 @@ pub enum ThemeMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum InputDeviceMode {
+    /// Desktop 3-button mouse: scroll wheel zooms at cursor, middle button pans.
+    #[default]
+    Mouse,
+    /// Laptop trackpad: two-finger scroll pans in 2D, pinch or Ctrl+scroll zooms at cursor.
+    Trackpad,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PanMode {
     /// Hold Middle Mouse Button to lock & hide cursor and roam the camera continuously.
     #[default]
@@ -222,6 +232,7 @@ pub struct KeybindingsConfig {
     pub flip_view: String,
     pub toggle_grid: String,
     pub toggle_realistic: String,
+    pub roam_hold: String,
     pub ruler_toggle: String,
     pub ruler_cycle_mode: String,
     pub cycle_overlap_next: String,
@@ -238,6 +249,7 @@ impl Default for KeybindingsConfig {
             flip_view: "V".into(),
             toggle_grid: "G".into(),
             toggle_realistic: "R".into(),
+            roam_hold: "Space".into(),
             ruler_toggle: "M".into(),
             ruler_cycle_mode: "Shift+M".into(),
             cycle_overlap_next: "Tab".into(),
@@ -350,6 +362,8 @@ pub enum FitMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ViewportConfig {
+    pub input_device: InputDeviceMode,
+    pub right_drag_pan: bool,
     pub pan_mode: PanMode,
     #[serde(alias = "pan_sensitivity")]
     pub roam_sensitivity: f32,
@@ -364,6 +378,8 @@ pub struct ViewportConfig {
 impl Default for ViewportConfig {
     fn default() -> Self {
         Self {
+            input_device: InputDeviceMode::Mouse,
+            right_drag_pan: true,
             pan_mode: PanMode::CameraRoam,
             roam_sensitivity: 4.0,
             zoom_sensitivity: 1.15,
@@ -670,7 +686,10 @@ mod tests {
         let decoded: UserConfig = toml::from_str(&encoded).expect("deserialize config");
         assert!(decoded.show_welcome_on_startup);
         assert_eq!(decoded.keybindings.fit_view, "F");
+        assert_eq!(decoded.keybindings.roam_hold, "Space");
         assert_eq!(decoded.units.primary, DisplayUnit::Mm);
+        assert_eq!(decoded.viewport.input_device, InputDeviceMode::Mouse);
+        assert!(decoded.viewport.right_drag_pan);
         assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);
         assert_eq!(decoded.viewport.fit_mode, FitMode::VisibleLayers);
         assert!((decoded.viewport.roam_sensitivity - 4.0).abs() < 1e-6);
@@ -708,6 +727,9 @@ default_layer_opacity = 0.75
         assert!(decoded.show_welcome_on_startup);
         assert_eq!(decoded.units.primary, DisplayUnit::Mil);
         assert_eq!(decoded.units.mm_decimals, 4);
+        assert_eq!(decoded.keybindings.roam_hold, "Space");
+        assert_eq!(decoded.viewport.input_device, InputDeviceMode::Mouse);
+        assert!(decoded.viewport.right_drag_pan);
         assert_eq!(decoded.viewport.pan_mode, PanMode::CameraRoam);
         assert_eq!(decoded.viewport.fit_mode, FitMode::VisibleLayers);
         assert!((decoded.viewport.roam_sensitivity - 4.0).abs() < 1e-6);

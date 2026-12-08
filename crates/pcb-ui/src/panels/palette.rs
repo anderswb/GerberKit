@@ -14,6 +14,7 @@ pub enum PaletteAction {
     EditStackup,
     OpenDiff,
     OpenSettings,
+    ToggleInputDevice,
     SelectNet(u32),
 }
 
@@ -91,6 +92,15 @@ pub fn show_command_palette(
                 && palette_row(ui, "Action", "Open Settings (Ctrl+,)")
             {
                 action = Some(PaletteAction::OpenSettings);
+            }
+            if (q_low.is_empty()
+                || "trackpad".contains(&q_low)
+                || "mouse".contains(&q_low)
+                || "input".contains(&q_low)
+                || "touchpad".contains(&q_low))
+                && palette_row(ui, "Action", "Toggle Mouse / Trackpad Input Mode")
+            {
+                action = Some(PaletteAction::ToggleInputDevice);
             }
 
             // 1. Parse coordinate jump like "12.5, 8.0" or "12.5 8.0"

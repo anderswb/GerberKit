@@ -86,12 +86,42 @@ impl GerberKitApp {
                     && (i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals))
             })
         {
-            self.zoom_viewport(1.25);
+            let hover = ctx.input(|i| i.pointer.hover_pos());
+            self.zoom_viewport_at(1.25, hover);
         }
         if self.board.is_some()
             && ctx.input(|i| !i.modifiers.command && !i.modifiers.alt && i.key_pressed(Key::Minus))
         {
-            self.zoom_viewport(1.0 / 1.25);
+            let hover = ctx.input(|i| i.pointer.hover_pos());
+            self.zoom_viewport_at(1.0 / 1.25, hover);
+        }
+
+        // Arrow-key viewport panning (15% of viewport; Shift+Arrow = 40% fast pan)
+        if self.board.is_some() && !self.roam_pan.active {
+            let (dx_dir, dy_dir, fast) = ctx.input(|i| {
+                if i.modifiers.command || i.modifiers.alt {
+                    return (0.0_f64, 0.0_f64, false);
+                }
+                let mut dx = 0.0_f64;
+                let mut dy = 0.0_f64;
+                if i.key_pressed(Key::ArrowLeft) {
+                    dx -= 1.0;
+                }
+                if i.key_pressed(Key::ArrowRight) {
+                    dx += 1.0;
+                }
+                if i.key_pressed(Key::ArrowUp) {
+                    dy += 1.0;
+                }
+                if i.key_pressed(Key::ArrowDown) {
+                    dy -= 1.0;
+                }
+                (dx, dy, i.modifiers.shift)
+            });
+            if dx_dir != 0.0 || dy_dir != 0.0 {
+                let frac = if fast { 0.40 } else { 0.15 };
+                self.pan_viewport_fraction(dx_dir * frac, dy_dir * frac);
+            }
         }
 
         if shortcut_pressed(ctx, &kb.command_palette) || ctx.input(|i| i.key_pressed(Key::Slash)) {
@@ -156,7 +186,12 @@ impl GerberKitApp {
                 self.apply_diff_action(crate::diff_mode::DiffUiAction::StepRegion(-1), ctx);
                 return;
             }
-            if ctx.input(|i| i.key_pressed(Key::Space) && i.modifiers.is_none())
+            let space_is_roam_on_canvas = kb.roam_hold.eq_ignore_ascii_case("Space")
+                && ctx
+                    .input(|i| i.pointer.hover_pos())
+                    .is_some_and(|p| self.last_viewport_rect.contains(p));
+            if !space_is_roam_on_canvas
+                && ctx.input(|i| i.key_pressed(Key::Space) && i.modifiers.is_none())
                 && let Some(session) = &mut self.diff_session
             {
                 session.auto_blink_hz = None;
@@ -236,7 +271,7 @@ impl GerberKitApp {
     }
 }
 
-fn shortcut_pressed(ctx: &egui::Context, binding: &str) -> bool {
+fn parse_binding(binding: &str) -> Option<(bool, bool, bool, Key)> {
     let mut want_ctrl = false;
     let mut want_shift = false;
     let mut want_alt = false;
@@ -251,7 +286,12 @@ fn shortcut_pressed(ctx: &egui::Context, binding: &str) -> bool {
         }
     }
 
-    let Some(key) = Key::from_name(key_token) else {
+    let key = Key::from_name(key_token)?;
+    Some((want_ctrl, want_shift, want_alt, key))
+}
+
+pub(super) fn shortcut_pressed(ctx: &egui::Context, binding: &str) -> bool {
+    let Some((want_ctrl, want_shift, want_alt, key)) = parse_binding(binding) else {
         return false;
     };
 
@@ -261,4 +301,12 @@ fn shortcut_pressed(ctx: &egui::Context, binding: &str) -> bool {
             && i.modifiers.shift == want_shift
             && i.modifiers.alt == want_alt
     })
+}
+
+pub(super) fn binding_key_down(ctx: &egui::Context, binding: &str) -> bool {
+    let Some((_, _, _, key)) = parse_binding(binding) else {
+        return false;
+    };
+
+    ctx.input(|i| i.key_down(key))
 }

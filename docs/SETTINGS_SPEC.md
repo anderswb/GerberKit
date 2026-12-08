@@ -1,15 +1,24 @@
 # Settings Menu & Mouse Control Specification
 
-This document specifies the **Settings Dialog**, **User Customizations (`config.toml`)**, and **Mouse Panning Modes** (**Camera Roam** and **Canvas Drag**) for `pcb-ui`.
+This document specifies the **Settings Dialog**, **User Customizations (`config.toml`)**, and **Mouse, Trackpad & Keyboard Navigation** (**Camera Roam**, **Canvas Drag**, **Trackpad Mode**, **Right-Drag Pan**, and **Keyboard Pan/Zoom**) for `pcb-ui`.
 
 ---
 
 ## 1. Goals
 
 1. **First-class in-app Settings UI** so users can configure navigation, units, appearance, default layer colors, and keybindings without hand-editing `config.toml`.
-2. **Clean, CAD-native mouse panning** where **only the Middle Mouse Button (center button)** pans the viewport in all modes, with a choice between:
-   - **Canvas Drag** — traditional grab-and-drag panning.
-   - **Camera Roam** — hold Middle Mouse Button to lock & hide the cursor and roam the camera infinitely without hitting screen edges, restoring the cursor to its exact press position on release.
+2. **Ergonomic navigation on both 3-button mice and laptop trackpads**:
+   - **Input Device Mode** (`Mouse` vs. `Trackpad`, switchable in one click from the status bar, `View` menu, Command Palette, or Settings):
+     - **Mouse**: Scroll wheel zooms at cursor; Middle Mouse Button pans (`Camera Roam` or `Canvas Drag`).
+     - **Trackpad**: Two-finger scroll (X & Y) pans smoothly in 2D; two-finger pinch or `Ctrl + scroll` zooms at cursor.
+   - **Middle-button panning** with a choice between:
+     - **Canvas Drag** — traditional 1:1 grab-and-drag panning.
+     - **Camera Roam** — hold Middle Mouse Button to lock & hide the cursor and roam the camera infinitely without hitting screen edges, restoring the cursor to its exact press position on release.
+   - **No-middle-button fallbacks** available in all modes:
+     - **Hold-key Camera Roam** (default `Space`, customizable): hold the key over the canvas and move the cursor/trackpad finger to roam without pressing any mouse button.
+     - **Right-Drag Pan** (optional, enabled by default): drag with the Right Mouse Button to pan 1:1 while keeping short right-clicks free for context menus.
+     - **Arrow Keys** (`Arrow` = 15% viewport step, `Shift + Arrow` = 40% fast step).
+   - **Cursor-centered zoom everywhere**: `+` / `-` keyboard zoom, trackpad pinch, `Ctrl + scroll`, and scroll wheel all zoom around the pointer when hovering over the canvas (falling back to viewport center only when the pointer is outside the canvas).
 3. **Backward-compatible `config.toml` persistence**: existing config files continue to load cleanly via `#[serde(default)]`, and changes save immediately.
 
 ---
@@ -41,8 +50,10 @@ This document specifies the **Settings Dialog**, **User Customizations (`config.
 #### 1. Navigation & Mouse (`[viewport]`)
 | Control | Field | Default | Range / Options |
 | --- | --- | --- | --- |
-| Pan Mode | `pan_mode` | `camera_roam` | `Camera Roam` / `Canvas Drag` with short description |
-| Roam Sensitivity | `roam_sensitivity` | `4.0` | Slider `0.5×` – `10.0×` (disabled in `Canvas Drag` mode, which always uses `1.0×`) |
+| Input Device Mode | `input_device` | `mouse` | `Mouse` (scroll zooms) / `Trackpad` (2-finger scroll pans, pinch or `Ctrl+scroll` zooms) |
+| Right-Drag Pan | `right_drag_pan` | `true` | Checkbox (Right-Drag pans 1:1; short Right-Click remains free for context menus) |
+| Middle-Button Pan Mode | `pan_mode` | `camera_roam` | `Camera Roam` / `Canvas Drag` with short description |
+| Roam Sensitivity | `roam_sensitivity` | `4.0` | Slider `0.5×` – `10.0×` (applies to Middle-Button and Hold-Key Camera Roam) |
 | Zoom Sensitivity | `zoom_sensitivity` | `1.15` | Slider `1.02` – `2.00` |
 | Invert Scroll Zoom | `invert_scroll_zoom` | `false` | Checkbox |
 | Show Grid by Default | `show_grid` | `true` | Checkbox |
@@ -79,7 +90,7 @@ Editable RGB color swatches (`egui::color_edit_button_srgb`) for each default `L
 
 #### 5. Keybindings (`[keybindings]`)
 All customizable bindings in `KeybindingsConfig`:
-- `fit_view` (`F`), `flip_view` (`V`), `toggle_grid` (`G`), `ruler_toggle` (`M`), `ruler_cycle_mode` (`Shift+M`), `cycle_overlap_next` (`Tab`), `cycle_overlap_prev` (`Shift+Tab`), `command_palette` (`Ctrl+K`), `search` (`Ctrl+F`), `cancel` (`Escape`).
+- `fit_view` (`F`), `flip_view` (`V`), `toggle_grid` (`G`), `toggle_realistic` (`R`), `roam_hold` (`Space`), `ruler_toggle` (`M`), `ruler_cycle_mode` (`Shift+M`), `cycle_overlap_next` (`Tab`), `cycle_overlap_prev` (`Shift+Tab`), `command_palette` (`Ctrl+K`), `search` (`Ctrl+F`), `cancel` (`Escape`).
 - **Interactive key capture**:
   - Each row shows Action Name + Binding button (e.g. `[ F ]`) + per-row reset `↺` icon when modified.
   - Clicking a binding button enters capture mode (`"Press key… (Esc to cancel)"`).
@@ -88,14 +99,22 @@ All customizable bindings in `KeybindingsConfig`:
 
 ---
 
-## 3. Mouse Panning Specification
+## 3. Mouse, Trackpad & Keyboard Navigation Specification
 
-### 3.1 Pan Trigger Rule (All Modes)
-- **Only the Middle Mouse Button (center button)** initiates panning, regardless of which `PanMode` is selected.
-- Right-drag and `Space + Left-drag` no longer pan the canvas (keeping Right-click free for future context menus / CAD actions).
+### 3.1 Pan & Zoom Triggers
+- **Middle Mouse Button**: Pans using the configured `pan_mode` (`CameraRoam` or `CanvasDrag`).
+- **Hold-Key Camera Roam** (`keybindings.roam_hold`, default `Space`): Holding the key while hovering over the canvas enters `CameraRoam` without pressing any mouse button; releasing the key exits and restores the cursor. In Diff Mode, tapping `Space` without moving the pointer still blinks Old ↔ New.
+- **Right-Drag Pan** (`viewport.right_drag_pan`, default `true`): Dragging with `PointerButton::Secondary` past `egui`'s drag threshold pans the canvas 1:1 (`CanvasDrag` math), leaving short right-clicks free for context menus.
+- **Trackpad Mode** (`viewport.input_device = "trackpad"`):
+  - Two-finger scroll (`smooth_scroll_delta.x` / `.y`) pans smoothly in 2D (`CanvasDrag` direction). This also turns laptop center-button virtual scrolling into 2D panning instead of accidental zooming.
+  - Two-finger pinch (`i.zoom_delta()`) and `Ctrl + scroll` zoom smoothly around the cursor.
+- **Mouse Mode** (`viewport.input_device = "mouse"`, default):
+  - Scroll wheel (`smooth_scroll_delta.y`) zooms smoothly around the cursor.
+  - Two-finger pinch (`i.zoom_delta()`) and `Ctrl + scroll` also zoom smoothly around the cursor.
+- **Keyboard Zoom (`+`/`=` and `-`)**: Zooms centered on the mouse cursor when the pointer is inside the viewport, falling back to viewport center when outside (or when invoked from menus/toolbar).
+- **Arrow Keys**: `Left`/`Right`/`Up`/`Down` pan by 15% of the viewport dimension (`Shift + Arrow` pans by 40%), respecting `flipped_x`.
 - Left-click / Left-double-click remain exclusively for selection, overlap disambiguation, and measurement ruler placement.
-- Update the Keyboard Shortcuts modal (`F1`) to list:
-  - `Pan Canvas` → `Middle Mouse Drag` (in Canvas Drag mode) or `Hold Middle Mouse (Camera Roam)` (in Camera Roam mode).
+- Update the Keyboard Shortcuts modal (`F1`) to list all active mouse, trackpad, and keyboard navigation bindings.
 
 ### 3.2 `PanMode::CanvasDrag` (Canvas Drag)
 - **Mental model**: Grab the board surface and pull it under the viewport.
@@ -169,8 +188,10 @@ struct RoamPanState {
 
 ```toml
 [viewport]
+input_device = "mouse"        # "mouse" | "trackpad"
+right_drag_pan = true
 pan_mode = "camera_roam"      # "camera_roam" | "canvas_drag"
-roam_sensitivity = 4.0        # 0.5 ..= 10.0 (Camera Roam only; Canvas Drag is always 1.0)
+roam_sensitivity = 4.0        # 0.5 ..= 10.0 (Camera Roam sensitivity)
 zoom_sensitivity = 1.15       # 1.02 ..= 2.0
 invert_scroll_zoom = false
 show_grid = true
@@ -214,6 +235,8 @@ unknown = [170, 170, 170]
 fit_view = "F"
 flip_view = "V"
 toggle_grid = "G"
+toggle_realistic = "R"
+roam_hold = "Space"
 ruler_toggle = "M"
 ruler_cycle_mode = "Shift+M"
 cycle_overlap_next = "Tab"
