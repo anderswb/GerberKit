@@ -37,8 +37,13 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
         || basename.ends_with(".xnc")
         || basename.ends_with(".tap")
     {
-        // Reject Altium binary `.DRL` drill databases (contain NUL bytes in header)
-        if basename.ends_with(".drl") && bytes.iter().take(256).any(|&b| b == 0) {
+        // Reject Altium binary `.DRL` drill databases (contain NUL or ASCII control bytes < 0x09 / 0x0E..=0x1F)
+        if basename.ends_with(".drl")
+            && bytes
+                .iter()
+                .take(256)
+                .any(|&b| b < 0x09 || (0x0E..=0x1F).contains(&b))
+        {
             return DetectedFileKind::Unknown;
         }
         // Distinguish XNC/Excellon rout files from drill files when header/name says rout
@@ -149,6 +154,7 @@ fn is_gerber_extension(basename: &str) -> bool {
             | "gtp"
             | "gbp"
             | "gko"
+            | "gm"
             | "gm1"
             | "gm2"
             | "gm3"
@@ -453,11 +459,12 @@ pub fn classify_filename(
         );
     }
 
-    // Altium secondary mechanical layers (`.gm2`..`.gm32`)
-    if let Some(rest) = ext.strip_prefix("gm")
-        && !rest.is_empty()
-        && rest.bytes().all(|b| b.is_ascii_digit())
-        && rest != "1"
+    // Altium secondary mechanical layers (`.gm`, `.gm2`..`.gm32`)
+    if ext == "gm"
+        || (ext.starts_with("gm")
+            && ext.len() > 2
+            && ext[2..].bytes().all(|b| b.is_ascii_digit())
+            && ext != "gm1")
     {
         return (
             LayerRole::Drawing(DrawingKind::Mechanical),

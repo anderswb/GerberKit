@@ -114,7 +114,16 @@ pub fn detect_excellon_format(
         };
         let digit_candidates: &[(u8, u8)] = match explicit_digits {
             Some(d) => &[d],
-            None => &[(3, 3), (3, 5), (2, 4), (2, 5), (3, 4), (4, 2)],
+            None => &[
+                (3, 3),
+                (3, 5),
+                (2, 4),
+                (2, 5),
+                (2, 3),
+                (3, 4),
+                (3, 2),
+                (4, 2),
+            ],
         };
         let zs_candidates: &[ZeroSuppression] = match explicit_zs {
             Some(z) => &[z],
@@ -125,10 +134,37 @@ pub fn detect_excellon_format(
             ],
         };
 
+        // Scan explicit `TnnC<dia>` tool diameters for unit plausibility (e.g. `C.01` = 10 mil -> Inches, never 0.01 mm)
+        let mut tool_dias: Vec<f64> = Vec::new();
+        for raw_line in text.lines() {
+            let u = raw_line.trim().to_ascii_uppercase();
+            if u.starts_with('T')
+                && let Some((_, Some(d))) = parse_tool_line(&u)
+                && d > 0.0
+            {
+                tool_dias.push(d);
+            }
+        }
+
         let sample_coords = extract_sample_raw_coords(&text, 64);
         if !sample_coords.is_empty() {
             let mut best: Option<(f64, ExcellonFormat)> = None;
             for &units in unit_candidates {
+                let unit_penalty = if explicit_units.is_none() && !tool_dias.is_empty() {
+                    let min_d = tool_dias.iter().copied().fold(f64::INFINITY, f64::min);
+                    let max_d = tool_dias.iter().copied().fold(0.0_f64, f64::max);
+                    match units {
+                        // Nobody drills < 0.08 mm (80 um) mechanical PCB holes in mm,
+                        // whereas 0.010..0.060 in (10..60 mil) is standard imperial.
+                        Units::Millimeters if min_d < 0.08 => 1e11,
+                        // Nobody drills > 1.5 in (38 mm) PCB holes in inches,
+                        // whereas 2.0..6.0 mm mounting holes are standard metric.
+                        Units::Inches if max_d > 1.5 => 1e11,
+                        _ => 0.0,
+                    }
+                } else {
+                    0.0
+                };
                 for &(int_d, dec_d) in digit_candidates {
                     for &zs in zs_candidates {
                         let fmt = ExcellonFormat {
@@ -137,7 +173,8 @@ pub fn detect_excellon_format(
                             decimal_digits: dec_d,
                             zero_suppression: zs,
                         };
-                        let score = score_format_against_bbox(&sample_coords, fmt, ref_bb);
+                        let score =
+                            unit_penalty + score_format_against_bbox(&sample_coords, fmt, ref_bb);
                         if best.is_none_or(|(bs, _)| score < bs) {
                             best = Some((score, fmt));
                         }
@@ -176,8 +213,11 @@ fn parse_unit_line_flags(
     for part in upper.split(',').skip(1) {
         let p = part.trim();
         match p {
-            "TZ" => *zs = Some(ZeroSuppression::Trailing),
-            "LZ" => *zs = Some(ZeroSuppression::Leading),
+            // Excellon spec (opposite of Gerber %FS):
+            // `TZ` = Trailing Zeros included (= Leading zeros suppressed)
+            // `LZ` = Leading Zeros included (= Trailing zeros suppressed)
+            "TZ" => *zs = Some(ZeroSuppression::Leading),
+            "LZ" => *zs = Some(ZeroSuppression::Trailing),
             _ if p.contains('.') && p.bytes().all(|b| b == b'0' || b == b'.') => {
                 if let Some((i, d)) = p.split_once('.')
                     && i.len() <= 12
@@ -226,9 +266,18 @@ fn score_format_against_bbox(samples: &[(&str, &str)], fmt: ExcellonFormat, ref_
     let min_y = ref_bb.min.y as f64 - margin;
     let max_y = ref_bb.max.y as f64 + margin;
 
+    let mut d_min_x = f64::INFINITY;
+    let mut d_max_x = f64::NEG_INFINITY;
+    let mut d_min_y = f64::INFINITY;
+    let mut d_max_y = f64::NEG_INFINITY;
+
     for &(xs, ys) in samples {
         let x = parse_excellon_coord(xs, fmt) as f64;
         let y = parse_excellon_coord(ys, fmt) as f64;
+        d_min_x = d_min_x.min(x);
+        d_max_x = d_max_x.max(x);
+        d_min_y = d_min_y.min(y);
+        d_max_y = d_max_y.max(y);
         if x >= min_x && x <= max_x && y >= min_y && y <= max_y {
             inside += 1;
         } else {
@@ -251,7 +300,15 @@ fn score_format_against_bbox(samples: &[(&str, &str)], fmt: ExcellonFormat, ref_
     }
 
     let miss_ratio = 1.0 - (inside as f64) / (samples.len().max(1) as f64);
-    miss_ratio * 1e12 + dist_sum
+    // Span-fill tiebreaker: among formats that land inside `ref_bb`, prefer the one whose
+    // drill extents best fill `ref_bb` rather than shrinking all hits into a tiny 10x/100x corner.
+    let ref_w = (ref_bb.width() as f64).max(1.0);
+    let ref_h = (ref_bb.height() as f64).max(1.0);
+    let d_w = (d_max_x - d_min_x).max(0.0);
+    let d_h = (d_max_y - d_min_y).max(0.0);
+    let fill_penalty = ((ref_w - d_w).max(0.0) / ref_w + (ref_h - d_h).max(0.0) / ref_h) * 1e6;
+
+    miss_ratio * 1e12 + dist_sum + fill_penalty
 }
 
 /// Parse an Excellon/XNC/`.rou` file from raw bytes with optional explicit format.
@@ -620,7 +677,9 @@ pub fn parse_excellon_with_companion_and_ref(
                         current_tool = if tnum == 0 { None } else { Some(tnum) };
                     }
                 } else {
-                    // Tool selection (`T0` / `T00` unloads tool)
+                    // Tool selection (`T0` / `T00` unloads tool).
+                    // Also handle 4-digit CNC tool+offset codes like `T0301` -> tool `03`
+                    // when `301` is undefined but `3` is defined.
                     flush_slot(
                         &mut current_slot_path,
                         current_tool,
@@ -632,7 +691,32 @@ pub fn parse_excellon_with_companion_and_ref(
                         &mut layer,
                     );
                     explicit_tool_select = true;
-                    current_tool = if tnum == 0 { None } else { Some(tnum) };
+                    let resolved_tnum = if tnum >= 100
+                        && !tools.contains_key(&tnum)
+                        && tools.contains_key(&(tnum / 100))
+                    {
+                        tnum / 100
+                    } else {
+                        tnum
+                    };
+                    if resolved_tnum != 0 && !tools.contains_key(&resolved_tnum) {
+                        // Keep hits visible (and surface PF016) instead of silently dropping
+                        // all holes when a legacy drill file omits `C<dia>` (e.g. `T1F095S3`).
+                        tools.insert(
+                            resolved_tnum,
+                            ToolInfo {
+                                diameter_nm: 0,
+                                plated: None,
+                                tolerance_nm: None,
+                                aper_function: active_ta_aper_fn,
+                            },
+                        );
+                    }
+                    current_tool = if resolved_tnum == 0 {
+                        None
+                    } else {
+                        Some(resolved_tnum)
+                    };
                 }
             }
             continue;
@@ -1399,5 +1483,47 @@ mod tests {
         }
         let m0 = meta.get(layer.primitives[0].meta_id);
         assert_eq!(m0.drill_tolerance, Some((25_400, 25_400))); // +/- 1 mil
+    }
+
+    #[test]
+    fn parses_excellon_tz_as_leading_zero_suppression_and_4digit_tool_offset() {
+        // Excellon `INCH,TZ` keeps trailing zeros (= leading zeros suppressed):
+        // `X16910Y10810` in 2:4 INCHES = (1.6910 in, 1.0810 in), NOT (16.910 in, 10.810 in).
+        // `T0301` selects tool 3 with cutter-comp offset 01.
+        let drl = b"M48\n;FILE_FORMAT=2:4\nINCH,TZ\nT03C0.028\n%\nT0301\nX16910Y10810\nM30\n";
+        let mut interner = SymbolInterner::new();
+        let mut meta = MetaTable::new();
+        let mut warnings = Vec::new();
+        let layer = parse_excellon(
+            drl,
+            LayerId(0),
+            "Drill".into(),
+            "eagle.drd".into(),
+            LayerRole::Drill {
+                kind: DrillLayerKind::Drill,
+                plated: true,
+                span: LayerSpan::ThroughHole,
+                mixed_plating: false,
+            },
+            None,
+            &mut interner,
+            &mut meta,
+            &mut warnings,
+        );
+        assert_eq!(layer.primitives.len(), 1);
+        match layer.primitives[0].kind {
+            PrimitiveKind::DrillHit {
+                center,
+                finished_diameter_nm,
+                tool_number,
+                ..
+            } => {
+                // 1.6910 in = 42,951,400 nm; 1.0810 in = 27,457,400 nm
+                assert_eq!(center, PointNm::new(42_951_400, 27_457_400));
+                assert_eq!(finished_diameter_nm, 711_200); // 0.028 in
+                assert_eq!(tool_number, Some(3));
+            }
+            _ => panic!("expected DrillHit"),
+        }
     }
 }
