@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use pcb_diff::{StagedLinkCandidate, suggest_staged_links};
 use pcb_import::{
-    CoordinateFormat, DetectedFileKind, DetectionSource, ImportMode, ImportPlan, Units,
-    ZeroSuppression, sort_plan_by_stackup, stage_paths,
+    CoordinateFormat, DetectedFileKind, DetectionSource, FormatSource, ImportMode, ImportPlan,
+    Units, ZeroSuppression, sort_plan_by_stackup, stage_paths,
 };
 use pcb_ir::{
     Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, LayerRole, LayerSpan, Side,
@@ -71,6 +71,8 @@ pub struct ImportDialogState {
     error_banner: Option<String>,
     focused_file: Option<String>,
     format_popover: Option<FormatPopoverState>,
+    info_panel_open: bool,
+    info_copied: bool,
 }
 
 impl ImportDialogState {
@@ -83,6 +85,8 @@ impl ImportDialogState {
         self.error_banner = None;
         self.focused_file = None;
         self.format_popover = None;
+        self.info_panel_open = false;
+        self.info_copied = false;
         self.mode = ImportMode::Replace;
         self.mode_locked_by_user = false;
         self.links_initialized = existing_board.is_none();
@@ -106,6 +110,8 @@ impl ImportDialogState {
         self.links_initialized = false;
         self.error_banner = None;
         self.focused_file = focus_file.map(str::to_owned);
+        self.info_panel_open = false;
+        self.info_copied = false;
         self.format_popover = open_format_popover.map(|kind| {
             let scoped_file = focus_file.and_then(|ff| {
                 plan.files
@@ -173,6 +179,8 @@ impl ImportDialogState {
         self.error_banner = None;
         self.focused_file = None;
         self.format_popover = None;
+        self.info_panel_open = false;
+        self.info_copied = false;
         self.links_initialized = false;
         if let Some(m) = forced_mode {
             self.mode = if existing_board.is_some() {
@@ -212,6 +220,8 @@ impl ImportDialogState {
         self.error_banner = None;
         self.focused_file = None;
         self.format_popover = None;
+        self.info_panel_open = false;
+        self.info_copied = false;
         self.mode_locked_by_user = false;
         self.links_initialized = false;
     }
@@ -405,6 +415,23 @@ impl ImportDialogState {
                 };
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui
+                        .add_enabled(
+                            self.plan.is_some(),
+                            egui::Button::selectable(self.info_panel_open, "Detection Info"),
+                        )
+                        .on_hover_text(
+                            "Inspect detected EDA tool, companion parameter files, and per-file format origins",
+                        )
+                        .clicked()
+                    {
+                        self.info_panel_open = !self.info_panel_open;
+                        self.info_copied = false;
+                        if self.info_panel_open {
+                            self.format_popover = None;
+                        }
+                    }
+
                     let drill_open = self
                         .format_popover
                         .as_ref()
@@ -448,6 +475,7 @@ impl ImportDialogState {
                                 target_file: None,
                                 draft: seed,
                             });
+                            self.info_panel_open = false;
                         }
                     }
 
@@ -488,6 +516,7 @@ impl ImportDialogState {
                                 target_file: None,
                                 draft: seed,
                             });
+                            self.info_panel_open = false;
                         }
                     }
                 });
@@ -662,14 +691,161 @@ impl ImportDialogState {
                             .is_none_or(|tp| tp == f.relative_path.as_str())
                         {
                             f.format_override = new_ovr;
-                            if new_ovr.is_some() {
-                                f.detection_source = DetectionSource::UserOverride;
-                            }
                         }
                     }
                 }
                 if close_popover {
                     self.format_popover = None;
+                }
+            }
+
+            // ── Toggleable Detection Info Panel (Package / Companion / Selected File)
+            if self.info_panel_open
+                && let Some(plan) = &self.plan
+            {
+                let mut close_info = false;
+                ui.add_space(4.0);
+                egui::Frame::NONE
+                    .fill(ui.visuals().faint_bg_color)
+                    .stroke(ui.visuals().selection.stroke)
+                    .corner_radius(egui::CornerRadius::same(5))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.strong("Detection & Format Provenance");
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("×").clicked() {
+                                        close_info = true;
+                                    }
+                                    let copy_label = if self.info_copied {
+                                        "Copied!"
+                                    } else {
+                                        "Copy Debug Report"
+                                    };
+                                    if ui
+                                        .small_button(copy_label)
+                                        .on_hover_text(
+                                            "Copy full package and per-file detection report to clipboard",
+                                        )
+                                        .clicked()
+                                    {
+                                        ui.ctx().copy_text(plan.format_debug_report());
+                                        self.info_copied = true;
+                                    }
+                                },
+                            );
+                        });
+                        ui.add_space(4.0);
+                        egui::ScrollArea::vertical()
+                            .id_salt("import_detection_info_scroll")
+                            .max_height(190.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                // Package & EDA summary
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.strong("Detected EDA:");
+                                    if let Some(eda) = &plan.provenance.detected_eda {
+                                        ui.label(
+                                            egui::RichText::new(eda)
+                                                .strong()
+                                                .color(ui.visuals().strong_text_color()),
+                                        );
+                                        if let Some(ev) = &plan.provenance.eda_evidence {
+                                            ui.weak(format!("({ev})"));
+                                        }
+                                    } else {
+                                        ui.weak("Not identified from headers");
+                                    }
+                                });
+
+                                // Companion & metadata files
+                                if !plan.provenance.companion_files.is_empty() {
+                                    ui.add_space(4.0);
+                                    ui.strong("Companion & Metadata Files Read:");
+                                    for cf in &plan.provenance.companion_files {
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.monospace(&cf.relative_path);
+                                            ui.weak(format!("[{}]", cf.kind_label));
+                                            if !cf.settings.is_empty() {
+                                                let summary = cf
+                                                    .settings
+                                                    .iter()
+                                                    .map(|(k, v)| format!("{k}: {v}"))
+                                                    .collect::<Vec<_>>()
+                                                    .join(" · ");
+                                                ui.label(summary);
+                                            }
+                                        });
+                                    }
+                                } else {
+                                    ui.add_space(2.0);
+                                    ui.weak(
+                                        "No companion parameter files (.gbrjob, art_param.txt, nc_param.txt, etc.) found in this package.",
+                                    );
+                                }
+
+                                // Selected / focused file breakdown
+                                ui.add_space(6.0);
+                                ui.separator();
+                                ui.add_space(2.0);
+                                let inspected = self.focused_file.as_deref().and_then(|ff| {
+                                    plan.files.iter().find(|f| f.relative_path == ff)
+                                });
+                                if let Some(sf) = inspected {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.strong("Selected File:");
+                                        ui.monospace(&sf.relative_path);
+                                        ui.weak(format!("({})", file_kind_label(sf.kind)));
+                                    });
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.weak("Role & Polarity:");
+                                        ui.label(format!(
+                                            "{} · {:?}",
+                                            role_short_label(sf.role),
+                                            sf.polarity
+                                        ));
+                                        ui.weak("—");
+                                        if let Some(detail) = &sf.role_detail {
+                                            ui.label(detail);
+                                        } else {
+                                            ui.label(source_badge(sf.detection_source));
+                                        }
+                                    });
+                                    if let Some(fmt) = sf.effective_format() {
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.weak("Coordinate Format:");
+                                            ui.monospace(fmt.short_label());
+                                            if let Some(src) = sf.effective_format_source() {
+                                                ui.label(
+                                                    egui::RichText::new(format!(
+                                                        "[{}]",
+                                                        src.short_badge()
+                                                    ))
+                                                    .small()
+                                                    .color(format_source_color(
+                                                        src,
+                                                        ui.visuals().dark_mode,
+                                                    )),
+                                                );
+                                            }
+                                            if let Some(detail) = sf.effective_format_detail() {
+                                                ui.weak("—");
+                                                ui.label(detail);
+                                            }
+                                        });
+                                    }
+                                } else {
+                                    ui.weak(
+                                        "Tip: Click any filename in the table below to inspect its exact role and format provenance.",
+                                    );
+                                }
+                            });
+                    });
+                if close_info {
+                    self.info_panel_open = false;
                 }
             }
 
@@ -869,6 +1045,50 @@ impl ImportDialogState {
                 }
             });
 
+            // Compact detected EDA / companion summary strip
+            if plan.provenance.detected_eda.is_some() || !plan.provenance.companion_files.is_empty()
+            {
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(eda) = &plan.provenance.detected_eda {
+                        ui.weak("Detected:");
+                        let eda_resp = ui.label(
+                            egui::RichText::new(eda)
+                                .strong()
+                                .color(ui.visuals().strong_text_color()),
+                        );
+                        if let Some(ev) = &plan.provenance.eda_evidence {
+                            eda_resp.on_hover_text(ev);
+                        }
+                    }
+                    if !plan.provenance.companion_files.is_empty() {
+                        if plan.provenance.detected_eda.is_some() {
+                            ui.weak("·");
+                        }
+                        let names: Vec<&str> = plan
+                            .provenance
+                            .companion_files
+                            .iter()
+                            .map(|c| {
+                                c.relative_path
+                                    .rsplit('/')
+                                    .next()
+                                    .unwrap_or(&c.relative_path)
+                            })
+                            .collect();
+                        ui.weak(format!("Metadata: {}", names.join(", ")));
+                    }
+                    if !self.info_panel_open
+                        && ui
+                            .small_button("Details...")
+                            .on_hover_text("Show full Detection Info panel")
+                            .clicked()
+                    {
+                        self.info_panel_open = true;
+                        self.format_popover = None;
+                    }
+                });
+            }
+
             ui.separator();
 
             let is_diff_mode =
@@ -901,7 +1121,7 @@ impl ImportDialogState {
                             }
                             ui.strong("Polarity");
                             ui.strong("Format");
-                            ui.strong("Source");
+                            ui.strong("Role Source");
                             ui.end_row();
 
                             for (row_idx, file) in plan.files.iter_mut().enumerate() {
@@ -944,15 +1164,20 @@ impl ImportDialogState {
                                     is_geom || is_ipc,
                                     egui::Checkbox::without_text(&mut file.include),
                                 );
-                                if is_focused {
-                                    ui.label(
-                                        egui::RichText::new(&file.relative_path)
-                                            .monospace()
-                                            .strong()
-                                            .color(ui.visuals().selection.stroke.color),
-                                    );
+                                let file_text = if is_focused {
+                                    egui::RichText::new(&file.relative_path)
+                                        .monospace()
+                                        .strong()
+                                        .color(ui.visuals().selection.stroke.color)
                                 } else {
-                                    ui.monospace(&file.relative_path);
+                                    egui::RichText::new(&file.relative_path).monospace()
+                                };
+                                if ui
+                                    .add(egui::Label::new(file_text).sense(egui::Sense::click()))
+                                    .on_hover_text("Click to inspect detection details for this file")
+                                    .clicked()
+                                {
+                                    self.focused_file = Some(file.relative_path.clone());
                                 }
                                 ui.label(file_kind_label(file.kind));
 
@@ -1071,7 +1296,7 @@ impl ImportDialogState {
                                     ui.weak("—");
                                 }
 
-                                // Read-only clickable Format cell
+                                // Read-only clickable Format cell + compact origin badge
                                 if is_gerber || is_nc {
                                     let kind = if is_gerber {
                                         FormatPopoverKind::Gerber
@@ -1082,7 +1307,9 @@ impl ImportDialogState {
                                         .effective_format()
                                         .unwrap_or_else(|| default_format_for_kind(kind));
                                     let is_ovr = file.format_override.is_some();
-                                    let accent = if ui.visuals().dark_mode {
+                                    let eff_src = file.effective_format_source();
+                                    let dark = ui.visuals().dark_mode;
+                                    let accent = if dark {
                                         egui::Color32::from_rgb(255, 195, 80)
                                     } else {
                                         egui::Color32::from_rgb(180, 95, 0)
@@ -1095,23 +1322,40 @@ impl ImportDialogState {
                                     } else {
                                         egui::RichText::new(eff.short_label()).monospace()
                                     };
-                                    let tip = if is_ovr {
-                                        let det = file
-                                            .detected_format
-                                            .map(|f| f.short_label())
-                                            .unwrap_or_else(|| "Auto".into());
-                                        format!("Override (detected: {det}) — click to edit format")
-                                    } else {
-                                        "Click to override coordinate format for this file".into()
+                                    let tip = match file.effective_format_detail() {
+                                        Some(detail) => format!(
+                                            "{detail}\nClick to override coordinate format for this file"
+                                        ),
+                                        None => {
+                                            "Click to override coordinate format for this file"
+                                                .into()
+                                        }
                                     };
-                                    if ui
-                                        .add(egui::Label::new(text).sense(egui::Sense::click()))
-                                        .on_hover_text(tip)
-                                        .clicked()
-                                    {
-                                        open_popover_for =
-                                            Some((kind, file.relative_path.clone(), eff));
-                                    }
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        let fmt_clicked = ui
+                                            .add(egui::Label::new(text).sense(egui::Sense::click()))
+                                            .on_hover_text(&tip)
+                                            .clicked();
+                                        let badge_clicked = if let Some(src) = eff_src {
+                                            ui.add(
+                                                egui::Label::new(
+                                                    egui::RichText::new(src.short_badge())
+                                                        .small()
+                                                        .color(format_source_color(src, dark)),
+                                                )
+                                                .sense(egui::Sense::click()),
+                                            )
+                                            .on_hover_text(&tip)
+                                            .clicked()
+                                        } else {
+                                            false
+                                        };
+                                        if fmt_clicked || badge_clicked {
+                                            open_popover_for =
+                                                Some((kind, file.relative_path.clone(), eff));
+                                        }
+                                    });
                                 } else if is_ipc {
                                     let rev_label = file
                                         .ipc356_header
@@ -1165,7 +1409,10 @@ impl ImportDialogState {
                                     ui.weak("—");
                                 }
 
-                                ui.label(source_badge(file.detection_source));
+                                let role_src_resp = ui.label(source_badge(file.detection_source));
+                                if let Some(detail) = &file.role_detail {
+                                    role_src_resp.on_hover_text(detail);
+                                }
                                 ui.end_row();
                             }
                         });
@@ -1184,6 +1431,7 @@ impl ImportDialogState {
                     target_file: Some(path),
                     draft: fmt,
                 });
+                self.info_panel_open = false;
             }
 
             if let Some((winner_row, claimed_old)) = link_claim {
@@ -1424,6 +1672,46 @@ fn file_kind_label(kind: DetectedFileKind) -> &'static str {
         DetectedFileKind::NetlistIpc356 => "Netlist (IPC-356)",
         DetectedFileKind::CompanionParam => "Param",
         DetectedFileKind::Unknown => "Unknown",
+    }
+}
+
+fn format_source_color(src: FormatSource, dark_mode: bool) -> egui::Color32 {
+    match src {
+        FormatSource::FileHeader => {
+            if dark_mode {
+                egui::Color32::from_rgb(145, 200, 155)
+            } else {
+                egui::Color32::from_rgb(35, 115, 55)
+            }
+        }
+        FormatSource::AllegroArtParam | FormatSource::AllegroNcParam => {
+            if dark_mode {
+                egui::Color32::from_rgb(125, 185, 245)
+            } else {
+                egui::Color32::from_rgb(25, 95, 175)
+            }
+        }
+        FormatSource::AutoBBox => {
+            if dark_mode {
+                egui::Color32::from_rgb(185, 165, 245)
+            } else {
+                egui::Color32::from_rgb(100, 65, 175)
+            }
+        }
+        FormatSource::PendingAutoBBox | FormatSource::DefaultFallback => {
+            if dark_mode {
+                egui::Color32::from_rgb(215, 175, 110)
+            } else {
+                egui::Color32::from_rgb(150, 95, 20)
+            }
+        }
+        FormatSource::UserOverride => {
+            if dark_mode {
+                egui::Color32::from_rgb(255, 195, 80)
+            } else {
+                egui::Color32::from_rgb(180, 95, 0)
+            }
+        }
     }
 }
 
@@ -1807,8 +2095,11 @@ mod tests {
             role,
             polarity: FilePolarity::Positive,
             detected_format: None,
+            detected_format_source: None,
+            detected_format_detail: None,
             format_override: None,
             detection_source: DetectionSource::Filename,
+            role_detail: None,
             include: true,
             compare_old_layer: None,
             ipc356_header: None,
@@ -1822,6 +2113,7 @@ mod tests {
             files,
             specs: None,
             companion: Default::default(),
+            provenance: Default::default(),
             warnings: Vec::new(),
         }
     }

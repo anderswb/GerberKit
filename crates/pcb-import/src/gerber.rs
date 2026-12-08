@@ -13,6 +13,7 @@ use pcb_ir::{
 };
 use smallvec::SmallVec;
 
+use crate::FormatSource;
 use crate::Units;
 use crate::ZeroSuppression;
 use crate::allegro::{AllegroArtParam, parse_allegro_g04_header};
@@ -148,6 +149,20 @@ pub fn detect_gerber_format(
     bytes: &[u8],
     art_param: Option<&AllegroArtParam>,
 ) -> (CoordinateFormat, FormatOrigin) {
+    let (fmt, src, _) = detect_gerber_format_detailed(bytes, art_param);
+    let origin = match src {
+        FormatSource::AllegroArtParam => FormatOrigin::CompanionParam,
+        _ => FormatOrigin::FileHeader,
+    };
+    (fmt, origin)
+}
+
+/// Detailed variant of [`detect_gerber_format`] that also returns a [`FormatSource`] and
+/// human-readable provenance detail string explaining which directives or companion settings matched.
+pub fn detect_gerber_format_detailed(
+    bytes: &[u8],
+    art_param: Option<&AllegroArtParam>,
+) -> (CoordinateFormat, FormatSource, String) {
     let mut units = art_param
         .and_then(|p| p.units)
         .unwrap_or(Units::Millimeters);
@@ -156,8 +171,8 @@ pub fn detect_gerber_format(
     let mut zs = art_param
         .and_then(|p| p.zero_suppression)
         .unwrap_or(ZeroSuppression::Leading);
-    let mut saw_mo = false;
-    let mut saw_fs = false;
+    let mut saw_mo: Option<&'static str> = None;
+    let mut saw_fs: Option<String> = None;
 
     let data = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     // Scan the first 64 KiB (more than enough for all Gerber headers)
@@ -192,11 +207,11 @@ pub fn detect_gerber_format(
                     "MO" => match &s[2..] {
                         "MM" => {
                             units = Units::Millimeters;
-                            saw_mo = true;
+                            saw_mo = Some("%MOMM*");
                         }
                         "IN" => {
                             units = Units::Inches;
-                            saw_mo = true;
+                            saw_mo = Some("%MOIN*");
                         }
                         _ => {}
                     },
@@ -221,12 +236,12 @@ pub fn detect_gerber_format(
                             }
                             k += 1;
                         }
-                        saw_fs = true;
+                        saw_fs = Some(format!("%{s}*"));
                     }
                     _ => {}
                 }
             }
-            if saw_mo && saw_fs {
+            if saw_mo.is_some() && saw_fs.is_some() {
                 break;
             }
         } else {
@@ -234,23 +249,91 @@ pub fn detect_gerber_format(
         }
     }
 
-    let origin = if saw_mo || saw_fs {
-        FormatOrigin::FileHeader
-    } else if art_param.is_some() {
-        FormatOrigin::CompanionParam
-    } else {
-        FormatOrigin::FileHeader
+    let fmt = CoordinateFormat {
+        units,
+        integer_digits: int_d,
+        decimal_digits: dec_d,
+        zero_suppression: zs,
     };
 
-    (
-        CoordinateFormat {
-            units,
-            integer_digits: int_d,
-            decimal_digits: dec_d,
-            zero_suppression: zs,
-        },
-        origin,
-    )
+    let (source, detail) = match (saw_mo, saw_fs) {
+        (Some(mo), Some(fs)) => (
+            FormatSource::FileHeader,
+            format!("File header ({mo}, {fs})"),
+        ),
+        (Some(mo), None) => {
+            if art_param.and_then(|p| p.integer_digits).is_some() {
+                (
+                    FormatSource::AllegroArtParam,
+                    format!("File header ({mo}) + art_param.txt ({int_d}:{dec_d})"),
+                )
+            } else {
+                (
+                    FormatSource::FileHeader,
+                    format!("File header ({mo}; digits defaulted to {int_d}:{dec_d})"),
+                )
+            }
+        }
+        (None, Some(fs)) => {
+            if art_param.and_then(|p| p.units).is_some() {
+                (
+                    FormatSource::AllegroArtParam,
+                    format!("File header ({fs}) + art_param.txt (units)"),
+                )
+            } else {
+                (
+                    FormatSource::FileHeader,
+                    format!("File header ({fs}; units defaulted to MM)"),
+                )
+            }
+        }
+        (None, None) => {
+            if art_param.is_some() {
+                (
+                    FormatSource::AllegroArtParam,
+                    format!("Allegro art_param.txt ({})", fmt.short_label()),
+                )
+            } else {
+                (
+                    FormatSource::DefaultFallback,
+                    format!(
+                        "Parser default (no %MO/%FS found; using {})",
+                        fmt.short_label()
+                    ),
+                )
+            }
+        }
+    };
+
+    (fmt, source, detail)
+}
+
+/// Scan the leading header of a Gerber file for `%TF.GenerationSoftware,<vendor>,<app>,<ver>*%`
+/// or KiCad-style `G04 #@! TF.GenerationSoftware,...*` comments.
+pub fn scan_gerber_generation_software(bytes: &[u8]) -> Option<String> {
+    let head = &bytes[..bytes.len().min(32_768)];
+    let text = String::from_utf8_lossy(head);
+    for part in text.split('%') {
+        for cmd in part.split('*') {
+            let c = cmd.trim();
+            let val = c.strip_prefix("TF.GenerationSoftware,").or_else(|| {
+                let g04 = c.strip_prefix("G04").or_else(|| c.strip_prefix("g04"))?;
+                let attr = g04.trim_start().strip_prefix("#@!")?.trim();
+                attr.strip_prefix("TF.GenerationSoftware,")
+            });
+            if let Some(raw) = val {
+                let parts: Vec<&str> = raw
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .collect();
+                if !parts.is_empty() {
+                    return Some(parts.join(" "));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Parse a single Gerber file from raw bytes (lossy UTF-8 / Windows-1252 comment handling).

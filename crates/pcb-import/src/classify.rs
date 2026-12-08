@@ -216,6 +216,18 @@ pub fn classify_file(
     bytes: &[u8],
     gbrjob: Option<&GbrJobData>,
 ) -> (LayerRole, FilePolarity, DetectionSource) {
+    let (role, pol, src, _) = classify_file_detailed(relative_path, kind, bytes, gbrjob);
+    (role, pol, src)
+}
+
+/// Detailed variant of [`classify_file`] that also returns a human-readable explanation of which
+/// metadata entry, header directive, or filename rule produced the classification.
+pub fn classify_file_detailed(
+    relative_path: &str,
+    kind: DetectedFileKind,
+    bytes: &[u8],
+    gbrjob: Option<&GbrJobData>,
+) -> (LayerRole, FilePolarity, DetectionSource, String) {
     // Pick-and-Place files classify directly from their header/filename into Component layers
     if kind == DetectedFileKind::PickAndPlace {
         let side = crate::pnp::detect_pnp_side(relative_path, bytes);
@@ -227,6 +239,7 @@ pub fn classify_file(
             LayerRole::Component { side, layer_index },
             FilePolarity::Positive,
             DetectionSource::Filename,
+            format!("Pick-and-Place centroid table ({side:?} side)"),
         );
     }
 
@@ -238,19 +251,42 @@ pub fn classify_file(
         let pol = attr
             .file_polarity
             .unwrap_or_else(|| default_polarity_for_role(role));
-        return (role, pol, DetectionSource::GbrJob);
+        let pol_note = if attr.file_polarity.is_some() {
+            format!("{pol:?}")
+        } else {
+            format!("default {pol:?}")
+        };
+        return (
+            role,
+            pol,
+            DetectionSource::GbrJob,
+            format!(
+                ".gbrjob FilesAttributes matched `{}` (polarity: {pol_note})",
+                attr.path
+            ),
+        );
     }
 
     // Tier 2: Gerber %TF.FileFunction / XNC ; #@! TF.FileFunction
     match kind {
         DetectedFileKind::Gerber => {
             if let Some((role, pol)) = scan_gerber_x2_file_attrs(bytes) {
-                return (role, pol, DetectionSource::GerberX2);
+                return (
+                    role,
+                    pol,
+                    DetectionSource::GerberX2,
+                    format!("Gerber X2 %TF.FileFunction / %TF.FilePolarity ({pol:?})"),
+                );
             }
         }
         DetectedFileKind::NcDrill | DetectedFileKind::NcRout => {
             if let Some((role, pol)) = scan_xnc_file_attrs(bytes) {
-                return (role, pol, DetectionSource::XncAttribute);
+                return (
+                    role,
+                    pol,
+                    DetectionSource::XncAttribute,
+                    "XNC header ; #@! TF.FileFunction attribute".into(),
+                );
             }
         }
         _ => {}
@@ -262,19 +298,57 @@ pub fn classify_file(
             if let Some(hdr) = parse_allegro_g04_header(bytes)
                 && let Some((role, pol)) = classify_allegro_g04(&hdr)
             {
-                return (role, pol, DetectionSource::AllegroG04);
+                let mut parts = Vec::new();
+                if let Some(film) = &hdr.film_name {
+                    parts.push(format!("Film `{film}`"));
+                }
+                if !hdr.layers.is_empty() {
+                    let preview: Vec<&str> =
+                        hdr.layers.iter().take(2).map(String::as_str).collect();
+                    let more = if hdr.layers.len() > 2 {
+                        format!(" (+{} more)", hdr.layers.len() - 2)
+                    } else {
+                        String::new()
+                    };
+                    parts.push(format!("Layer: {}{more}", preview.join(", ")));
+                }
+                if let Some(mode) = hdr.mode {
+                    if matches!(role, LayerRole::SolderMask { .. }) {
+                        parts.push(format!("Mode: {mode:?} -> mask polarity {pol:?}"));
+                    } else {
+                        parts.push(format!("Mode: {mode:?}"));
+                    }
+                }
+                let detail = if parts.is_empty() {
+                    "Allegro G04 FILE IDENTIFICATION RECORD".into()
+                } else {
+                    format!("Allegro G04 ({})", parts.join(" · "))
+                };
+                return (role, pol, DetectionSource::AllegroG04, detail);
             }
         }
         DetectedFileKind::NcDrill | DetectedFileKind::NcRout => {
             if let Some(role) = scan_excellon_header_role(bytes, kind) {
-                return (role, FilePolarity::Positive, DetectionSource::AllegroG04);
+                return (
+                    role,
+                    FilePolarity::Positive,
+                    DetectionSource::AllegroG04,
+                    "Excellon header comment (;FILE / ;TYPE= / plating header)".into(),
+                );
             }
         }
         _ => {}
     }
 
     // Tier 4 & 5: Filename heuristics -> Unknown
-    classify_filename(relative_path, kind)
+    let (role, pol, src) = classify_filename(relative_path, kind);
+    let basename = relative_path.rsplit('/').next().unwrap_or(relative_path);
+    let detail = if role == LayerRole::Unknown {
+        format!("No metadata or filename pattern matched `{basename}`")
+    } else {
+        format!("Filename/extension heuristic matched `{basename}` (polarity: default {pol:?})")
+    };
+    (role, pol, src, detail)
 }
 
 /// Quick scan of the leading bytes of a Gerber file for `%TF.FileFunction` / `%TF.FilePolarity`

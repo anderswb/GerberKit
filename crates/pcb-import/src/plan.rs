@@ -68,6 +68,75 @@ pub enum DetectionSource {
     UserOverride,
 }
 
+/// Where a staged file's coordinate format came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FormatSource {
+    /// Explicit directives in the file header (`%MO`/`%FS`, `METRIC,TZ`, `;FILE_FORMAT=`, decimal coords).
+    FileHeader,
+    /// Cadence Allegro `art_param.txt` companion file.
+    AllegroArtParam,
+    /// Cadence Allegro `nc_param.txt` companion file.
+    AllegroNcParam,
+    /// Resolved automatically by scoring coordinates against Gerber board extents.
+    AutoBBox,
+    /// Will be auto-scored against Gerber board extents on import (no explicit header or `nc_param.txt`).
+    PendingAutoBBox,
+    /// Built-in parser default fallback (no header or companion format found).
+    DefaultFallback,
+    /// Overridden manually by the user in the Import / Stackup Editor dialog.
+    UserOverride,
+}
+
+impl FormatSource {
+    /// Short badge label for compact table cells.
+    pub const fn short_badge(self) -> &'static str {
+        match self {
+            Self::FileHeader => "Header",
+            Self::AllegroArtParam => "art_param",
+            Self::AllegroNcParam => "nc_param",
+            Self::AutoBBox => "Auto-BBox",
+            Self::PendingAutoBBox => "Auto-BBox*",
+            Self::DefaultFallback => "Default",
+            Self::UserOverride => "Override",
+        }
+    }
+
+    /// Descriptive label for tooltips and Detection Info panel.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FileHeader => "File header",
+            Self::AllegroArtParam => "Allegro art_param.txt",
+            Self::AllegroNcParam => "Allegro nc_param.txt",
+            Self::AutoBBox => "Auto-BBox (matched Gerber extents)",
+            Self::PendingAutoBBox => "Auto-BBox (resolved on import)",
+            Self::DefaultFallback => "Parser default fallback",
+            Self::UserOverride => "User override",
+        }
+    }
+}
+
+/// Summary of a companion/metadata file read during staging (for Detection Info & debugging).
+#[derive(Debug, Clone, Default)]
+pub struct CompanionFileSummary {
+    /// Relative path of the companion/metadata file (e.g. `nc_param.txt`, `board.gbrjob`).
+    pub relative_path: String,
+    /// Human-readable kind (e.g. `Allegro NC Params`, `Gerber Job (.gbrjob)`).
+    pub kind_label: String,
+    /// Concise key/value settings extracted from this file.
+    pub settings: Vec<(String, String)>,
+}
+
+/// Package-level provenance captured during staging for UI display & debugging.
+#[derive(Debug, Clone, Default)]
+pub struct PackageProvenance {
+    /// Detected EDA tool / generator name (e.g. `Cadence Allegro`, `KiCad 8.0.2`).
+    pub detected_eda: Option<String>,
+    /// Evidence explaining how `detected_eda` was identified.
+    pub eda_evidence: Option<String>,
+    /// All companion / metadata files parsed during staging and the settings extracted from each.
+    pub companion_files: Vec<CompanionFileSummary>,
+}
+
 /// Raw source discovered from disk or extracted in-memory from a `.zip` archive.
 #[derive(Debug, Clone)]
 pub struct RawSourceFile {
@@ -86,11 +155,17 @@ pub struct StagedFile {
     pub polarity: FilePolarity,
     /// Coordinate format detected from the file header or companion parameter files.
     pub detected_format: Option<CoordinateFormat>,
+    /// Where `detected_format` came from (preserved even if the user applies a temporary override).
+    pub detected_format_source: Option<FormatSource>,
+    /// Human-readable detail explaining how `detected_format` was determined.
+    pub detected_format_detail: Option<String>,
     /// Optional user override (`None` = Auto; `Some(fmt)` = supersede file header / detection).
     pub format_override: Option<CoordinateFormat>,
     pub ipc356_header: Option<Ipc356HeaderSummary>,
     pub ipc356_units_override: Option<Units>,
     pub detection_source: DetectionSource,
+    /// Human-readable detail explaining how `role` and `polarity` were classified.
+    pub role_detail: Option<String>,
     /// Optional index into an existing Old board's `layers` when `ImportMode::Diff` is selected.
     pub compare_old_layer: Option<usize>,
     pub bytes: Vec<u8>,
@@ -102,6 +177,30 @@ impl StagedFile {
     pub fn effective_format(&self) -> Option<CoordinateFormat> {
         self.format_override.or(self.detected_format)
     }
+
+    /// Returns the active coordinate format origin (`UserOverride` if overridden, else `detected_format_source`).
+    #[inline]
+    pub fn effective_format_source(&self) -> Option<FormatSource> {
+        if self.format_override.is_some() {
+            Some(FormatSource::UserOverride)
+        } else {
+            self.detected_format_source
+        }
+    }
+
+    /// Returns a human-readable explanation of the active coordinate format origin.
+    pub fn effective_format_detail(&self) -> Option<String> {
+        if let Some(ovr) = self.format_override {
+            let det = match (self.detected_format, self.detected_format_detail.as_deref()) {
+                (Some(f), Some(detail)) => format!("; detected {} ({detail})", f.short_label()),
+                (Some(f), None) => format!("; detected {}", f.short_label()),
+                _ => String::new(),
+            };
+            Some(format!("User override: {}{det}", ovr.short_label()))
+        } else {
+            self.detected_format_detail.clone()
+        }
+    }
 }
 
 /// Complete staged import plan editable by the user before parsing into [`Board`].
@@ -110,8 +209,71 @@ pub struct ImportPlan {
     pub board_name: String,
     pub specs: Option<BoardSpecs>,
     pub companion: AllegroCompanionData,
+    pub provenance: PackageProvenance,
     pub files: Vec<StagedFile>,
     pub warnings: Vec<ParseWarning>,
+}
+
+impl ImportPlan {
+    /// Render a plain-text detection & format provenance summary suitable for debugging or bug reports.
+    pub fn format_debug_report(&self) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        let _ = writeln!(out, "=== GerberKit Import Detection Report ===");
+        let _ = writeln!(out, "Board: {}", self.board_name);
+        if let Some(eda) = &self.provenance.detected_eda {
+            match &self.provenance.eda_evidence {
+                Some(ev) => {
+                    let _ = writeln!(out, "Detected EDA: {eda} ({ev})");
+                }
+                None => {
+                    let _ = writeln!(out, "Detected EDA: {eda}");
+                }
+            }
+        } else {
+            let _ = writeln!(out, "Detected EDA: Unknown");
+        }
+        if let Some(specs) = &self.specs
+            && let Some(cu) = specs.copper_layer_count
+        {
+            let _ = writeln!(out, "Stackup: {cu} copper layers");
+        }
+
+        if !self.provenance.companion_files.is_empty() {
+            let _ = writeln!(out, "\n--- Companion & Metadata Files ---");
+            for cf in &self.provenance.companion_files {
+                let _ = writeln!(out, "• {} [{}]", cf.relative_path, cf.kind_label);
+                for (k, v) in &cf.settings {
+                    let _ = writeln!(out, "    {k}: {v}");
+                }
+            }
+        }
+
+        let _ = writeln!(out, "\n--- Staged Files ({}) ---", self.files.len());
+        for f in &self.files {
+            let inc = if f.include { "ON " } else { "OFF" };
+            let fmt = f
+                .effective_format()
+                .map(|c| c.short_label())
+                .unwrap_or_else(|| "—".into());
+            let fmt_src = f
+                .effective_format_source()
+                .map(|s| s.short_badge())
+                .unwrap_or("—");
+            let _ = writeln!(
+                out,
+                "[{inc}] {} | {:?} | {:?} | {:?} | Format: {fmt} ({fmt_src}) | RoleSrc: {:?}",
+                f.relative_path, f.kind, f.role, f.polarity, f.detection_source
+            );
+            if let Some(detail) = f.effective_format_detail() {
+                let _ = writeln!(out, "      Format detail: {detail}");
+            }
+            if let Some(rdetail) = &f.role_detail {
+                let _ = writeln!(out, "      Role detail:   {rdetail}");
+            }
+        }
+        out
+    }
 }
 
 /// Stage one or more input paths (`.zip`, directory, or individual files) for review.

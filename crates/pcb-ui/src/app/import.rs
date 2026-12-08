@@ -6,7 +6,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, TryRecvError};
 
 use pcb_geom::{LayerSpatialIndex, NetlistSpatialIndex};
-use pcb_import::{DetectionSource, ImportMode, ImportPlan, import_plan, merge_board, stage_paths};
+use pcb_import::{
+    DetectionSource, FormatOrigin, FormatSource, ImportMode, ImportPlan, import_plan, merge_board,
+    stage_paths,
+};
 use pcb_ir::{LayerDisplay, LayerRole, ParseWarning, WarningCategory, WarningSeverity};
 use rayon::prelude::*;
 
@@ -61,7 +64,7 @@ impl GerberKitApp {
 
     pub(super) fn start_background_import(
         &mut self,
-        plan: ImportPlan,
+        mut plan: ImportPlan,
         mode: ImportMode,
         source_paths: Vec<PathBuf>,
         is_edit_loaded: bool,
@@ -75,6 +78,28 @@ impl GerberKitApp {
 
         std::thread::spawn(move || {
             let result = import_plan(&plan).map_err(|e| e.to_string()).map(|board| {
+                // Sync any parse-time format resolutions (e.g. Excellon Auto-BBox against Gerber
+                // extents) back into the plan so Edit Stackup & Formats shows the resolved format.
+                for sf in &mut plan.files {
+                    if !sf.include || sf.format_override.is_some() {
+                        continue;
+                    }
+                    if let Some((fmt, origin)) = board
+                        .layers
+                        .iter()
+                        .find(|l| l.source_filename == sf.relative_path)
+                        .and_then(|l| l.source_format)
+                    {
+                        sf.detected_format = Some(fmt);
+                        if origin == FormatOrigin::AutoBBox {
+                            sf.detected_format_source = Some(FormatSource::AutoBBox);
+                            sf.detected_format_detail = Some(format!(
+                                "Auto-BBox matched against Gerber extents ({})",
+                                fmt.short_label()
+                            ));
+                        }
+                    }
+                }
                 // Build per-layer spatial R-trees in parallel via rayon off the UI thread
                 let spatial_indices: Vec<LayerSpatialIndex> = board
                     .layers

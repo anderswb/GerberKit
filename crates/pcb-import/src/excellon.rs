@@ -14,7 +14,7 @@ use pcb_ir::{
 use crate::allegro::{AllegroCompanionData, AllegroToolRecord};
 use crate::gbrjob::parse_file_function_str;
 use crate::gerber::parse_aper_function;
-use crate::{DetectionSource, ExcellonFormat, Units, ZeroSuppression};
+use crate::{DetectionSource, ExcellonFormat, FormatSource, Units, ZeroSuppression};
 
 #[derive(Debug, Clone)]
 struct ToolInfo {
@@ -34,10 +34,31 @@ pub fn detect_excellon_format(
     companion: Option<&AllegroCompanionData>,
     reference_bbox: Option<BBoxNm>,
 ) -> (ExcellonFormat, DetectionSource) {
+    let (fmt, src, _) =
+        detect_excellon_format_detailed(bytes, companion, reference_bbox, reference_bbox.is_some());
+    let det = match src {
+        FormatSource::FileHeader => DetectionSource::XncAttribute,
+        FormatSource::AllegroNcParam => DetectionSource::AllegroNcParam,
+        FormatSource::AutoBBox => DetectionSource::AutoBBox,
+        _ => DetectionSource::Filename,
+    };
+    (fmt, det)
+}
+
+/// Detailed variant of [`detect_excellon_format`] returning [`FormatSource`] and a human-readable
+/// provenance string explaining which header directives, companion file, or heuristic matched.
+pub fn detect_excellon_format_detailed(
+    bytes: &[u8],
+    companion: Option<&AllegroCompanionData>,
+    reference_bbox: Option<BBoxNm>,
+    has_gerber_reference: bool,
+) -> (ExcellonFormat, FormatSource, String) {
     let text = String::from_utf8_lossy(bytes);
     let mut explicit_units: Option<Units> = None;
+    let mut explicit_unit_tok: Option<String> = None;
     let mut explicit_zs: Option<ZeroSuppression> = None;
     let mut explicit_digits: Option<(u8, u8)> = None;
+    let mut saw_file_format_comment = false;
     let mut has_decimal_coords = false;
 
     for raw_line in text.lines() {
@@ -45,14 +66,18 @@ pub fn detect_excellon_format(
         let upper = line.to_ascii_uppercase();
         if upper.starts_with("METRIC") {
             explicit_units = Some(Units::Millimeters);
+            explicit_unit_tok = Some(line.to_owned());
             parse_unit_line_flags(&upper, &mut explicit_zs, &mut explicit_digits);
         } else if upper.starts_with("INCH") {
             explicit_units = Some(Units::Inches);
+            explicit_unit_tok = Some(line.to_owned());
             parse_unit_line_flags(&upper, &mut explicit_zs, &mut explicit_digits);
         } else if upper == "M71" {
             explicit_units = Some(Units::Millimeters);
+            explicit_unit_tok = Some("M71".into());
         } else if upper == "M72" {
             explicit_units = Some(Units::Inches);
+            explicit_unit_tok = Some("M72".into());
         } else if let Some(rest) = upper.strip_prefix(";FILE_FORMAT=")
             && let Some((i, d)) = rest.trim().split_once(':')
             && let (Ok(iv), Ok(dv)) = (i.parse::<u8>(), d.parse::<u8>())
@@ -60,6 +85,7 @@ pub fn detect_excellon_format(
             && dv <= 12
         {
             explicit_digits = Some((iv, dv));
+            saw_file_format_comment = true;
         } else if !line.starts_with(';')
             && !line.starts_with('T')
             && (line.contains('X') || line.contains('Y'))
@@ -72,27 +98,43 @@ pub fn detect_excellon_format(
     // Priority 1: Explicit header format (or XNC decimal coordinates)
     if has_decimal_coords {
         let units = explicit_units.unwrap_or(Units::Millimeters);
+        let fmt = ExcellonFormat {
+            units,
+            integer_digits: 3,
+            decimal_digits: 3,
+            zero_suppression: ZeroSuppression::None,
+        };
+        let unit_note = explicit_unit_tok
+            .as_deref()
+            .map(|t| format!("{t}, "))
+            .unwrap_or_default();
         return (
-            ExcellonFormat {
-                units,
-                integer_digits: 3,
-                decimal_digits: 3,
-                zero_suppression: ZeroSuppression::None,
-            },
-            DetectionSource::XncAttribute,
+            fmt,
+            FormatSource::FileHeader,
+            format!("File header ({unit_note}explicit decimal coordinates)"),
         );
     }
 
     if let (Some(u), Some((i, d)), Some(zs)) = (explicit_units, explicit_digits, explicit_zs) {
-        return (
-            ExcellonFormat {
-                units: u,
-                integer_digits: i,
-                decimal_digits: d,
-                zero_suppression: zs,
-            },
-            DetectionSource::XncAttribute,
-        );
+        let fmt = ExcellonFormat {
+            units: u,
+            integer_digits: i,
+            decimal_digits: d,
+            zero_suppression: zs,
+        };
+        let mut parts = Vec::new();
+        if let Some(tok) = explicit_unit_tok {
+            parts.push(tok);
+        }
+        if saw_file_format_comment {
+            parts.push(format!(";FILE_FORMAT={i}:{d}"));
+        }
+        let detail = if parts.is_empty() {
+            format!("File header ({})", fmt.short_label())
+        } else {
+            format!("File header ({})", parts.join(", "))
+        };
+        return (fmt, FormatSource::FileHeader, detail);
     }
 
     // Priority 2: Companion nc_param.txt
@@ -100,10 +142,16 @@ pub fn detect_excellon_format(
         && let Some(nc) = &comp.nc_param
         && let Some(mut fmt) = nc.to_excellon_format()
     {
-        if let Some(u) = explicit_units {
+        let mut note = format!("Allegro nc_param.txt ({})", fmt.short_label());
+        if let Some(u) = explicit_units
+            && u != fmt.units
+        {
             fmt.units = u;
+            if let Some(tok) = explicit_unit_tok {
+                note = format!("Allegro nc_param.txt + file header unit ({tok})");
+            }
         }
-        return (fmt, DetectionSource::AllegroNcParam);
+        return (fmt, FormatSource::AllegroNcParam, note);
     }
 
     // Priority 3: BBox scoring against Gerber copper/outline extents
@@ -182,27 +230,51 @@ pub fn detect_excellon_format(
                 }
             }
             if let Some((_, fmt)) = best {
-                return (fmt, DetectionSource::AutoBBox);
+                return (
+                    fmt,
+                    FormatSource::AutoBBox,
+                    format!(
+                        "Auto-BBox matched against Gerber extents ({})",
+                        fmt.short_label()
+                    ),
+                );
             }
         }
     }
 
-    // Priority 4: Default
+    // Priority 4: Default (or PendingAutoBBox during staging when Gerbers are present)
     let units = explicit_units.unwrap_or(Units::Millimeters);
     let (int_d, dec_d) = explicit_digits.unwrap_or(match units {
         Units::Millimeters => (3, 3),
         Units::Inches => (2, 4),
     });
     let zs = explicit_zs.unwrap_or(ZeroSuppression::Leading);
-    (
-        ExcellonFormat {
-            units,
-            integer_digits: int_d,
-            decimal_digits: dec_d,
-            zero_suppression: zs,
-        },
-        DetectionSource::Filename,
-    )
+    let fmt = ExcellonFormat {
+        units,
+        integer_digits: int_d,
+        decimal_digits: dec_d,
+        zero_suppression: zs,
+    };
+    let partial_hint = explicit_unit_tok
+        .as_deref()
+        .map(|t| format!("partial header `{t}`, missing digits/zero suppression; "))
+        .unwrap_or_default();
+    if has_gerber_reference && reference_bbox.is_none() {
+        (
+            fmt,
+            FormatSource::PendingAutoBBox,
+            format!(
+                "Auto-BBox on import ({partial_hint}preview fallback: {})",
+                fmt.short_label()
+            ),
+        )
+    } else {
+        (
+            fmt,
+            FormatSource::DefaultFallback,
+            format!("Parser default ({partial_hint}using {})", fmt.short_label()),
+        )
+    }
 }
 
 fn parse_unit_line_flags(

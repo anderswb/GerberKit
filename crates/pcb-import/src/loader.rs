@@ -7,15 +7,16 @@ use std::path::{Path, PathBuf};
 use pcb_ir::{BoardSpecs, FilePolarity, LayerRole, ParseWarning, WarningCategory, WarningSeverity};
 
 use crate::allegro::{
-    AllegroCompanionData, parse_art_param, parse_nc_param, parse_nc_tools_auto,
-    parse_ncroutebits_auto,
+    AllegroArtParam, AllegroCompanionData, AllegroNcParam, parse_allegro_g04_header,
+    parse_art_param, parse_nc_param, parse_nc_tools_auto, parse_ncroutebits_auto,
 };
-use crate::excellon::detect_excellon_format;
+use crate::excellon::detect_excellon_format_detailed;
 use crate::gbrjob::{GbrJobData, parse_gbrjob_full};
+use crate::gerber::{detect_gerber_format_detailed, scan_gerber_generation_software};
 use crate::ipc356::{Ipc356HeaderSummary, scan_ipc356_header};
 use crate::{
-    DetectedFileKind, DetectionSource, ImportError, ImportPlan, RawSourceFile, StagedFile, Units,
-    classify,
+    CompanionFileSummary, DetectedFileKind, DetectionSource, ImportError, ImportPlan,
+    PackageProvenance, RawSourceFile, StagedFile, Units, ZeroSuppression, classify,
 };
 
 pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
@@ -84,8 +85,13 @@ pub fn stage_raw_files(
         .collect();
 
     let mut gbrjob: Option<GbrJobData> = None;
+    let mut gbrjob_path: Option<String> = None;
     let mut companion = AllegroCompanionData::default();
     let mut ipc_header: Option<Ipc356HeaderSummary> = None;
+    let mut ipc_path: Option<String> = None;
+    let mut provenance = PackageProvenance::default();
+    let mut allegro_companion_names: Vec<String> = Vec::new();
+    let mut nc_param_path: Option<String> = None;
 
     // Parse art_param.txt / nc_param.txt first so tool tables know their units
     for (rf, kind) in &tagged {
@@ -99,6 +105,10 @@ pub fn stage_raw_files(
                     {
                         board_name = pid.clone();
                     }
+                    provenance
+                        .companion_files
+                        .push(summarize_gbrjob(&rf.relative_path, &data));
+                    gbrjob_path = Some(rf.relative_path.clone());
                     gbrjob = Some(data);
                 }
                 Err(err) => {
@@ -114,15 +124,31 @@ pub fn stage_raw_files(
             },
             DetectedFileKind::CompanionParam => match basename {
                 "art_param.txt" => {
-                    companion.art_param = Some(parse_art_param(&rf.bytes));
+                    let parsed = parse_art_param(&rf.bytes);
+                    provenance
+                        .companion_files
+                        .push(summarize_art_param(&rf.relative_path, &parsed));
+                    allegro_companion_names.push(rf.relative_path.clone());
+                    companion.art_param = Some(parsed);
                 }
                 "nc_param.txt" => {
-                    companion.nc_param = Some(parse_nc_param(&rf.bytes));
+                    let parsed = parse_nc_param(&rf.bytes);
+                    provenance
+                        .companion_files
+                        .push(summarize_nc_param(&rf.relative_path, &parsed));
+                    allegro_companion_names.push(rf.relative_path.clone());
+                    nc_param_path = Some(rf.relative_path.clone());
+                    companion.nc_param = Some(parsed);
                 }
                 _ => {}
             },
             DetectedFileKind::NetlistIpc356 if ipc_header.is_none() => {
-                ipc_header = Some(scan_ipc356_header(&rf.bytes));
+                let hdr = scan_ipc356_header(&rf.bytes);
+                provenance
+                    .companion_files
+                    .push(summarize_ipc356(&rf.relative_path, &hdr));
+                ipc_path = Some(rf.relative_path.clone());
+                ipc_header = Some(hdr);
             }
             _ => {}
         }
@@ -133,6 +159,11 @@ pub fn stage_raw_files(
         .as_ref()
         .and_then(|p| p.units)
         .unwrap_or(Units::Millimeters);
+    let nc_units_origin = if let Some(p) = &nc_param_path {
+        format!("{} (from {p})", units_label(nc_units))
+    } else {
+        format!("{} (default)", units_label(nc_units))
+    };
     for (rf, kind) in &tagged {
         if *kind != DetectedFileKind::CompanionParam {
             continue;
@@ -142,13 +173,61 @@ pub fn stage_raw_files(
         match basename {
             "nc_tools_auto.txt" => {
                 companion.drill_tools = parse_nc_tools_auto(&rf.bytes, nc_units);
+                let pth = companion
+                    .drill_tools
+                    .values()
+                    .filter(|t| t.plated == Some(true))
+                    .count();
+                let npth = companion
+                    .drill_tools
+                    .values()
+                    .filter(|t| t.plated == Some(false))
+                    .count();
+                let mut settings = vec![
+                    (
+                        "Drill Tools".into(),
+                        format!(
+                            "{} total ({pth} PTH, {npth} NPTH)",
+                            companion.drill_tools.len()
+                        ),
+                    ),
+                    ("Tool Units".into(), nc_units_origin.clone()),
+                ];
+                if companion.drill_tools.is_empty() {
+                    settings[0].1 = "0 parsed".into();
+                }
+                provenance.companion_files.push(CompanionFileSummary {
+                    relative_path: rf.relative_path.clone(),
+                    kind_label: "Allegro Drill Tools".into(),
+                    settings,
+                });
+                allegro_companion_names.push(rf.relative_path.clone());
             }
             "ncroutebits_auto.txt" => {
                 companion.rout_tools = parse_ncroutebits_auto(&rf.bytes, nc_units);
+                provenance.companion_files.push(CompanionFileSummary {
+                    relative_path: rf.relative_path.clone(),
+                    kind_label: "Allegro Rout Tools".into(),
+                    settings: vec![
+                        (
+                            "Rout Tools".into(),
+                            format!("{}", companion.rout_tools.len()),
+                        ),
+                        ("Tool Units".into(), nc_units_origin.clone()),
+                    ],
+                });
+                allegro_companion_names.push(rf.relative_path.clone());
             }
             _ => {}
         }
     }
+
+    let has_gerber_reference = tagged.iter().any(|(_, k)| *k == DetectedFileKind::Gerber);
+
+    // Track package-level EDA identification signals while iterating files
+    let mut x2_gen_sw: Option<(String, String)> = None;
+    let mut allegro_g04_count: usize = 0;
+    let mut allegro_layout_name: Option<String> = None;
 
     // Pass 2: Classify every file via the 5-tier classifier and populate staged rows
     let mut files: Vec<StagedFile> = Vec::with_capacity(tagged.len());
@@ -161,38 +240,74 @@ pub fn stage_raw_files(
                 | DetectedFileKind::PickAndPlace
                 | DetectedFileKind::NetlistIpc356
         );
-        let (role, polarity, mut detection_source) = match kind {
+        if kind == DetectedFileKind::Gerber {
+            if x2_gen_sw.is_none()
+                && let Some(sw) = scan_gerber_generation_software(&rf.bytes)
+            {
+                x2_gen_sw = Some((sw, rf.relative_path.clone()));
+            }
+            if let Some(hdr) = parse_allegro_g04_header(&rf.bytes) {
+                allegro_g04_count += 1;
+                if allegro_layout_name.is_none() {
+                    allegro_layout_name = hdr.layout_name;
+                }
+            }
+        }
+        let (role, polarity, detection_source, role_detail) = match kind {
             DetectedFileKind::Gerber
             | DetectedFileKind::NcDrill
             | DetectedFileKind::NcRout
             | DetectedFileKind::PickAndPlace => {
-                classify::classify_file(&rf.relative_path, kind, &rf.bytes, gbrjob.as_ref())
+                let (r, p, s, d) = classify::classify_file_detailed(
+                    &rf.relative_path,
+                    kind,
+                    &rf.bytes,
+                    gbrjob.as_ref(),
+                );
+                (r, p, s, Some(d))
             }
             DetectedFileKind::NetlistIpc356 => (
                 LayerRole::Unknown,
                 FilePolarity::Positive,
                 DetectionSource::Ipc356Header,
+                Some("IPC-D-356 bare-board test netlist".into()),
             ),
-            _ => (
+            DetectedFileKind::GerberJob => (
+                LayerRole::Unknown,
+                FilePolarity::Positive,
+                DetectionSource::GbrJob,
+                Some("Gerber Job metadata file (.gbrjob)".into()),
+            ),
+            DetectedFileKind::CompanionParam => (
                 LayerRole::Unknown,
                 FilePolarity::Positive,
                 DetectionSource::Filename,
+                Some("EDA companion parameter/log file".into()),
+            ),
+            DetectedFileKind::Unknown => (
+                LayerRole::Unknown,
+                FilePolarity::Positive,
+                DetectionSource::Filename,
+                Some("Unrecognized file format".into()),
             ),
         };
 
-        let detected_format = if kind == DetectedFileKind::Gerber {
-            Some(crate::gerber::detect_gerber_format(&rf.bytes, companion.art_param.as_ref()).0)
-        } else if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
-            let (fmt, fmt_src) = detect_excellon_format(&rf.bytes, Some(&companion), None);
-            if fmt_src == DetectionSource::AllegroNcParam
-                && detection_source == DetectionSource::Filename
-            {
-                detection_source = DetectionSource::AllegroNcParam;
-            }
-            Some(fmt)
-        } else {
-            None
-        };
+        let (detected_format, detected_format_source, detected_format_detail) =
+            if kind == DetectedFileKind::Gerber {
+                let (fmt, src, detail) =
+                    detect_gerber_format_detailed(&rf.bytes, companion.art_param.as_ref());
+                (Some(fmt), Some(src), Some(detail))
+            } else if matches!(kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout) {
+                let (fmt, src, detail) = detect_excellon_format_detailed(
+                    &rf.bytes,
+                    Some(&companion),
+                    None,
+                    has_gerber_reference,
+                );
+                (Some(fmt), Some(src), Some(detail))
+            } else {
+                (None, None, None)
+            };
 
         let ipc356_header = if kind == DetectedFileKind::NetlistIpc356 {
             Some(scan_ipc356_header(&rf.bytes))
@@ -207,13 +322,52 @@ pub fn stage_raw_files(
             role,
             polarity,
             detected_format,
+            detected_format_source,
+            detected_format_detail,
             format_override: None,
             ipc356_header,
             ipc356_units_override: None,
             detection_source,
+            role_detail,
             compare_old_layer: None,
             bytes: rf.bytes,
         });
+    }
+
+    // Populate package-level EDA identification (highest-confidence signal wins)
+    if let Some(job) = &gbrjob
+        && let Some(sw) = &job.specs.generation_software
+        && !sw.trim().is_empty()
+    {
+        provenance.detected_eda = Some(sw.clone());
+        let src_name = gbrjob_path.as_deref().unwrap_or(".gbrjob");
+        provenance.eda_evidence = Some(format!("GenerationSoftware in {src_name}"));
+    } else if let Some((sw, file_path)) = x2_gen_sw {
+        provenance.detected_eda = Some(sw);
+        provenance.eda_evidence = Some(format!("%TF.GenerationSoftware in {file_path}"));
+    } else if allegro_g04_count > 0 || !allegro_companion_names.is_empty() {
+        provenance.detected_eda = Some("Cadence Allegro".into());
+        let mut ev_parts = Vec::new();
+        if allegro_g04_count > 0 {
+            if let Some(layout) = allegro_layout_name {
+                ev_parts.push(format!(
+                    "G04 header ({allegro_g04_count} files, layout `{layout}`)"
+                ));
+            } else {
+                ev_parts.push(format!("G04 header ({allegro_g04_count} files)"));
+            }
+        }
+        if !allegro_companion_names.is_empty() {
+            ev_parts.push(allegro_companion_names.join(", "));
+        }
+        provenance.eda_evidence = Some(ev_parts.join(" + "));
+    } else if let Some(ipc) = &ipc_header
+        && let Some(writer) = &ipc.writer
+        && !writer.trim().is_empty()
+    {
+        provenance.detected_eda = Some(writer.clone());
+        let src_name = ipc_path.as_deref().unwrap_or("IPC-356");
+        provenance.eda_evidence = Some(format!("IPC-D-356 writer header in {src_name}"));
     }
 
     let specs: Option<BoardSpecs> = match gbrjob {
@@ -320,11 +474,149 @@ pub fn stage_raw_files(
         board_name,
         specs,
         companion,
+        provenance,
         files,
         warnings,
     };
     crate::plan::sort_plan_by_stackup(&mut plan);
     Ok(plan)
+}
+
+fn units_label(u: Units) -> &'static str {
+    match u {
+        Units::Millimeters => "MM (Metric)",
+        Units::Inches => "IN (Imperial)",
+    }
+}
+
+fn zs_label(zs: ZeroSuppression) -> &'static str {
+    match zs {
+        ZeroSuppression::None => "None",
+        ZeroSuppression::Leading => "Leading (LZ)",
+        ZeroSuppression::Trailing => "Trailing (TZ)",
+    }
+}
+
+fn summarize_gbrjob(relative_path: &str, data: &GbrJobData) -> CompanionFileSummary {
+    let mut settings = Vec::new();
+    if let Some(sw) = &data.specs.generation_software
+        && !sw.is_empty()
+    {
+        settings.push(("Generator".into(), sw.clone()));
+    }
+    if let Some(pid) = &data.specs.project_id
+        && !pid.is_empty()
+    {
+        let rev = data
+            .specs
+            .project_revision
+            .as_deref()
+            .filter(|r| !r.is_empty())
+            .map(|r| format!(" (rev {r})"))
+            .unwrap_or_default();
+        settings.push(("Project".into(), format!("{pid}{rev}")));
+    }
+    if let Some(cu) = data.specs.copper_layer_count {
+        settings.push(("Copper Layers".into(), format!("{cu}")));
+    }
+    if let Some(thk) = data.specs.total_thickness_nm {
+        settings.push((
+            "Board Thickness".into(),
+            format!("{:.3} mm", pcb_ir::coords::nm_to_mm(thk)),
+        ));
+    }
+    settings.push((
+        "FilesAttributes".into(),
+        format!("{} entries", data.files.len()),
+    ));
+    CompanionFileSummary {
+        relative_path: relative_path.to_owned(),
+        kind_label: "Gerber Job (.gbrjob)".into(),
+        settings,
+    }
+}
+
+fn summarize_art_param(relative_path: &str, p: &AllegroArtParam) -> CompanionFileSummary {
+    let mut settings = Vec::new();
+    if let Some(u) = p.units {
+        settings.push(("Output Units".into(), units_label(u).into()));
+    }
+    if let (Some(i), Some(d)) = (p.integer_digits, p.decimal_digits) {
+        settings.push(("Format".into(), format!("{i}:{d}")));
+    }
+    if let Some(zs) = p.zero_suppression {
+        settings.push(("Zero Suppression".into(), zs_label(zs).into()));
+    }
+    CompanionFileSummary {
+        relative_path: relative_path.to_owned(),
+        kind_label: "Allegro Artwork Params".into(),
+        settings,
+    }
+}
+
+fn summarize_nc_param(relative_path: &str, p: &AllegroNcParam) -> CompanionFileSummary {
+    let mut settings = Vec::new();
+    if let Some(u) = p.units {
+        settings.push(("Output Units".into(), units_label(u).into()));
+    }
+    if let (Some(i), Some(d)) = (p.integer_digits, p.decimal_digits) {
+        settings.push(("Format".into(), format!("{i}:{d}")));
+    }
+    if let Some(zs) = p.zero_suppression {
+        settings.push(("Zero Suppression".into(), zs_label(zs).into()));
+    }
+    settings.push((
+        "Coordinates".into(),
+        if p.incremental {
+            "Incremental".into()
+        } else {
+            "Absolute".into()
+        },
+    ));
+    if p.x_offset_nm != 0 || p.y_offset_nm != 0 {
+        settings.push((
+            "Offset".into(),
+            format!(
+                "X={:.4} mm, Y={:.4} mm",
+                pcb_ir::coords::nm_to_mm(p.x_offset_nm),
+                pcb_ir::coords::nm_to_mm(p.y_offset_nm)
+            ),
+        ));
+    }
+    CompanionFileSummary {
+        relative_path: relative_path.to_owned(),
+        kind_label: "Allegro NC Params".into(),
+        settings,
+    }
+}
+
+fn summarize_ipc356(relative_path: &str, h: &Ipc356HeaderSummary) -> CompanionFileSummary {
+    let mut settings = Vec::new();
+    if let Some(w) = &h.writer
+        && !w.is_empty()
+    {
+        settings.push(("Writer".into(), w.clone()));
+    }
+    if let Some(rev) = h.declared_revision.or(h.inferred_revision) {
+        let rev_str = match rev {
+            pcb_ir::NetlistSourceKind::IpcD356 => "IPC-D-356",
+            pcb_ir::NetlistSourceKind::IpcD356A => "IPC-D-356A",
+            pcb_ir::NetlistSourceKind::IpcD356B => "IPC-D-356B",
+            _ => "IPC-356",
+        };
+        settings.push(("Revision".into(), rev_str.into()));
+    }
+    if let Some(u) = h.units {
+        settings.push(("Units".into(), units_label(u).into()));
+    }
+    if let Some(cu) = h.copper_layer_count {
+        settings.push(("Copper Layers".into(), format!("{cu}")));
+    }
+    CompanionFileSummary {
+        relative_path: relative_path.to_owned(),
+        kind_label: "IPC-D-356 Netlist".into(),
+        settings,
+    }
 }
 
 fn extract_drill_layer_pair(relative_path: &str) -> Option<(u16, u16)> {
@@ -452,6 +744,7 @@ fn collect_zip(path: &Path, out: &mut Vec<RawSourceFile>) -> Result<(), ImportEr
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::FormatSource;
 
     #[test]
     fn ignores_pdf_files_during_staging() {
@@ -472,5 +765,84 @@ mod tests {
         let plan = stage_raw_files("test_board".into(), raw).expect("stage without pdfs");
         assert_eq!(plan.files.len(), 1);
         assert_eq!(plan.files[0].relative_path, "top.gtl");
+    }
+
+    #[test]
+    fn captures_allegro_package_and_file_format_provenance() {
+        let raw = vec![
+            RawSourceFile {
+                relative_path: "art_param.txt".into(),
+                bytes: b"OUTPUT-UNITS MM\nFORMAT 3.5\nSUPPRESS-LEAD-ZEROES YES\nSUPPRESS-TRAIL-ZEROES NO\n".to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "nc_param.txt".into(),
+                bytes: b"INTEGER-PLACES 3\nDECIMAL-PLACES 5\nOUTPUT-UNITS METRIC\nSUPPRESS-LEAD-ZEROES NO\nSUPPRESS-TRAIL-ZEROES NO\n".to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "nc_tools_auto.txt".into(),
+                bytes: b"0.300 P T01 0.05 0.05\n3.200 N T02 0.10 0.10\n".to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "TOP.art".into(),
+                bytes: b"G04 ================== begin FILE IDENTIFICATION RECORD =================*\nG04 Layout Name: mainboard.brd*\nG04 Film Name: TOP*\nG04 Mode: Positive*\nG04 Layer: ETCH/TOP*\nG04 ================== end FILE IDENTIFICATION RECORD ===================*\n%ADD10C,0.2*%\nD10*\nX0Y0D03*\nM02*\n".to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "mainboard-1-4.drl".into(),
+                bytes: b"M48\nT01C0.3\n%\nT01\nX00100000Y00200000\nM30\n".to_vec(),
+            },
+        ];
+
+        let plan = stage_raw_files("allegro_pkg".into(), raw).expect("stage allegro package");
+        assert_eq!(
+            plan.provenance.detected_eda.as_deref(),
+            Some("Cadence Allegro")
+        );
+        assert!(
+            plan.provenance
+                .eda_evidence
+                .as_deref()
+                .is_some_and(|e| e.contains("mainboard.brd") && e.contains("nc_param.txt"))
+        );
+        assert_eq!(plan.provenance.companion_files.len(), 3);
+
+        let top = plan
+            .files
+            .iter()
+            .find(|f| f.relative_path == "TOP.art")
+            .unwrap();
+        assert_eq!(
+            top.effective_format_source(),
+            Some(FormatSource::AllegroArtParam)
+        );
+        assert!(
+            top.effective_format_detail()
+                .as_deref()
+                .is_some_and(|d| d.contains("art_param.txt"))
+        );
+        assert!(
+            top.role_detail
+                .as_deref()
+                .is_some_and(|d| d.contains("ETCH/TOP"))
+        );
+
+        let drl = plan
+            .files
+            .iter()
+            .find(|f| f.relative_path == "mainboard-1-4.drl")
+            .unwrap();
+        assert_eq!(
+            drl.effective_format_source(),
+            Some(FormatSource::AllegroNcParam)
+        );
+        assert!(
+            drl.effective_format_detail()
+                .as_deref()
+                .is_some_and(|d| d.contains("nc_param.txt"))
+        );
+
+        let report = plan.format_debug_report();
+        assert!(report.contains("Cadence Allegro"));
+        assert!(report.contains("nc_param.txt"));
+        assert!(report.contains("TOP.art"));
     }
 }
