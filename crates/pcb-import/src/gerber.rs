@@ -342,6 +342,7 @@ struct GerberParser<'a> {
     legacy_tf: LegacyImageTransform,
     current_pt: Option<PointNm>,
     current_aperture: Option<ApertureEntry>,
+    last_op_d_code: Option<i32>,
     in_region: bool,
     region_contours: Vec<Contour>,
     current_contour: Contour,
@@ -416,6 +417,7 @@ impl<'a> GerberParser<'a> {
             legacy_tf: LegacyImageTransform::default(),
             current_pt: Some(PointNm::ZERO),
             current_aperture: None,
+            last_op_d_code: None,
             in_region: false,
             region_contours: Vec::new(),
             current_contour: Contour::default(),
@@ -1116,24 +1118,37 @@ impl<'a> GerberParser<'a> {
             }
         }
 
-        // Handle D-code actions
-        if let Some(d) = d_code {
-            if d >= 10 {
-                if let Some(&entry) = self.d_code_map.get(&d) {
-                    self.current_aperture = Some(entry);
-                } else {
-                    self.warn(
-                        WarningSeverity::Warning,
-                        WarningCategory::Syntax,
-                        format!("Selected undefined aperture D{d}"),
-                    );
-                }
-                return;
+        // Handle D-code actions (including legacy modal D01/D02/D03 without explicit D-code,
+        // per Ucamco §8.2.4, commonly emitted by PADS / Protel / legacy RS-274X writers).
+        let has_xy = x_str.is_some() || y_str.is_some();
+        let has_ij = i_str.is_some() || j_str.is_some();
+
+        if let Some(d) = d_code
+            && d >= 10
+        {
+            if let Some(&entry) = self.d_code_map.get(&d) {
+                self.current_aperture = Some(entry);
+            } else {
+                self.warn(
+                    WarningSeverity::Warning,
+                    WarningCategory::Syntax,
+                    format!("Selected undefined aperture D{d}"),
+                );
             }
+            return;
+        }
 
-            let has_xy = x_str.is_some() || y_str.is_some();
-            let has_ij = i_str.is_some() || j_str.is_some();
+        let effective_d = match d_code {
+            Some(d @ 1..=3) => {
+                self.last_op_d_code = Some(d);
+                Some(d)
+            }
+            Some(d) => Some(d),
+            None if has_xy || has_ij => self.last_op_d_code,
+            None => None,
+        };
 
+        if let Some(d) = effective_d {
             // Coordinate-less `G01D02*` is a no-op move
             if d == 2 && !has_xy {
                 return;
@@ -2193,5 +2208,32 @@ M02*\n";
         );
         // Dummy C,0 selected before G36* must NOT emit a warning!
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn modal_d01_draws_coordinate_blocks_without_explicit_d_code() {
+        // Legacy PADS RS-274X omits repeated `D01` on consecutive draw blocks.
+        let gbr = b"%FSLAX35Y35*%\n%MOIN*%\n%ADD10C,0.010*%\nD10*\nG01X100000Y100000D02*\nX200000Y100000D01*\nX200000Y200000*\nX100000Y200000*\nM02*\n";
+        let mut interner = SymbolInterner::new();
+        let mut meta = MetaTable::new();
+        let mut warnings = Vec::new();
+        let layer = parse_gerber(
+            gbr,
+            LayerId(0),
+            "Silk".into(),
+            "sstop.pho".into(),
+            LayerRole::Silkscreen {
+                side: pcb_ir::Side::Top,
+                index: 0,
+            },
+            &mut interner,
+            &mut meta,
+            &mut warnings,
+        );
+        assert_eq!(
+            layer.primitives.len(),
+            3,
+            "Expected 3 strokes (1 explicit D01 + 2 modal D01)"
+        );
     }
 }
