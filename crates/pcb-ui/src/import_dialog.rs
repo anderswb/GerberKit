@@ -1720,20 +1720,42 @@ impl ImportDialogState {
                             ImportMode::Diff => "Start Diff",
                         }
                     };
-                    let primary_btn = if any_included {
-                        let cta_text = egui::RichText::new(commit_label)
-                            .strong()
-                            .color(ui.visuals().selection.stroke.color);
-                        egui::Button::new(cta_text)
-                            .fill(ui.visuals().selection.bg_fill)
-                            .stroke(ui.visuals().selection.stroke)
-                    } else {
-                        egui::Button::new(commit_label)
-                    };
-                    if (ui.add_enabled(any_included, primary_btn).clicked()
-                        || (enter_pressed && any_included))
-                        && committed.is_none()
-                    {
+                    let commit_clicked = ui
+                        .scope(|ui| {
+                            if any_included {
+                                let sel_bg = ui.visuals().selection.bg_fill;
+                                let sel_stroke = ui.visuals().selection.stroke;
+                                let hover_bg = if ui.visuals().dark_mode {
+                                    sel_bg.gamma_multiply(1.18)
+                                } else {
+                                    sel_bg.gamma_multiply(0.92)
+                                };
+                                let w = &mut ui.visuals_mut().widgets;
+                                w.inactive.weak_bg_fill = sel_bg;
+                                w.inactive.bg_fill = sel_bg;
+                                w.inactive.bg_stroke = sel_stroke;
+                                w.hovered.weak_bg_fill = hover_bg;
+                                w.hovered.bg_fill = hover_bg;
+                                w.hovered.bg_stroke = sel_stroke;
+                                w.hovered.expansion = 0.0;
+                                w.active.weak_bg_fill = sel_bg;
+                                w.active.bg_fill = sel_bg;
+                                w.active.bg_stroke = sel_stroke;
+                                w.active.expansion = 0.0;
+                            }
+                            let btn = if any_included {
+                                egui::Button::new(
+                                    egui::RichText::new(commit_label)
+                                        .strong()
+                                        .color(ui.visuals().selection.stroke.color),
+                                )
+                            } else {
+                                egui::Button::new(commit_label)
+                            };
+                            ui.add_enabled(any_included, btn).clicked()
+                        })
+                        .inner;
+                    if (commit_clicked || (enter_pressed && any_included)) && committed.is_none() {
                         committed = Some(ImportDialogCommit {
                             plan: plan.clone(),
                             mode: self.mode,
