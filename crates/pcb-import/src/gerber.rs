@@ -336,6 +336,62 @@ pub fn scan_gerber_generation_software(bytes: &[u8]) -> Option<String> {
     None
 }
 
+/// Scan leading `G04` comments of a Gerber file for well-known EDA generator signatures
+/// (e.g. `G04 PADS Layout ...`, `G04 Altium ...`, `G04 EAGLE ...`, `G04 KiCad ...`).
+/// Returns `(eda_name, matched_comment)`.
+pub fn scan_gerber_eda_comment(bytes: &[u8]) -> Option<(String, String)> {
+    let head = &bytes[..bytes.len().min(16_384)];
+    let text = String::from_utf8_lossy(head);
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        let Some(rest) = line
+            .strip_prefix("G04")
+            .or_else(|| line.strip_prefix("g04"))
+        else {
+            continue;
+        };
+        let comment = rest.trim_end_matches('*').trim();
+        if comment.is_empty() {
+            continue;
+        }
+        let upper = comment.to_ascii_uppercase();
+        if upper.contains("PADS LAYOUT") {
+            return Some(("PADS Layout".into(), comment.to_owned()));
+        }
+        if upper.contains("PADS POWERPCB") || upper.contains("POWERPCB") {
+            return Some(("PADS PowerPCB".into(), comment.to_owned()));
+        }
+        if upper.contains("PADS PCB") || upper.contains("MENTOR GRAPHICS PADS") {
+            return Some(("PADS".into(), comment.to_owned()));
+        }
+        if upper.contains("ALTIUM DESIGNER") || upper.contains("PROTEL") {
+            return Some(("Altium Designer".into(), comment.to_owned()));
+        }
+        if upper.contains("KICAD") || upper.contains("PCBNEW") {
+            return Some(("KiCad".into(), comment.to_owned()));
+        }
+        if upper.contains("EAGLE") && !upper.contains("BEAGLE") {
+            return Some(("EAGLE".into(), comment.to_owned()));
+        }
+        if upper.contains("EASYEDA") {
+            return Some(("EasyEDA".into(), comment.to_owned()));
+        }
+        if upper.contains("ORCAD") {
+            return Some(("OrCAD".into(), comment.to_owned()));
+        }
+        if upper.contains("DIPTRACE") {
+            return Some(("DipTrace".into(), comment.to_owned()));
+        }
+        if upper.contains("XPEDITION") || upper.contains("EXPEDITION PCB") {
+            return Some(("Siemens Xpedition".into(), comment.to_owned()));
+        }
+        if upper.contains("ZUKEN") || upper.contains("CR-5000") || upper.contains("CR-8000") {
+            return Some(("Zuken CR".into(), comment.to_owned()));
+        }
+    }
+    None
+}
+
 /// Parse a single Gerber file from raw bytes (lossy UTF-8 / Windows-1252 comment handling).
 #[allow(clippy::too_many_arguments)]
 pub fn parse_gerber(

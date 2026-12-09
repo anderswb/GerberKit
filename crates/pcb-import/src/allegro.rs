@@ -251,6 +251,57 @@ pub fn parse_ncroutebits_auto(bytes: &[u8], units: Units) -> HashMap<u32, Allegr
     map
 }
 
+/// Parse PADS Layout `Drill Sizes Report` (`.rep` companion file, e.g. `drl01.rep`):
+/// `<tool> <size> <x|-> <feed> <speed> <qty>`.
+///
+/// When `board_units` is `Units::Inches`, PADS reports drill sizes in **mils** (thousandths of an
+/// inch); when `Units::Millimeters`, sizes are in millimeters.
+pub fn parse_pads_drill_report(
+    bytes: &[u8],
+    board_units: Units,
+) -> HashMap<u32, AllegroToolRecord> {
+    let text = String::from_utf8_lossy(bytes);
+    if !text.to_ascii_lowercase().contains("drill sizes report") {
+        return HashMap::new();
+    }
+    let mut map = HashMap::new();
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 3 {
+            continue;
+        }
+        let Ok(tool_num) = cols[0].parse::<u32>() else {
+            continue;
+        };
+        let Ok(size_val) = cols[1].parse::<f64>() else {
+            continue;
+        };
+        if tool_num == 0 || size_val <= 0.0 {
+            continue;
+        }
+        let plated = match cols[2].to_ascii_lowercase().as_str() {
+            "x" | "p" | "y" | "yes" | "plated" => Some(true),
+            "-" | "n" | "no" | "npth" => Some(false),
+            _ => None,
+        };
+        let diameter_nm = match board_units {
+            Units::Inches => inch_to_nm(size_val * 0.001),
+            Units::Millimeters => mm_to_nm(size_val),
+        };
+        map.insert(
+            tool_num,
+            AllegroToolRecord {
+                tool_number: tool_num,
+                diameter_nm,
+                plated,
+                tol_plus_nm: None,
+                tol_minus_nm: None,
+            },
+        );
+    }
+    map
+}
+
 /// Scan the leading comments of a Gerber file for Cadence Allegro's
 /// `G04 ================== begin FILE IDENTIFICATION RECORD` block.
 pub fn parse_allegro_g04_header(bytes: &[u8]) -> Option<AllegroG04Header> {

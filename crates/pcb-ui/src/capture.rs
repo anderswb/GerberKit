@@ -344,9 +344,13 @@ pub fn run_ui_capture(
 
         // Board-loaded scenes
         if let Some(bp) = &board_path {
-            // 4b. Unified Import dialog — Staged with real files
+            // 4b. Unified Import dialog — Staged with real files, Layer Info, and Advisor
             app.capture_open_import_staged(std::slice::from_ref(bp));
             save(&mut ctx, &mut app, "04_import_staged.png", 3)?;
+            app.capture_open_import_layer_info();
+            save(&mut ctx, &mut app, "04b_import_layer_info.png", 3)?;
+            app.capture_open_import_advisor();
+            save(&mut ctx, &mut app, "04c_import_advisor.png", 3)?;
             app.capture_close_all_modals();
 
             // Load board synchronously

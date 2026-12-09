@@ -26,6 +26,7 @@ Optional overrides: `--board <path>` and `--diff-new <path>` (defaults to `refer
 - Always rebuild via `cargo run -p pcb-ui` (not stale `target\debug\gerberkit.exe` after `cargo test`) before capturing.
 
 ## 3. Visual Review Checklist (Inspect Both `dark/` and `light/`)
-- Check Light-theme contrast on empty canvas, layer badges, diff status/changes, drills accent, diagnostics, toasts, and white color swatches.
-- Check for missing Unicode glyphs (`□`), clipped scroll rows, wrapped toolbars, and off-center fallback `egui::Window`s.
-- After fixing issues, re-capture and visually verify the modified PNGs before running the 4 offline CI checks.
+- Included Import dialog states: `03_import_empty.png`, `04_import_staged.png`, `04b_import_layer_info.png`, and `04c_import_advisor.png` (update `crates/pcb-ui/src/capture.rs` whenever adding new Import/Editor panels).
+- Check Light- and Dark-theme contrast on empty canvas, layer badges, diff status/changes, drills accent, diagnostics, toasts, white color swatches, and secondary dialog/panel text (avoid dim `ui.weak` for readable prose).
+- Check for missing Unicode glyphs (`□`), clipped scroll rows, phantom horizontal scrollbars (`ScrollBarVisibility::VisibleWhenNeeded`), stale row selections, wrapped toolbars, raw Markdown backticks in UI copy, and off-center fallback `egui::Window`s.
+- For significant UI layout or panel changes, delegate the Dark + Light screenshots to a dedicated UX Reviewer `research` subagent (asking for at least 5 concrete findings), implement the feedback, and re-capture to visually verify before running the 4 offline CI checks.

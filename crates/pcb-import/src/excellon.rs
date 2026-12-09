@@ -34,8 +34,13 @@ pub fn detect_excellon_format(
     companion: Option<&AllegroCompanionData>,
     reference_bbox: Option<BBoxNm>,
 ) -> (ExcellonFormat, DetectionSource) {
-    let (fmt, src, _) =
-        detect_excellon_format_detailed(bytes, companion, reference_bbox, reference_bbox.is_some());
+    let (fmt, src, _) = detect_excellon_format_detailed(
+        bytes,
+        companion,
+        reference_bbox,
+        reference_bbox.is_some(),
+        None,
+    );
     let det = match src {
         FormatSource::FileHeader => DetectionSource::XncAttribute,
         FormatSource::AllegroNcParam => DetectionSource::AllegroNcParam,
@@ -52,6 +57,7 @@ pub fn detect_excellon_format_detailed(
     companion: Option<&AllegroCompanionData>,
     reference_bbox: Option<BBoxNm>,
     has_gerber_reference: bool,
+    fallback_units: Option<Units>,
 ) -> (ExcellonFormat, FormatSource, String) {
     let text = String::from_utf8_lossy(bytes);
     let mut explicit_units: Option<Units> = None;
@@ -154,27 +160,68 @@ pub fn detect_excellon_format_detailed(
         return (fmt, FormatSource::AllegroNcParam, note);
     }
 
+    // Inspect sample coordinates once to detect unmistakable Trailing Zero Suppression
+    // (coordinates that start with leading '0's AND have varying digit lengths, e.g. `001435` vs `00115748`).
+    let sample_coords = extract_sample_raw_coords(&text, 64);
+    let mut inferred_tz = false;
+    let mut max_coord_digits: usize = 0;
+    if explicit_zs.is_none() && !sample_coords.is_empty() {
+        let mut min_len = usize::MAX;
+        let mut has_leading_zero = false;
+        for &(xs, ys) in &sample_coords {
+            for s in [xs, ys] {
+                let d = s.trim_start_matches(['+', '-']);
+                if !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()) {
+                    min_len = min_len.min(d.len());
+                    max_coord_digits = max_coord_digits.max(d.len());
+                    if d.len() >= 2 && d.starts_with('0') {
+                        has_leading_zero = true;
+                    }
+                }
+            }
+        }
+        if has_leading_zero && min_len < max_coord_digits {
+            inferred_tz = true;
+        }
+    }
+
     // Priority 3: BBox scoring against Gerber copper/outline extents
     if let Some(ref_bb) = reference_bbox {
         let unit_candidates: &[Units] = match explicit_units {
             Some(u) => &[u],
             None => &[Units::Millimeters, Units::Inches],
         };
-        let digit_candidates: &[(u8, u8)] = match explicit_digits {
-            Some(d) => &[d],
-            None => &[
-                (3, 3),
-                (3, 5),
-                (2, 4),
-                (2, 5),
-                (2, 3),
-                (3, 4),
-                (3, 2),
-                (4, 2),
-            ],
+        let all_digit_candidates: &[(u8, u8)] = &[
+            (3, 3),
+            (3, 5),
+            (2, 4),
+            (2, 5),
+            (2, 3),
+            (3, 4),
+            (3, 2),
+            (4, 2),
+        ];
+        let digit_candidates: Vec<(u8, u8)> = match explicit_digits {
+            Some(d) => vec![d],
+            None => {
+                // Under Trailing or None zero suppression, a format with fewer total digits than
+                // an observed raw coordinate (e.g. 6-digit `3:3` vs 8-digit `00115748`) is invalid.
+                let min_total = max_coord_digits as u8;
+                let feasible: Vec<(u8, u8)> = all_digit_candidates
+                    .iter()
+                    .copied()
+                    .filter(|&(i, d)| !inferred_tz || (i + d) >= min_total)
+                    .collect();
+                if feasible.is_empty() {
+                    all_digit_candidates.to_vec()
+                } else {
+                    feasible
+                }
+            }
         };
         let zs_candidates: &[ZeroSuppression] = match explicit_zs {
             Some(z) => &[z],
+            None if inferred_tz => &[ZeroSuppression::Trailing],
             None => &[
                 ZeroSuppression::Leading,
                 ZeroSuppression::Trailing,
@@ -194,7 +241,6 @@ pub fn detect_excellon_format_detailed(
             }
         }
 
-        let sample_coords = extract_sample_raw_coords(&text, 64);
         if !sample_coords.is_empty() {
             let mut best: Option<(f64, ExcellonFormat)> = None;
             for &units in unit_candidates {
@@ -213,16 +259,25 @@ pub fn detect_excellon_format_detailed(
                 } else {
                     0.0
                 };
-                for &(int_d, dec_d) in digit_candidates {
+                for &(int_d, dec_d) in &digit_candidates {
                     for &zs in zs_candidates {
+                        let digit_overflow_penalty = if explicit_digits.is_none()
+                            && zs != ZeroSuppression::Leading
+                            && (int_d + dec_d) < max_coord_digits as u8
+                        {
+                            1e13
+                        } else {
+                            0.0
+                        };
                         let fmt = ExcellonFormat {
                             units,
                             integer_digits: int_d,
                             decimal_digits: dec_d,
                             zero_suppression: zs,
                         };
-                        let score =
-                            unit_penalty + score_format_against_bbox(&sample_coords, fmt, ref_bb);
+                        let score = unit_penalty
+                            + digit_overflow_penalty
+                            + score_format_against_bbox(&sample_coords, fmt, ref_bb);
                         if best.is_none_or(|(bs, _)| score < bs) {
                             best = Some((score, fmt));
                         }
@@ -234,7 +289,7 @@ pub fn detect_excellon_format_detailed(
                     fmt,
                     FormatSource::AutoBBox,
                     format!(
-                        "Auto-BBox matched against Gerber extents ({})",
+                        "No format header in file — auto-matched coordinate scale ({}) against Gerber board size",
                         fmt.short_label()
                     ),
                 );
@@ -243,12 +298,22 @@ pub fn detect_excellon_format_detailed(
     }
 
     // Priority 4: Default (or PendingAutoBBox during staging when Gerbers are present)
-    let units = explicit_units.unwrap_or(Units::Millimeters);
-    let (int_d, dec_d) = explicit_digits.unwrap_or(match units {
-        Units::Millimeters => (3, 3),
-        Units::Inches => (2, 4),
+    let units = explicit_units
+        .or(fallback_units)
+        .unwrap_or(Units::Millimeters);
+    let (int_d, dec_d) = explicit_digits.unwrap_or(if max_coord_digits >= 8 {
+        (3, 5)
+    } else {
+        match units {
+            Units::Millimeters => (3, 3),
+            Units::Inches => (2, 4),
+        }
     });
-    let zs = explicit_zs.unwrap_or(ZeroSuppression::Leading);
+    let zs = explicit_zs.unwrap_or(if inferred_tz {
+        ZeroSuppression::Trailing
+    } else {
+        ZeroSuppression::Leading
+    });
     let fmt = ExcellonFormat {
         units,
         integer_digits: int_d,
@@ -257,14 +322,14 @@ pub fn detect_excellon_format_detailed(
     };
     let partial_hint = explicit_unit_tok
         .as_deref()
-        .map(|t| format!("partial header `{t}`, missing digits/zero suppression; "))
+        .map(|t| format!("partial header '{t}', missing digits/zero suppression; "))
         .unwrap_or_default();
     if has_gerber_reference && reference_bbox.is_none() {
         (
             fmt,
             FormatSource::PendingAutoBBox,
             format!(
-                "Auto-BBox on import ({partial_hint}preview fallback: {})",
+                "No format header in file — will auto-match coordinate scale against Gerber board size on import ({partial_hint}preview: {})",
                 fmt.short_label()
             ),
         )
@@ -272,7 +337,10 @@ pub fn detect_excellon_format_detailed(
         (
             fmt,
             FormatSource::DefaultFallback,
-            format!("Parser default ({partial_hint}using {})", fmt.short_label()),
+            format!(
+                "No format header or companion file — using parser default ({partial_hint}{})",
+                fmt.short_label()
+            ),
         )
     }
 }
@@ -372,15 +440,23 @@ fn score_format_against_bbox(samples: &[(&str, &str)], fmt: ExcellonFormat, ref_
     }
 
     let miss_ratio = 1.0 - (inside as f64) / (samples.len().max(1) as f64);
-    // Span-fill tiebreaker: among formats that land inside `ref_bb`, prefer the one whose
-    // drill extents best fill `ref_bb` rather than shrinking all hits into a tiny 10x/100x corner.
+    // Span-fill & oversize penalties:
+    // - A valid drill format should never blow up the drill extents to be much larger than the PCB
+    //   (prevents 10x/100x wrong scales from accidentally overlapping an origin-shifted board).
+    // - Among formats that fit within the board span, prefer the one that best fills `ref_bb`
+    //   rather than shrinking all hits into a tiny 10x/100x corner.
     let ref_w = (ref_bb.width() as f64).max(1.0);
     let ref_h = (ref_bb.height() as f64).max(1.0);
     let d_w = (d_max_x - d_min_x).max(0.0);
     let d_h = (d_max_y - d_min_y).max(0.0);
+    let oversize_penalty = if d_w > ref_w * 1.25 || d_h > ref_h * 1.25 {
+        1e13 + (d_w - ref_w).max(0.0) + (d_h - ref_h).max(0.0)
+    } else {
+        0.0
+    };
     let fill_penalty = ((ref_w - d_w).max(0.0) / ref_w + (ref_h - d_h).max(0.0) / ref_h) * 1e6;
 
-    miss_ratio * 1e12 + dist_sum + fill_penalty
+    miss_ratio * 1e12 + oversize_penalty + dist_sum + fill_penalty
 }
 
 /// Parse an Excellon/XNC/`.rou` file from raw bytes with optional explicit format.
@@ -979,26 +1055,44 @@ pub fn parse_excellon_with_companion_and_ref(
                         used_implicit_tool = true;
                     }
                 }
-                if let Some(tnum) = current_tool
-                    && let Some(ti) = tools.get(&tnum)
-                {
-                    let meta_id = build_drill_meta(ti, FeatureKind::Drill, meta);
-                    let is_backdrill = matches!(file_span, LayerSpan::Backdrill { .. })
-                        || ti.aper_function == Some(AperFunction::Backdrill);
-                    layer.primitives.push(Primitive {
-                        polarity: Polarity::Dark,
-                        draw_order: next_draw_order,
-                        meta_id,
-                        kind: PrimitiveKind::DrillHit {
-                            center: next_pt,
-                            finished_diameter_nm: ti.diameter_nm,
-                            plated: ti.plated.unwrap_or(file_plated_default),
-                            span: file_span,
-                            is_backdrill,
-                            tool_number: Some(tnum),
-                        },
-                    });
-                    next_draw_order += 1;
+                if let Some(tnum) = current_tool {
+                    if let std::collections::hash_map::Entry::Vacant(e) = tools.entry(tnum) {
+                        e.insert(ToolInfo {
+                            diameter_nm: 500_000, // 0.50 mm fallback when no tool table exists
+                            plated: None,
+                            tolerance_nm: None,
+                            aper_function: None,
+                        });
+                        warnings.push(ParseWarning {
+                            file: source_filename.clone(),
+                            line: Some((line_idx + 1) as u32),
+                            severity: WarningSeverity::Warning,
+                            category: WarningCategory::Syntax,
+                            message: format!(
+                                "Drill tool T{tnum} has no defined diameter in file or companion report; using 0.50 mm fallback"
+                            ),
+                            location_nm: None,
+                        });
+                    }
+                    if let Some(ti) = tools.get(&tnum) {
+                        let meta_id = build_drill_meta(ti, FeatureKind::Drill, meta);
+                        let is_backdrill = matches!(file_span, LayerSpan::Backdrill { .. })
+                            || ti.aper_function == Some(AperFunction::Backdrill);
+                        layer.primitives.push(Primitive {
+                            polarity: Polarity::Dark,
+                            draw_order: next_draw_order,
+                            meta_id,
+                            kind: PrimitiveKind::DrillHit {
+                                center: next_pt,
+                                finished_diameter_nm: ti.diameter_nm,
+                                plated: ti.plated.unwrap_or(file_plated_default),
+                                span: file_span,
+                                is_backdrill,
+                                tool_number: Some(tnum),
+                            },
+                        });
+                        next_draw_order += 1;
+                    }
                 }
             }
             current_pt = next_pt;

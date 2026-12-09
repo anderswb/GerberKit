@@ -1009,6 +1009,14 @@ impl GerberKitApp {
             .stage_fresh(paths, self.board.as_deref(), None);
     }
 
+    pub(crate) fn capture_open_import_layer_info(&mut self) {
+        self.import_dialog.capture_open_layer_info();
+    }
+
+    pub(crate) fn capture_open_import_advisor(&mut self) {
+        self.import_dialog.capture_open_advisor();
+    }
+
     pub(crate) fn capture_open_settings(
         &mut self,
         category: crate::settings_dialog::SettingsCategory,

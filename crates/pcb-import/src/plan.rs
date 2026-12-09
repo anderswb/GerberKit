@@ -94,8 +94,8 @@ impl FormatSource {
             Self::FileHeader => "Header",
             Self::AllegroArtParam => "art_param",
             Self::AllegroNcParam => "nc_param",
-            Self::AutoBBox => "Auto-BBox",
-            Self::PendingAutoBBox => "Auto-BBox*",
+            Self::AutoBBox => "Auto-fit",
+            Self::PendingAutoBBox => "Auto-fit*",
             Self::DefaultFallback => "Default",
             Self::UserOverride => "Override",
         }
@@ -107,12 +107,33 @@ impl FormatSource {
             Self::FileHeader => "File header",
             Self::AllegroArtParam => "Allegro art_param.txt",
             Self::AllegroNcParam => "Allegro nc_param.txt",
-            Self::AutoBBox => "Auto-BBox (matched Gerber extents)",
-            Self::PendingAutoBBox => "Auto-BBox (resolved on import)",
+            Self::AutoBBox => "Auto-fit (inferred from Gerber board size)",
+            Self::PendingAutoBBox => "Auto-fit (will infer from Gerber board size on import)",
             Self::DefaultFallback => "Parser default fallback",
             Self::UserOverride => "User override",
         }
     }
+}
+
+/// Attention level for an [`ImportAdvisorNote`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AdvisorLevel {
+    /// Automatic workaround succeeded cleanly (informational).
+    Info,
+    /// Heuristic or fallback used — user should verify the result.
+    Attention,
+}
+
+/// A quirk, workaround, or heuristic fallback performed by the importer on this package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportAdvisorNote {
+    pub level: AdvisorLevel,
+    /// Short title of the quirk/workaround.
+    pub title: String,
+    /// Affected file path (or `None` for package-level notes).
+    pub file: Option<String>,
+    /// Plain-English explanation of what was unusual in the source and what the importer did.
+    pub detail: String,
 }
 
 /// Summary of a companion/metadata file read during staging (for Detection Info & debugging).
@@ -210,6 +231,7 @@ pub struct ImportPlan {
     pub specs: Option<BoardSpecs>,
     pub companion: AllegroCompanionData,
     pub provenance: PackageProvenance,
+    pub advisor_notes: Vec<ImportAdvisorNote>,
     pub files: Vec<StagedFile>,
     pub warnings: Vec<ParseWarning>,
 }
@@ -245,6 +267,28 @@ impl ImportPlan {
                 let _ = writeln!(out, "• {} [{}]", cf.relative_path, cf.kind_label);
                 for (k, v) in &cf.settings {
                     let _ = writeln!(out, "    {k}: {v}");
+                }
+            }
+        }
+
+        if !self.advisor_notes.is_empty() {
+            let _ = writeln!(
+                out,
+                "\n--- Import Advisor ({}) ---",
+                self.advisor_notes.len()
+            );
+            for note in &self.advisor_notes {
+                let tag = match note.level {
+                    AdvisorLevel::Info => "INFO",
+                    AdvisorLevel::Attention => "CHECK",
+                };
+                match &note.file {
+                    Some(f) => {
+                        let _ = writeln!(out, "[{tag}] {} ({f}): {}", note.title, note.detail);
+                    }
+                    None => {
+                        let _ = writeln!(out, "[{tag}] {}: {}", note.title, note.detail);
+                    }
                 }
             }
         }

@@ -7,8 +7,8 @@ use std::sync::mpsc::{self, TryRecvError};
 
 use pcb_geom::{LayerSpatialIndex, NetlistSpatialIndex};
 use pcb_import::{
-    DetectionSource, FormatOrigin, FormatSource, ImportMode, ImportPlan, import_plan, merge_board,
-    stage_paths,
+    AdvisorLevel, DetectionSource, FormatOrigin, FormatSource, ImportAdvisorNote, ImportMode,
+    ImportPlan, import_plan, merge_board, stage_paths,
 };
 use pcb_ir::{LayerDisplay, LayerRole, ParseWarning, WarningCategory, WarningSeverity};
 use rayon::prelude::*;
@@ -78,8 +78,8 @@ impl GerberKitApp {
 
         std::thread::spawn(move || {
             let result = import_plan(&plan).map_err(|e| e.to_string()).map(|board| {
-                // Sync any parse-time format resolutions (e.g. Excellon Auto-BBox against Gerber
-                // extents) back into the plan so Edit Stackup & Formats shows the resolved format.
+                // Sync any parse-time format resolutions (e.g. Excellon Auto-fit against Gerber
+                // board size) and parse-time workarounds back into the plan for Edit Stackup & Formats.
                 for sf in &mut plan.files {
                     if !sf.include || sf.format_override.is_some() {
                         continue;
@@ -92,12 +92,56 @@ impl GerberKitApp {
                     {
                         sf.detected_format = Some(fmt);
                         if origin == FormatOrigin::AutoBBox {
-                            sf.detected_format_source = Some(FormatSource::AutoBBox);
-                            sf.detected_format_detail = Some(format!(
-                                "Auto-BBox matched against Gerber extents ({})",
+                            let detail = format!(
+                                "No format header in file — auto-matched coordinate scale ({}) against Gerber board size",
                                 fmt.short_label()
-                            ));
+                            );
+                            sf.detected_format_source = Some(FormatSource::AutoBBox);
+                            sf.detected_format_detail = Some(detail.clone());
+                            // Update any pending Auto-fit advisor note for this file
+                            if let Some(note) = plan.advisor_notes.iter_mut().find(|n| {
+                                n.file.as_deref() == Some(sf.relative_path.as_str())
+                                    && n.title.contains("Auto-fit")
+                            }) {
+                                note.detail = detail;
+                            }
                         }
+                    }
+                }
+                // Surface parse-time workarounds (implicit M00 tools, undefined tool fallback,
+                // IPC-356 fallback profile) in the Advisor without duplicating notes across re-edits.
+                for w in &board.warnings {
+                    let note = if w.category == WarningCategory::ImplicitDrillTools {
+                        Some(ImportAdvisorNote {
+                            level: AdvisorLevel::Attention,
+                            title: "Comment-only drill tools (implicit M00 stepping)".into(),
+                            file: Some(w.file.clone()),
+                            detail: w.message.clone(),
+                        })
+                    } else if w.message.contains("using 0.50 mm fallback") {
+                        Some(ImportAdvisorNote {
+                            level: AdvisorLevel::Attention,
+                            title: "Undefined drill tool diameter (0.50 mm fallback)".into(),
+                            file: Some(w.file.clone()),
+                            detail: w.message.clone(),
+                        })
+                    } else if w.message.contains("IPC-D-356 389 BOARD_EDGE") {
+                        Some(ImportAdvisorNote {
+                            level: AdvisorLevel::Info,
+                            title: "Reconstructed board outline from IPC-D-356".into(),
+                            file: Some(w.file.clone()),
+                            detail: w.message.clone(),
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some(n) = note
+                        && !plan
+                            .advisor_notes
+                            .iter()
+                            .any(|existing| existing.title == n.title && existing.file == n.file)
+                    {
+                        plan.advisor_notes.push(n);
                     }
                 }
                 // Build per-layer spatial R-trees in parallel via rayon off the UI thread

@@ -261,7 +261,7 @@ pub fn classify_file_detailed(
             pol,
             DetectionSource::GbrJob,
             format!(
-                ".gbrjob FilesAttributes matched `{}` (polarity: {pol_note})",
+                ".gbrjob FilesAttributes matched '{}' (polarity: {pol_note})",
                 attr.path
             ),
         );
@@ -300,7 +300,7 @@ pub fn classify_file_detailed(
             {
                 let mut parts = Vec::new();
                 if let Some(film) = &hdr.film_name {
-                    parts.push(format!("Film `{film}`"));
+                    parts.push(format!("Film '{film}'"));
                 }
                 if !hdr.layers.is_empty() {
                     let preview: Vec<&str> =
@@ -344,9 +344,9 @@ pub fn classify_file_detailed(
     let (role, pol, src) = classify_filename(relative_path, kind);
     let basename = relative_path.rsplit('/').next().unwrap_or(relative_path);
     let detail = if role == LayerRole::Unknown {
-        format!("No metadata or filename pattern matched `{basename}`")
+        format!("No metadata or filename pattern matched '{basename}'")
     } else {
-        format!("Filename/extension heuristic matched `{basename}` (polarity: default {pol:?})")
+        format!("Filename/extension heuristic matched '{basename}' (polarity: default {pol:?})")
     };
     (role, pol, src, detail)
 }
