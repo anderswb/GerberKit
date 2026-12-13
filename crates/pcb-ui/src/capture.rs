@@ -3,12 +3,14 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use egui::{RawInput, Rect, pos2, vec2};
+use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 use image::RgbaImage;
 use pcb_render::{BoardRenderer, RenderMode};
 
 use crate::app::{GerberKitApp, LeftTab};
 use crate::config::{ThemeMode, UserConfig};
+use crate::import_dialog::FormatPopoverKind;
+use crate::panels::DiagnosticsTab;
 use crate::settings_dialog::SettingsCategory;
 use crate::viewport::PcbGpuResource;
 
@@ -114,87 +116,135 @@ impl HeadlessUiContext {
         })
     }
 
+    /// Run a single frame with optional synthetic input events (e.g. clicking a menu button).
+    fn step_frame(&mut self, app: &mut GerberKitApp, events: Vec<Event>) {
+        let screen_desc = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [CAPTURE_W, CAPTURE_H],
+            pixels_per_point: PIXELS_PER_POINT,
+        };
+        self.sim_time_sec += 0.5;
+        let raw_input = RawInput {
+            screen_rect: Some(Rect::from_min_size(
+                pos2(0.0, 0.0),
+                vec2(LOGICAL_W, LOGICAL_H),
+            )),
+            time: Some(self.sim_time_sec),
+            events,
+            ..Default::default()
+        };
+        let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
+            app.render_ui(ui);
+        });
+
+        for (id, deltas) in &full_output.textures_delta.set {
+            for delta in deltas {
+                self.egui_renderer
+                    .update_texture(&self.device, &self.queue, *id, delta);
+            }
+        }
+
+        let tris = self
+            .egui_ctx
+            .tessellate(full_output.shapes, full_output.pixels_per_point);
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("ui_capture_encoder"),
+            });
+
+        let extra_cbs = self.egui_renderer.update_buffers(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &tris,
+            &screen_desc,
+        );
+
+        {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ui_capture_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.target_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+                multiview_mask: None,
+            });
+            self.egui_renderer
+                .render(&mut pass.forget_lifetime(), &tris, &screen_desc);
+        }
+
+        self.queue.submit(
+            extra_cbs
+                .into_iter()
+                .chain(std::iter::once(encoder.finish())),
+        );
+
+        for id in &full_output.textures_delta.free {
+            self.egui_renderer.free_texture(id);
+        }
+        full_output.textures_delta.clear();
+    }
+
+    /// Click at `pos` across two frames (press + release) so `egui` menu popups open cleanly.
+    fn click_at(&mut self, app: &mut GerberKitApp, pos: Pos2) {
+        self.step_frame(
+            app,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+        self.step_frame(
+            app,
+            vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                },
+            ],
+        );
+    }
+
+    /// Press `Escape` to close any open menu popup.
+    fn press_escape(&mut self, app: &mut GerberKitApp) {
+        self.step_frame(
+            app,
+            vec![Event::Key {
+                key: Key::Escape,
+                physical_key: Some(Key::Escape),
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+        );
+        self.step_frame(app, Vec::new());
+    }
+
     /// Run `frames` layout/render ticks and read back the final opaque RGBA PNG image.
     fn render_and_capture(
         &mut self,
         app: &mut GerberKitApp,
         frames: usize,
     ) -> Result<RgbaImage, String> {
-        let screen_desc = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [CAPTURE_W, CAPTURE_H],
-            pixels_per_point: PIXELS_PER_POINT,
-        };
-
         for _ in 0..frames.max(1) {
-            self.sim_time_sec += 0.5;
-            let raw_input = RawInput {
-                screen_rect: Some(Rect::from_min_size(
-                    pos2(0.0, 0.0),
-                    vec2(LOGICAL_W, LOGICAL_H),
-                )),
-                time: Some(self.sim_time_sec),
-                ..Default::default()
-            };
-            let mut full_output = self.egui_ctx.run_ui(raw_input, |ui| {
-                app.render_ui(ui);
-            });
-
-            for (id, deltas) in &full_output.textures_delta.set {
-                for delta in deltas {
-                    self.egui_renderer
-                        .update_texture(&self.device, &self.queue, *id, delta);
-                }
-            }
-
-            let tris = self
-                .egui_ctx
-                .tessellate(full_output.shapes, full_output.pixels_per_point);
-
-            let mut encoder = self
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("ui_capture_encoder"),
-                });
-
-            let extra_cbs = self.egui_renderer.update_buffers(
-                &self.device,
-                &self.queue,
-                &mut encoder,
-                &tris,
-                &screen_desc,
-            );
-
-            {
-                let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("ui_capture_pass"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &self.target_view,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    occlusion_query_set: None,
-                    timestamp_writes: None,
-                    multiview_mask: None,
-                });
-                self.egui_renderer
-                    .render(&mut pass.forget_lifetime(), &tris, &screen_desc);
-            }
-
-            self.queue.submit(
-                extra_cbs
-                    .into_iter()
-                    .chain(std::iter::once(encoder.finish())),
-            );
-
-            for id in &full_output.textures_delta.free {
-                self.egui_renderer.free_texture(id);
-            }
-            full_output.textures_delta.clear();
+            self.step_frame(app, Vec::new());
         }
 
         // Copy offscreen texture to CPU staging buffer
@@ -281,19 +331,54 @@ fn default_sample_paths() -> (Option<PathBuf>, Option<PathBuf>) {
     (board, diff_new)
 }
 
-/// Capture a comprehensive Dark + Light theme UI screenshot gallery into `out_dir`.
-pub fn run_ui_capture(
-    out_dir: &Path,
-    board_path: Option<&Path>,
-    diff_new_path: Option<&Path>,
-) -> Result<(), String> {
+struct CaptureEntry {
+    filename: &'static str,
+    section: &'static str,
+    title: &'static str,
+    description: &'static str,
+}
+
+/// Options controlling headless UI screenshot capture.
+#[derive(Default, Debug, Clone)]
+pub struct CaptureOptions {
+    pub board_path: Option<PathBuf>,
+    pub diff_new_path: Option<PathBuf>,
+    /// Optional theme filter (`Dark` or `Light`); `None` captures both themes.
+    pub theme: Option<ThemeMode>,
+    /// Optional case-insensitive substring filters matched against filename or title.
+    pub filters: Vec<String>,
+}
+
+impl CaptureOptions {
+    fn matches(&self, entry: &CaptureEntry) -> bool {
+        if self.filters.is_empty() {
+            return true;
+        }
+        let fname = entry.filename.to_ascii_lowercase();
+        let title = entry.title.to_ascii_lowercase();
+        self.filters
+            .iter()
+            .any(|f| fname.contains(f.as_str()) || title.contains(f.as_str()))
+    }
+}
+
+/// Capture a headless UI screenshot gallery into `out_dir`,
+/// along with a generated `README.md` describing every captured view.
+pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), String> {
     let (def_board, def_diff) = default_sample_paths();
-    let board_path: Option<PathBuf> = board_path.map(Path::to_path_buf).or(def_board);
-    let diff_new_path: Option<PathBuf> = diff_new_path.map(Path::to_path_buf).or(def_diff);
+    let board_path: Option<PathBuf> = options.board_path.clone().or(def_board);
+    let diff_new_path: Option<PathBuf> = options.diff_new_path.clone().or(def_diff);
 
     let mut ctx = HeadlessUiContext::new()?;
+    let mut manifest: Vec<CaptureEntry> = Vec::new();
 
-    for (theme, theme_dir_name) in [(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")] {
+    let themes: Vec<(ThemeMode, &'static str)> = match options.theme {
+        Some(ThemeMode::Dark) => vec![(ThemeMode::Dark, "dark")],
+        Some(ThemeMode::Light) => vec![(ThemeMode::Light, "light")],
+        _ => vec![(ThemeMode::Dark, "dark"), (ThemeMode::Light, "light")],
+    };
+
+    for (theme_idx, (theme, theme_dir_name)) in themes.iter().copied().enumerate() {
         let dir = out_dir.join(theme_dir_name);
         std::fs::create_dir_all(&dir).map_err(|e| format!("create_dir_all failed: {e}"))?;
 
@@ -303,89 +388,425 @@ pub fn run_ui_capture(
         let mut app = GerberKitApp::new_headless(&ctx.egui_ctx, Some(ctx.gpu_info.clone()), cfg);
         app.set_capture_theme(&ctx.egui_ctx, theme);
 
-        let save = |ctx: &mut HeadlessUiContext,
-                    app: &mut GerberKitApp,
-                    name: &str,
-                    frames: usize|
+        let record_manifest = theme_idx == 0;
+        let mut save = |ctx: &mut HeadlessUiContext,
+                        app: &mut GerberKitApp,
+                        entry: CaptureEntry,
+                        frames: usize|
          -> Result<(), String> {
+            if !options.matches(&entry) {
+                ctx.step_frame(app, Vec::new());
+                return Ok(());
+            }
             let img = ctx.render_and_capture(app, frames)?;
-            let path = dir.join(name);
+            let path = dir.join(entry.filename);
             img.save(&path)
                 .map_err(|e| format!("failed saving {}: {e}", path.display()))?;
             println!("Saved {}", path.display());
+            if record_manifest {
+                manifest.push(entry);
+            }
             Ok(())
         };
 
-        // 1. Empty workspace (no board loaded)
+        // ── Workspace & Modals ────────────────────────────────────────────────────
         app.capture_close_all_modals();
-        save(&mut ctx, &mut app, "01_empty.png", 4)?;
+        save(
+            &mut ctx,
+            &mut app,
+            CaptureEntry {
+                filename: "01_empty.png",
+                section: "Workspace & Modals",
+                title: "Empty Workspace",
+                description: "Initial application shell with no board loaded: top menu bar, toolbar, empty canvas drop zone, Inspector placeholder, and status bar.",
+            },
+            4,
+        )?;
 
-        // 2. Welcome & Disclaimer modal
         app.capture_set_welcome(true);
-        save(&mut ctx, &mut app, "02_welcome_modal.png", 3)?;
+        save(
+            &mut ctx,
+            &mut app,
+            CaptureEntry {
+                filename: "02_welcome_modal.png",
+                section: "Workspace & Modals",
+                title: "Welcome & Disclaimer Modal",
+                description: "First-run welcome dialog showing quick-start guidance, AGPL-3.0 open-source notice, and manufacturing disclaimer.",
+            },
+            3,
+        )?;
         app.capture_set_welcome(false);
 
-        // 3. Unified Import dialog — Empty state
-        app.capture_open_import_empty();
-        save(&mut ctx, &mut app, "03_import_empty.png", 3)?;
-        app.capture_close_all_modals();
-
-        // 4. Settings dialog — General & Appearance
-        app.capture_open_settings(SettingsCategory::General);
-        save(&mut ctx, &mut app, "10_settings_general.png", 3)?;
-        app.capture_open_settings(SettingsCategory::Appearance);
-        save(&mut ctx, &mut app, "11_settings_appearance.png", 3)?;
-        app.capture_close_all_modals();
-
-        // 5. About modal
         app.capture_set_about(true);
-        save(&mut ctx, &mut app, "12_about_modal.png", 3)?;
+        save(
+            &mut ctx,
+            &mut app,
+            CaptureEntry {
+                filename: "03_about_modal.png",
+                section: "Workspace & Modals",
+                title: "About GerberKit Modal",
+                description: "About dialog displaying application version, AGPL-3.0 license, and Lucide icon attribution.",
+            },
+            3,
+        )?;
+        app.capture_set_about(false);
+
+        app.capture_set_shortcuts(true);
+        save(
+            &mut ctx,
+            &mut app,
+            CaptureEntry {
+                filename: "04_shortcuts_modal.png",
+                section: "Workspace & Modals",
+                title: "Keyboard Shortcuts Reference",
+                description: "Modal window listing all active keyboard and mouse/trackpad navigation shortcuts.",
+            },
+            3,
+        )?;
         app.capture_close_all_modals();
 
-        // Board-loaded scenes
+        // ── Settings Dialog (All 5 Categories) ────────────────────────────────────
+        let settings_pages: [(&'static str, SettingsCategory, &'static str, &'static str); 5] = [
+            (
+                "05_settings_general.png",
+                SettingsCategory::General,
+                "Settings — General",
+                "General settings page: display units (mm/mil), startup options, and fit/import behavior.",
+            ),
+            (
+                "06_settings_navigation.png",
+                SettingsCategory::Navigation,
+                "Settings — Navigation",
+                "Navigation settings page: mouse/trackpad input device mode, pan mode (Camera Roam vs. Canvas Drag), and right-drag pan.",
+            ),
+            (
+                "07_settings_appearance.png",
+                SettingsCategory::Appearance,
+                "Settings — Appearance",
+                "Appearance settings page: theme mode, canvas background, default render mode, Realistic 2D material defaults, and Diff palette.",
+            ),
+            (
+                "08_settings_layer_colors.png",
+                SettingsCategory::LayerColors,
+                "Settings — Layer Colors",
+                "Layer Colors settings page: customizable default color palette per PCB layer role.",
+            ),
+            (
+                "09_settings_keybindings.png",
+                SettingsCategory::Keybindings,
+                "Settings — Keybindings",
+                "Keybindings settings page: interactive shortcut editor and reset-to-defaults controls.",
+            ),
+        ];
+        for (filename, cat, title, description) in settings_pages {
+            app.capture_open_settings(cat);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename,
+                    section: "Settings",
+                    title,
+                    description,
+                },
+                3,
+            )?;
+        }
+        app.capture_close_all_modals();
+
+        // ── Import Dialog (Empty & Staged States) ─────────────────────────────────
+        app.capture_open_import_empty();
+        save(
+            &mut ctx,
+            &mut app,
+            CaptureEntry {
+                filename: "10_import_empty.png",
+                section: "Import & Stackup Editor",
+                title: "Import Dialog — Empty",
+                description: "Unified File -> Import dialog before any files or archives are added, showing the drag-and-drop zone and Add Files / Add Folder actions.",
+            },
+            3,
+        )?;
+        app.capture_close_all_modals();
+
+        // ── Board-Loaded Scenes ───────────────────────────────────────────────────
         if let Some(bp) = &board_path {
-            // 4b. Unified Import dialog — Staged with real files, Layer Info, and Advisor
             app.capture_open_import_staged(std::slice::from_ref(bp));
-            save(&mut ctx, &mut app, "04_import_staged.png", 3)?;
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "11_import_staged.png",
+                    section: "Import & Stackup Editor",
+                    title: "Import Dialog — Staged Package",
+                    description: "Staged manufacturing package showing detected EDA summary, stackup order, layer roles, polarity, coordinate format, Format Source, and Role Source columns.",
+                },
+                3,
+            )?;
+
             app.capture_open_import_layer_info();
-            save(&mut ctx, &mut app, "04b_import_layer_info.png", 3)?;
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "12_import_layer_info.png",
+                    section: "Import & Stackup Editor",
+                    title: "Import Dialog — Layer Info Drawer",
+                    description: "Layer Info drawer opened directly above the table for the selected filename, showing exact role, polarity, format origin, and collapsible package metadata.",
+                },
+                3,
+            )?;
+
             app.capture_open_import_advisor();
-            save(&mut ctx, &mut app, "04c_import_advisor.png", 3)?;
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "13_import_advisor.png",
+                    section: "Import & Stackup Editor",
+                    title: "Import Dialog — Import Advisor Drawer",
+                    description: "Import Advisor drawer listing all detected quirks, heuristics, and workarounds applied to the package (e.g. Auto-fit drill format, mask polarity inversion, filename classification).",
+                },
+                3,
+            )?;
+
+            app.capture_open_import_format_popover(FormatPopoverKind::Gerber);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "14_import_gerber_format.png",
+                    section: "Import & Stackup Editor",
+                    title: "Import Dialog — Gerber Format Override",
+                    description: "Gerber Coordinate Format override card showing scope selector, units, integer:decimal digits, zero suppression, and quick presets.",
+                },
+                3,
+            )?;
+
+            app.capture_open_import_format_popover(FormatPopoverKind::Drill);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "15_import_drill_format.png",
+                    section: "Import & Stackup Editor",
+                    title: "Import Dialog — Drill Format Override",
+                    description: "Drill / Rout Coordinate Format override card for configuring Excellon / XNC units, digit precision, and zero suppression.",
+                },
+                3,
+            )?;
             app.capture_close_all_modals();
 
             // Load board synchronously
             app.load_board_sync(std::slice::from_ref(bp))?;
+
+            // Edit Stackup & Formats (re-opened on loaded board)
+            app.capture_open_edit_stackup();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "16_import_edit_stackup.png",
+                    section: "Import & Stackup Editor",
+                    title: "Edit Stackup & Formats (Loaded Board)",
+                    description: "Import dialog re-opened in Edit Stackup & Formats mode for the currently loaded board, showing Apply Changes and parse-time resolved formats.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            // Main Workbench: CAM X-Ray + Layers + Inspector
             app.capture_set_render_mode(RenderMode::CamXRay);
+            app.capture_set_flipped(false);
             app.capture_set_left_tab(LeftTab::Layers);
             app.capture_select_sample_feature();
-            // Warm up 5 frames so initial fit_board_to_view + GPU sync + MSAA settle
-            save(&mut ctx, &mut app, "05_board_xray_inspector.png", 5)?;
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "17_board_xray_inspector.png",
+                    section: "Workbench & Render Modes",
+                    title: "CAM X-Ray View + Layers & Inspector",
+                    description: "Primary CAM X-Ray translucent multi-layer view with the Layers stackup panel on the left and a selected feature's geometry/netlist details in the right Inspector.",
+                },
+                5,
+            )?;
 
-            // Realistic 2D PCB Preview
+            // Realistic 2D PCB Preview — Top & Bottom
             app.capture_set_render_mode(RenderMode::Realistic2D);
-            save(&mut ctx, &mut app, "06_board_realistic.png", 4)?;
+            app.capture_set_flipped(false);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "18_board_realistic_top.png",
+                    section: "Workbench & Render Modes",
+                    title: "Realistic 2D PCB Preview — Top Side",
+                    description: "Realistic 2D shaded PCB render of the top side showing FR-4 substrate, solder mask resist, copper/surface finish, silkscreen, and punched drills.",
+                },
+                4,
+            )?;
 
-            // Back to CAM X-Ray for Drills & Nets tabs
+            app.capture_set_flipped(true);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "19_board_realistic_bottom.png",
+                    section: "Workbench & Render Modes",
+                    title: "Realistic 2D PCB Preview — Bottom Side (Flipped)",
+                    description: "Realistic 2D shaded PCB render mirrored to inspect the bottom side copper, solder mask, and silkscreen.",
+                },
+                4,
+            )?;
+            app.capture_set_flipped(false);
+
+            // Left Drawer Panels: Drills, Apertures, Nets
             app.capture_set_render_mode(RenderMode::CamXRay);
             app.capture_set_left_tab(LeftTab::Drills);
-            save(&mut ctx, &mut app, "07_panels_drills.png", 3)?;
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "20_panel_drills.png",
+                    section: "Side & Bottom Panels",
+                    title: "Drills Panel",
+                    description: "Left drawer Drills tab listing drill tool diameters, PTH/NPTH plating, hit counts, and interactive tool highlighting.",
+                },
+                3,
+            )?;
+
+            app.capture_set_left_tab(LeftTab::Apertures);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "21_panel_apertures.png",
+                    section: "Side & Bottom Panels",
+                    title: "Apertures Panel",
+                    description: "Left drawer Apertures tab listing Gerber D-codes, aperture shapes/dimensions, and flash/stroke usage counts.",
+                },
+                3,
+            )?;
 
             app.capture_set_left_tab(LeftTab::Nets);
             app.capture_select_first_named_net();
-            save(&mut ctx, &mut app, "08_panels_nets.png", 4)?;
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "22_panel_nets.png",
+                    section: "Side & Bottom Panels",
+                    title: "Nets & Test Points Panel",
+                    description: "Left drawer Nets tab showing IPC-D-356 logical netlist search, net list, and canvas highlighting for the selected net.",
+                },
+                4,
+            )?;
 
-            // Command Palette with board loaded
-            app.capture_set_left_tab(LeftTab::Layers);
-            app.capture_set_palette(true, "");
-            save(&mut ctx, &mut app, "13_command_palette.png", 3)?;
-            app.capture_close_all_modals();
-
-            // CAM Intake Pre-Flight Audit (banner + status pill + bottom drawer)
-            app.capture_set_render_mode(RenderMode::CamXRay);
+            // Bottom Drawers: Pre-Flight Audit & Parse Warnings
             app.capture_set_left_tab(LeftTab::Layers);
             app.capture_show_sample_preflight();
-            save(&mut ctx, &mut app, "14_preflight_audit.png", 3)?;
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "23_drawer_preflight.png",
+                    section: "Side & Bottom Panels",
+                    title: "Pre-Flight Audit Drawer & Banner",
+                    description: "CAM Intake Pre-Flight Audit showing the top summary banner, status-bar pill, severity filters, and bottom findings drawer.",
+                },
+                3,
+            )?;
+
+            app.capture_open_diagnostics_tab(true, DiagnosticsTab::ParseWarnings);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "24_drawer_diagnostics.png",
+                    section: "Side & Bottom Panels",
+                    title: "Diagnostics / Parse Warnings Drawer",
+                    description: "Bottom Diagnostics drawer switched to the Parse Warnings tab showing importer syntax and classification messages.",
+                },
+                3,
+            )?;
             app.capture_restore_preflight();
+            app.capture_open_diagnostics_tab(false, DiagnosticsTab::PreFlight);
+
+            // Command Palette
+            app.capture_set_left_tab(LeftTab::Layers);
+            app.capture_set_palette(true, "");
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "25_command_palette.png",
+                    section: "Overlays & Modes",
+                    title: "Command & Jump Palette",
+                    description: "Quick-access Command / Jump Palette (Ctrl+K) open over a loaded board for jumping to nets, components, layers, or actions.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            // Top Menu Bar — Every Dropdown Menu Open
+            // Render one warm-up frame so menu button rects are recorded cleanly.
+            ctx.step_frame(&mut app, Vec::new());
+            let menus: [(&'static str, &'static str, &'static str, &'static str); 6] = [
+                (
+                    "File",
+                    "26_menu_file.png",
+                    "Menu — File",
+                    "Top File menu open: Import..., Open Recent, Reload Board, Close Board, and Exit.",
+                ),
+                (
+                    "Edit",
+                    "27_menu_edit.png",
+                    "Menu — Edit",
+                    "Top Edit menu open: Find / Jump to..., Command Palette..., Copy actions, Clear Selection, and Settings...",
+                ),
+                (
+                    "View",
+                    "28_menu_view.png",
+                    "Menu — View",
+                    "Top View menu open: Fit/Zoom/Flip, Units, Input Device, Theme, Render Mode, Board Appearance, Grid, and panel toggles.",
+                ),
+                (
+                    "Layers",
+                    "29_menu_layers.png",
+                    "Menu — Layers",
+                    "Top Layers menu open: Edit Stackup & Formats..., quick visibility presets, Show/Hide All, and Expand/Collapse All.",
+                ),
+                (
+                    "Tools",
+                    "30_menu_tools.png",
+                    "Menu — Tools",
+                    "Top Tools menu open: Measure Ruler modes, Compare / Diff..., Pre-Flight Audit, and Diagnostics.",
+                ),
+                (
+                    "Help",
+                    "31_menu_help.png",
+                    "Menu — Help",
+                    "Top Help menu open: Keyboard Shortcuts, Diagnostics, Open Config Folder, Welcome Screen, and About GerberKit.",
+                ),
+            ];
+            for (menu_name, filename, title, description) in menus {
+                if let Some(pos) = app.capture_menu_button_center(menu_name) {
+                    ctx.click_at(&mut app, pos);
+                    save(
+                        &mut ctx,
+                        &mut app,
+                        CaptureEntry {
+                            filename,
+                            section: "Top Menus",
+                            title,
+                            description,
+                        },
+                        2,
+                    )?;
+                    ctx.press_escape(&mut app);
+                }
+            }
 
             // Revision Diff Mode (if New revision path exists)
             if let Some(np) = &diff_new_path {
@@ -395,11 +816,101 @@ pub fn run_ui_capture(
                     let _ = ctx.render_and_capture(&mut app, 1)?;
                     std::thread::sleep(Duration::from_millis(50));
                 }
-                save(&mut ctx, &mut app, "09_diff_mode.png", 4)?;
+                save(
+                    &mut ctx,
+                    &mut app,
+                    CaptureEntry {
+                        filename: "32_diff_mode.png",
+                        section: "Overlays & Modes",
+                        title: "Revision Diff Mode",
+                        description: "Visual revision comparison (Old vs. New board) showing added/removed copper overlay, linked layer pairs, and the Diff changes drawer.",
+                    },
+                    4,
+                )?;
                 app.capture_exit_diff();
             }
         }
     }
 
+    let theme_dirs: Vec<&str> = themes.iter().map(|(_, name)| *name).collect();
+    write_gallery_markdown(
+        out_dir,
+        &ctx.gpu_info,
+        board_path.as_deref(),
+        diff_new_path.as_deref(),
+        &theme_dirs,
+        &manifest,
+    )?;
+
+    Ok(())
+}
+
+fn write_gallery_markdown(
+    out_dir: &Path,
+    gpu_info: &wgpu::AdapterInfo,
+    board_path: Option<&Path>,
+    diff_new_path: Option<&Path>,
+    theme_dirs: &[&str],
+    manifest: &[CaptureEntry],
+) -> Result<(), String> {
+    use std::fmt::Write as _;
+
+    let mut md = String::new();
+    let _ = writeln!(md, "# GerberKit UI Screenshot Gallery\n");
+    let _ = writeln!(
+        md,
+        "- **Resolution:** `{CAPTURE_W}×{CAPTURE_H}` (`{LOGICAL_W:.0}×{LOGICAL_H:.0}` logical @ `{PIXELS_PER_POINT:.0}x` HiDPI)"
+    );
+    let _ = writeln!(
+        md,
+        "- **GPU Adapter:** `{}` (`{:?}`)",
+        gpu_info.name, gpu_info.backend
+    );
+    if let Some(bp) = board_path {
+        let _ = writeln!(md, "- **Board Sample:** `{}`", bp.display());
+    }
+    if let Some(np) = diff_new_path {
+        let _ = writeln!(md, "- **Diff New Sample:** `{}`", np.display());
+    }
+    let _ = writeln!(
+        md,
+        "- **Views Captured:** {} views × {} theme(s) (`{}`) = {} PNGs\n",
+        manifest.len(),
+        theme_dirs.len(),
+        theme_dirs.join("`, `"),
+        manifest.len() * theme_dirs.len()
+    );
+
+    let has_dark = theme_dirs.contains(&"dark");
+    let has_light = theme_dirs.contains(&"light");
+    let mut current_section = "";
+    for entry in manifest {
+        if entry.section != current_section {
+            current_section = entry.section;
+            let _ = writeln!(md, "## {current_section}\n");
+            let _ = writeln!(md, "| File | View | Dark | Light | What Is Shown |");
+            let _ = writeln!(md, "| :--- | :--- | :---: | :---: | :--- |");
+        }
+        let dark_cell = if has_dark {
+            format!("[Dark](dark/{})", entry.filename)
+        } else {
+            "—".to_string()
+        };
+        let light_cell = if has_light {
+            format!("[Light](light/{})", entry.filename)
+        } else {
+            "—".to_string()
+        };
+        let _ = writeln!(
+            md,
+            "| `{}` | **{}** | {} | {} | {} |",
+            entry.filename, entry.title, dark_cell, light_cell, entry.description
+        );
+    }
+
+    let index_path = out_dir.join("README.md");
+    std::fs::write(&index_path, md)
+        .map_err(|e| format!("failed writing {}: {e}", index_path.display()))?;
+    println!("Saved {}", index_path.display());
     Ok(())
 }

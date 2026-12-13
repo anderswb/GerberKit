@@ -128,6 +128,7 @@ fn load_app_icon() -> Option<egui::IconData> {
 fn main() -> eframe::Result {
     // Headless UI screenshot gallery capture mode:
     //   gerberkit --capture-ui <out_dir> [--board <path>] [--diff-new <path>]
+    //             [--theme dark|light] [--filter <csv>]
     let args: Vec<String> = std::env::args().collect();
     if let Some(idx) = args.iter().position(|a| a == "--capture-ui") {
         let out_dir = args
@@ -144,9 +145,33 @@ fn main() -> eframe::Result {
             .position(|a| a == "--diff-new")
             .and_then(|i| args.get(i + 1))
             .map(PathBuf::from);
-        if let Err(err) =
-            capture::run_ui_capture(&out_dir, board_path.as_deref(), diff_new_path.as_deref())
-        {
+        let theme = args
+            .iter()
+            .position(|a| a == "--theme")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| match v.to_ascii_lowercase().as_str() {
+                "dark" => Some(crate::config::ThemeMode::Dark),
+                "light" => Some(crate::config::ThemeMode::Light),
+                _ => None,
+            });
+        let filters = args
+            .iter()
+            .position(|a| a == "--filter")
+            .and_then(|i| args.get(i + 1))
+            .map(|v| {
+                v.split(',')
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let options = capture::CaptureOptions {
+            board_path,
+            diff_new_path,
+            theme,
+            filters,
+        };
+        if let Err(err) = capture::run_ui_capture(&out_dir, &options) {
             eprintln!("UI capture failed: {err}");
             std::process::exit(1);
         }

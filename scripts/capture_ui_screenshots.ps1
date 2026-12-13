@@ -7,7 +7,10 @@
 param(
     [string]$OutDir = "ui_screenshots",
     [string]$Board = "",
-    [string]$DiffNew = ""
+    [string]$DiffNew = "",
+    [ValidateSet("", "dark", "light")]
+    [string]$Theme = "",
+    [string]$Filter = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -17,6 +20,12 @@ if ($Board -ne "") {
 }
 if ($DiffNew -ne "") {
     $argsList += @("--diff-new", $DiffNew)
+}
+if ($Theme -ne "") {
+    $argsList += @("--theme", $Theme)
+}
+if ($Filter -ne "") {
+    $argsList += @("--filter", $Filter)
 }
 
 Write-Host "Capturing GerberKit UI screenshots into '$OutDir'..."
