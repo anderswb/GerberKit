@@ -152,6 +152,7 @@ pub struct GerberKitApp {
     nets_filter: NetsPanelFilter,
     show_ipc356_overlay: bool,
     show_ipc356_ratsnest: bool,
+    component_refdes_visible: HashSet<LayerId>,
 
     // Dual-mode measurement ruler
     ruler_mode: RulerMode,
@@ -301,6 +302,7 @@ impl GerberKitApp {
             nets_filter: NetsPanelFilter::Named,
             show_ipc356_overlay: false,
             show_ipc356_ratsnest: true,
+            component_refdes_visible: HashSet::new(),
             ruler_mode: RulerMode::Off,
             p2p_start: None,
             p2p_end: None,
@@ -568,6 +570,7 @@ impl GerberKitApp {
         self.preflight_selected_row = None;
         self.preflight_checklist_open = false;
         self.inline_drill_fix = None;
+        self.component_refdes_visible.clear();
         self.selected_net = None;
         self.base_layer_snapshots.clear();
         self.layer_source_paths.clear();
@@ -1021,6 +1024,7 @@ impl GerberKitApp {
         self.preflight_banner_elapsed_secs = 0.0;
         self.preflight_selected_row = None;
         self.inline_drill_fix = None;
+        self.component_refdes_visible.clear();
         self.collapsed_layer_groups.clear();
         self.expanded_layers = vec![false; n];
         self.solo_layer = None;

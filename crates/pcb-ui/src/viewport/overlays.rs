@@ -1555,3 +1555,117 @@ pub fn paint_preflight_marker(
         painter.galley(tag_pos + Vec2::new(5.0, 2.0), galley, Color32::WHITE);
     }
 }
+
+/// Paint crisp, non-overlapping component RefDes text labels (`U1`, `R12`, `C33`, ...) for
+/// each `LayerRole::Component` layer enabled in `refdes_visible` (independent of the layer's
+/// eye toggle, which controls origin markers).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_component_refdes_overlay(
+    painter: &Painter,
+    board: &Board,
+    layer_displays: &[LayerDisplay],
+    refdes_visible: &std::collections::HashSet<pcb_ir::LayerId>,
+    camera: &Camera2D,
+    rect: Rect,
+    ppp: f32,
+    canvas_dark: bool,
+) {
+    if refdes_visible.is_empty() {
+        return;
+    }
+    let mut occupied: Vec<Rect> = Vec::new();
+    let font = FontId::monospace(10.5);
+    let pad = Vec2::new(3.0, 1.0);
+
+    for (li, layer) in board.layers.iter().enumerate() {
+        if !matches!(layer.role, pcb_ir::LayerRole::Component { .. }) {
+            continue;
+        }
+        if !refdes_visible.contains(&layer.id) {
+            continue;
+        }
+        let Some(disp) = layer_displays.get(li) else {
+            continue;
+        };
+
+        // Deduplicate by SymbolId per layer so 2-arm PnP crosshairs emit one label at their center
+        let mut seen: std::collections::HashSet<pcb_ir::SymbolId> =
+            std::collections::HashSet::new();
+
+        let [lr, lg, lb] = disp.color_rgb;
+        let (bg_col, text_col, border_col) = if canvas_dark {
+            (
+                Color32::from_rgba_unmultiplied(10, 14, 22, 195),
+                Color32::from_rgb(
+                    lr.saturating_add(70),
+                    lg.saturating_add(70),
+                    lb.saturating_add(70),
+                ),
+                Color32::from_rgba_unmultiplied(lr, lg, lb, 150),
+            )
+        } else {
+            (
+                Color32::from_rgba_unmultiplied(252, 253, 255, 220),
+                Color32::from_rgb(22, 28, 38),
+                Color32::from_rgba_unmultiplied(lr / 2, lg / 2, lb / 2, 160),
+            )
+        };
+
+        for prim in &layer.primitives {
+            if prim.meta_id.is_none() {
+                continue;
+            }
+            let meta = board.meta.get(prim.meta_id);
+            let Some(ref_sym) = meta.component_ref else {
+                continue;
+            };
+            if !seen.insert(ref_sym) {
+                continue;
+            }
+            let Some(refdes) = board.interner.resolve(ref_sym) else {
+                continue;
+            };
+
+            let origin = match &prim.kind {
+                PrimitiveKind::Flash { position, .. } => *position,
+                PrimitiveKind::TraceSegment { start, end, .. } => {
+                    PointNm::new(start.x / 2 + end.x / 2, start.y / 2 + end.y / 2)
+                }
+                PrimitiveKind::TraceArc { center, .. } => *center,
+                PrimitiveKind::DrillHit { center, .. } => *center,
+                _ => match compute_primitive_bbox(prim, layer) {
+                    Some(bb) => bb.center(),
+                    None => continue,
+                },
+            };
+
+            let sp = world_to_screen(origin, camera, rect, ppp);
+            if !rect.expand(40.0).contains(sp) {
+                continue;
+            }
+
+            let galley = painter.layout_no_wrap(refdes.to_owned(), font.clone(), text_col);
+            let box_size = galley.size() + pad * 2.0;
+            let label_pos = Pos2::new(sp.x - box_size.x * 0.5, sp.y - box_size.y - 3.0);
+            let label_rect = Rect::from_min_size(label_pos, box_size);
+
+            if !rect.intersects(label_rect) {
+                continue;
+            }
+            let padded_check = label_rect.expand(1.5);
+            if occupied.iter().any(|r| r.intersects(padded_check)) {
+                continue;
+            }
+            occupied.push(label_rect);
+
+            painter.rect(
+                label_rect,
+                2.0,
+                bg_col,
+                Stroke::new(0.8, border_col),
+                egui::StrokeKind::Inside,
+            );
+            painter.galley(label_pos + pad, galley, text_col);
+        }
+    }
+}

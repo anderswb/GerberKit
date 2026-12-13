@@ -26,9 +26,9 @@ use crate::panels::{
 use crate::settings_dialog::show_settings_dialog;
 use crate::viewport::{
     BoardViewportCallback, DiffViewportPayload, canvas_bg_is_dark, paint_canvas_background,
-    paint_diff_highlight, paint_edge_gap_ruler, paint_feature_highlights, paint_grid,
-    paint_netlist_overlay, paint_p2p_ruler, paint_preflight_marker, paint_snap_indicator,
-    screen_to_world,
+    paint_component_refdes_overlay, paint_diff_highlight, paint_edge_gap_ruler,
+    paint_feature_highlights, paint_grid, paint_netlist_overlay, paint_p2p_ruler,
+    paint_preflight_marker, paint_snap_indicator, screen_to_world,
 };
 
 use super::{GerberKitApp, LeftTab, RoamTrigger, RulerMode, shortcuts};
@@ -509,6 +509,7 @@ impl GerberKitApp {
                                 &mut self.expanded_layers,
                                 &mut self.collapsed_layer_groups,
                                 self.solo_layer,
+                                &mut self.component_refdes_visible,
                                 &self.config.units,
                             );
                         } else {
@@ -1419,6 +1420,20 @@ impl GerberKitApp {
                         if finding.location_nm.is_some() {
                             ctx.request_repaint_after(Duration::from_millis(60));
                         }
+                    }
+
+                    // 4.4. Per-layer Component RefDes labels (independent of origin marker eye toggle)
+                    if !self.component_refdes_visible.is_empty() && self.diff_session.is_none() {
+                        paint_component_refdes_overlay(
+                            &painter,
+                            board,
+                            &self.layer_displays,
+                            &self.component_refdes_visible,
+                            &self.camera,
+                            rect,
+                            ppp,
+                            canvas_dark,
+                        );
                     }
 
                     // 4.5. IPC-D-356 test-point markers, selected-net halo & MST ratsnest

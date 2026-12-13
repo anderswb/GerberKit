@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use egui::{Color32, CornerRadius, Margin, RichText};
 use pcb_ir::{
     Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, FormatOrigin, Layer,
-    LayerDisplay, LayerRole, Side,
+    LayerDisplay, LayerId, LayerRole, Side,
 };
 
 use crate::config::UnitsConfig;
@@ -20,7 +20,6 @@ pub enum LayerGroup {
     TopSide,
     Copper,
     BottomSide,
-    OverlaysCompanions,
     Documentation,
 }
 
@@ -31,7 +30,10 @@ impl LayerGroup {
             | LayerRole::Outline { .. }
             | LayerRole::Cutout
             | LayerRole::VScore { .. } => Self::DrillsProfile,
-            LayerRole::Silkscreen {
+            LayerRole::Component {
+                side: Side::Top, ..
+            }
+            | LayerRole::Silkscreen {
                 side: Side::Top, ..
             }
             | LayerRole::Paste { side: Side::Top }
@@ -45,8 +47,10 @@ impl LayerGroup {
             | LayerRole::Paste { side: Side::Bottom }
             | LayerRole::Silkscreen {
                 side: Side::Bottom, ..
+            }
+            | LayerRole::Component {
+                side: Side::Bottom, ..
             } => Self::BottomSide,
-            LayerRole::Component { .. } => Self::OverlaysCompanions,
             LayerRole::Drawing(_) | LayerRole::KeepOut | LayerRole::Unknown => Self::Documentation,
         }
     }
@@ -57,7 +61,6 @@ impl LayerGroup {
             Self::TopSide => "TOP SIDE",
             Self::Copper => "COPPER",
             Self::BottomSide => "BOTTOM SIDE",
-            Self::OverlaysCompanions => "OVERLAYS & COMPANIONS",
             Self::Documentation => "DOCUMENTATION",
         }
     }
@@ -89,6 +92,7 @@ pub enum LayerPreset {
 
 /// Draw the pure-view collapsible Layers panel with quick presets, solo, color swatch,
 /// `NEG` / `Film` badges, `Edit Stackup…` shortcut, and click-to-expand read-only details.
+#[allow(clippy::too_many_arguments)]
 pub fn show_layers_panel(
     ui: &mut egui::Ui,
     board: &Board,
@@ -96,6 +100,7 @@ pub fn show_layers_panel(
     expanded_layers: &mut Vec<bool>,
     collapsed_groups: &mut HashSet<LayerGroup>,
     solo_layer: Option<usize>,
+    component_refdes_visible: &mut HashSet<LayerId>,
     units: &UnitsConfig,
 ) -> Vec<LayerPanelAction> {
     let mut actions = Vec::new();
@@ -134,6 +139,7 @@ pub fn show_layers_panel(
 
     let layer_count = board.layers.len();
     // Partition layers into contiguous runs of logical groups preserving exact stackup order
+    // (Top PnP stays at the top in TOP SIDE, Bottom PnP stays at the bottom in BOTTOM SIDE).
     let mut runs: Vec<(LayerGroup, usize, usize)> = Vec::new();
     let mut run_start = 0usize;
     while run_start < layer_count {
@@ -217,32 +223,6 @@ pub fn show_layers_panel(
                                 disp.visible = target;
                             }
                         }
-                        if group == LayerGroup::OverlaysCompanions {
-                            let refdes_on = ui.ctx().data_mut(|d| {
-                                *d.get_temp_mut_or_insert_with(
-                                    egui::Id::unique("layers_show_refdes_toggle"),
-                                    || true,
-                                )
-                            });
-                            if ui
-                                .add(
-                                    egui::Button::selectable(
-                                        refdes_on,
-                                        RichText::new("Refdes").size(10.5),
-                                    )
-                                    .min_size(egui::vec2(44.0, 16.0)),
-                                )
-                                .on_hover_text("Toggle component reference designator labels")
-                                .clicked()
-                            {
-                                ui.ctx().data_mut(|d| {
-                                    d.insert_temp(
-                                        egui::Id::unique("layers_show_refdes_toggle"),
-                                        !refdes_on,
-                                    );
-                                });
-                            }
-                        }
                     });
                 });
 
@@ -279,7 +259,8 @@ pub fn show_layers_panel(
                             expanded_layers[idx] = !expanded_layers[idx];
                         }
 
-                        // Visibility eye toggle
+                        // Visibility eye toggle (for Component/PnP layers, toggles origin markers)
+                        let is_component = matches!(layer.role, LayerRole::Component { .. });
                         let (vis_icon, vis_tint) = if disp.visible {
                             (Icon::Eye, ui.visuals().text_color())
                         } else {
@@ -288,12 +269,14 @@ pub fn show_layers_panel(
                                 ui.visuals().weak_text_color().gamma_multiply(0.85),
                             )
                         };
+                        let eye_tip = match (is_component, disp.visible) {
+                            (true, true) => "Hide origin markers",
+                            (true, false) => "Show origin markers",
+                            (false, true) => "Hide layer",
+                            (false, false) => "Show layer",
+                        };
                         if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false)
-                            .on_hover_text(if disp.visible {
-                                "Hide layer"
-                            } else {
-                                "Show layer"
-                            })
+                            .on_hover_text(eye_tip)
                             .clicked()
                         {
                             disp.visible = !disp.visible;
@@ -432,6 +415,24 @@ pub fn show_layers_panel(
                                 .clicked()
                         {
                             disp.render_mask_film = !disp.render_mask_film;
+                        }
+                        if is_component {
+                            let refdes_on = component_refdes_visible.contains(&layer.id);
+                            if ui
+                                .selectable_label(refdes_on, "Refdes")
+                                .on_hover_text(if refdes_on {
+                                    "Hide RefDes labels for this layer"
+                                } else {
+                                    "Show RefDes labels for this layer"
+                                })
+                                .clicked()
+                            {
+                                if refdes_on {
+                                    component_refdes_visible.remove(&layer.id);
+                                } else {
+                                    component_refdes_visible.insert(layer.id);
+                                }
+                            }
                         }
                     });
 
