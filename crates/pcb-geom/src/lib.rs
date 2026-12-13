@@ -14,8 +14,8 @@ pub use distance::{EdgeGapResult, min_edge_gap};
 pub use netlist_spatial::{NetlistSpatialIndex, auto_register_netlist_to_drills, compute_net_mst};
 pub use normalize::{
     DRC_ARC_TOL_NM, NormalizeError, RENDER_ARC_TOL_NM, boolean_diff_polygons,
-    boolean_union_polygons, linearize_contour, normalize_region_contours, polygon_bbox,
-    simplify_ring,
+    boolean_union_polygons, boolean_xor_polygons, linearize_contour, normalize_region_contours,
+    polygon_bbox, simplify_ring,
 };
 pub use predicates::{
     angle_on_arc, arc_centerline_bbox, closest_point_on_segment, cross_i128, point_in_polygon,

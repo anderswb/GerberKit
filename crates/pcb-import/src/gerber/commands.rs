@@ -1,25 +1,25 @@
 //! Gerber word command (`G`/`D`/`M`/`X`/`Y`/`I`/`J`) execution and geometry emission.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
 use pcb_geom::regular_polygon_ring;
 use pcb_ir::{
-    AperFunction, ApertureShape, ApertureTransform, CapStyle, Contour, ContourSegment, FeatureKind,
-    LayerRole, LayerSpan, PointNm, Polarity, Primitive, PrimitiveKind, WarningCategory,
-    WarningSeverity,
+    AperFunction, ApertureDef, ApertureId, ApertureShape, ApertureTransform, CapStyle, Contour,
+    ContourSegment, FeatureKind, LayerRole, LayerSpan, MetaId, PointNm, Polarity, Primitive,
+    PrimitiveKind, WarningCategory, WarningSeverity,
 };
 
 use crate::Units;
 
 use super::lexer::{decode_lossy_bytes, trim_ascii_bytes};
-use super::{ApertureEntry, GerberParser, InterpMode};
+use super::transforms::{LegacyImageTransform, bake_anisotropic_aperture};
+use super::{ApertureEntry, GerberParser, InterpMode, MAX_RATE_LIMITED_WARNINGS};
 
 impl<'a> GerberParser<'a> {
     pub(super) fn handle_word_command(&mut self, raw: &[u8]) {
         let trimmed = trim_ascii_bytes(raw);
         if trimmed.is_empty() {
-            return;
-        }
-        // Comments `G04...`
-        if trimmed.starts_with(b"G04") || trimmed.starts_with(b"g04") {
             return;
         }
 
@@ -29,7 +29,7 @@ impl<'a> GerberParser<'a> {
             return;
         }
 
-        // Tokenize letter+value words (e.g., `G01X100Y200D01`, `G54D10`, `G36`, `M02`)
+        // Tokenize letter+value words (e.g., `G01X100Y200D01`, `G54D10`, `X 100 Y 200 D 01`, `M02`)
         let mut x_str: Option<&str> = None;
         let mut y_str: Option<&str> = None;
         let mut i_str: Option<&str> = None;
@@ -45,11 +45,24 @@ impl<'a> GerberParser<'a> {
                 continue;
             }
             if !ch.is_ascii_alphabetic() {
+                self.stats.unknown_codes += 1;
+                if self.unknown_char_warn_count < MAX_RATE_LIMITED_WARNINGS {
+                    self.unknown_char_warn_count += 1;
+                    self.warn(
+                        WarningSeverity::Warning,
+                        WarningCategory::Syntax,
+                        format!("Unrecognized character `{}` in word command", ch as char),
+                    );
+                }
                 idx += 1;
                 continue;
             }
             let letter = ch.to_ascii_uppercase();
             idx += 1;
+            // `#44`: Skip ASCII spaces/tabs between command letter and numeric sign/digits.
+            while idx < bytes.len() && matches!(bytes[idx], b' ' | b'\t') {
+                idx += 1;
+            }
             let val_start = idx;
             while idx < bytes.len()
                 && (bytes[idx].is_ascii_digit() || matches!(bytes[idx], b'+' | b'-' | b'.'))
@@ -61,17 +74,42 @@ impl<'a> GerberParser<'a> {
             match letter {
                 b'G' => {
                     if let Ok(code) = val_str.parse::<u32>() {
+                        if let Ok(c16) = u16::try_from(code) {
+                            *self.stats.g_codes.entry(c16).or_insert(0) += 1;
+                        }
                         match code {
                             1 => self.interp = InterpMode::Linear,
                             2 => self.interp = InterpMode::CircularCw,
                             3 => self.interp = InterpMode::CircularCcw,
+                            4 => {} // Handled at block tokenizer level
+                            10..=12 => {
+                                // `#38`: Legacy 10x/0.1x/0.01x linear interpolation -> Linear
+                                self.interp = InterpMode::Linear;
+                                self.warn(
+                                    WarningSeverity::Warning,
+                                    WarningCategory::Syntax,
+                                    format!(
+                                        "Legacy linear interpolation G{code:02} treated as G01"
+                                    ),
+                                );
+                            }
                             36 => {
                                 self.in_region = true;
                                 self.region_contours.clear();
                                 self.current_contour = Contour::default();
                                 self.region_start_pt = None;
                             }
-                            37 => self.finish_region(),
+                            37 => {
+                                if !self.in_region {
+                                    self.warn(
+                                        WarningSeverity::Warning,
+                                        WarningCategory::Syntax,
+                                        "G37* region end without active G36*".into(),
+                                    );
+                                } else {
+                                    self.finish_region();
+                                }
+                            }
                             54 | 55 => {} // legacy aperture-select prefix
                             70 => self.units = Units::Inches,
                             71 => self.units = Units::Millimeters,
@@ -79,65 +117,118 @@ impl<'a> GerberParser<'a> {
                             75 => self.multi_quadrant = true,
                             90 => self.incremental = false,
                             91 => self.incremental = true,
-                            _ => {}
+                            other => {
+                                self.stats.unknown_codes += 1;
+                                self.warn(
+                                    WarningSeverity::Warning,
+                                    WarningCategory::Syntax,
+                                    format!("Unknown G-code G{other:02}"),
+                                );
+                            }
                         }
+                    } else {
+                        self.stats.unknown_codes += 1;
+                        self.warn(
+                            WarningSeverity::Warning,
+                            WarningCategory::Syntax,
+                            format!("Malformed G-code `G{val_str}`"),
+                        );
                     }
                 }
                 b'M' => {
                     if let Ok(code) = val_str.parse::<u32>() {
-                        match code {
-                            2 => self.saw_m02 = true,
-                            0 | 1 => {}
-                            _ => {}
+                        if let Ok(c16) = u16::try_from(code) {
+                            *self.stats.m_codes.entry(c16).or_insert(0) += 1;
                         }
+                        match code {
+                            0 | 1 => self.saw_eof = true,
+                            2 => {
+                                self.saw_eof = true;
+                                self.saw_m02 = true;
+                            }
+                            other => {
+                                self.stats.unknown_codes += 1;
+                                self.warn(
+                                    WarningSeverity::Warning,
+                                    WarningCategory::Syntax,
+                                    format!("Unknown M-code M{other:02}"),
+                                );
+                            }
+                        }
+                    } else {
+                        self.stats.unknown_codes += 1;
+                        self.warn(
+                            WarningSeverity::Warning,
+                            WarningCategory::Syntax,
+                            format!("Malformed M-code `M{val_str}`"),
+                        );
                     }
                 }
                 b'D' => {
                     if let Ok(code) = val_str.parse::<i32>() {
                         d_code = Some(code);
+                    } else {
+                        self.stats.unknown_codes += 1;
+                        self.warn(
+                            WarningSeverity::Warning,
+                            WarningCategory::Syntax,
+                            format!("Malformed D-code `D{val_str}`"),
+                        );
                     }
                 }
-                b'X' => x_str = Some(val_str),
-                b'Y' => y_str = Some(val_str),
-                b'I' => i_str = Some(val_str),
-                b'J' => j_str = Some(val_str),
-                _ => {}
+                b'X' if !val_str.is_empty() => x_str = Some(val_str),
+                b'Y' if !val_str.is_empty() => y_str = Some(val_str),
+                b'I' if !val_str.is_empty() => i_str = Some(val_str),
+                b'J' if !val_str.is_empty() => j_str = Some(val_str),
+                other => {
+                    self.stats.unknown_codes += 1;
+                    if self.unknown_char_warn_count < MAX_RATE_LIMITED_WARNINGS {
+                        self.unknown_char_warn_count += 1;
+                        self.warn(
+                            WarningSeverity::Warning,
+                            WarningCategory::Syntax,
+                            format!("Unrecognized command letter `{}`", other as char),
+                        );
+                    }
+                }
             }
         }
 
         // Handle D-code actions (including legacy modal D01/D02/D03 without explicit D-code,
-        // per Ucamco §8.2.4, commonly emitted by PADS / Protel / legacy RS-274X writers).
+        // per Ucamco §8.2.4, and bare coordinates before first D-code `#36`).
         let has_xy = x_str.is_some() || y_str.is_some();
         let has_ij = i_str.is_some() || j_str.is_some();
 
-        if let Some(d) = d_code
-            && d >= 10
-        {
-            if let Some(&entry) = self.d_code_map.get(&d) {
-                self.current_aperture = Some(entry);
-            } else {
+        if let Some(d) = d_code {
+            if d == 0 {
+                self.stats.unknown_codes += 1;
                 self.warn(
                     WarningSeverity::Warning,
                     WarningCategory::Syntax,
-                    format!("Selected undefined aperture D{d}"),
+                    "Invalid D00 code".into(),
                 );
+                return;
             }
-            return;
+            if d >= 4 {
+                self.select_aperture_dcode(d);
+                return;
+            }
         }
 
         let effective_d = match d_code {
             Some(d @ 1..=3) => {
-                self.last_op_d_code = Some(d);
+                self.last_op_d_code = d;
                 Some(d)
             }
             Some(d) => Some(d),
-            None if has_xy || has_ij => self.last_op_d_code,
+            None if has_xy || has_ij => Some(self.last_op_d_code),
             None => None,
         };
 
         if let Some(d) = effective_d {
             // Coordinate-less `G01D02*` is a no-op move
             if d == 2 && !has_xy {
+                self.stats.d02_count += 1;
                 return;
             }
 
@@ -163,7 +254,21 @@ impl<'a> GerberParser<'a> {
             match d {
                 1 => {
                     // D01: Interpolate (draw)
+                    self.stats.d01_count += 1;
+                    self.record_aperture_usage(1);
                     let start = prev_pt.unwrap_or(target);
+                    if self.interp != InterpMode::Linear
+                        && !self.multi_quadrant
+                        && has_ij
+                        && (i_str.is_some_and(|s| s.starts_with('-'))
+                            || j_str.is_some_and(|s| s.starts_with('-')))
+                    {
+                        self.warn(
+                            WarningSeverity::Warning,
+                            WarningCategory::Syntax,
+                            "Signed I/J offset in single-quadrant (G74) arc mode".into(),
+                        );
+                    }
                     let i_nm = i_str.map_or(0, |s| self.parse_coord(s, self.x_int, self.x_dec));
                     let j_nm = j_str.map_or(0, |s| self.parse_coord(s, self.y_int, self.y_dec));
                     if self.in_region {
@@ -175,6 +280,8 @@ impl<'a> GerberParser<'a> {
                 }
                 2 => {
                     // D02: Move
+                    self.stats.d02_count += 1;
+                    self.record_aperture_usage(2);
                     if self.in_region {
                         self.close_current_contour();
                         self.region_start_pt = Some(target);
@@ -183,6 +290,8 @@ impl<'a> GerberParser<'a> {
                 }
                 3 => {
                     // D03: Flash
+                    self.stats.d03_count += 1;
+                    self.record_aperture_usage(3);
                     if !self.in_region {
                         self.emit_flash(target);
                     }
@@ -190,6 +299,67 @@ impl<'a> GerberParser<'a> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn select_aperture_dcode(&mut self, d: i32) {
+        if d > 999_999 {
+            self.current_aperture = Some(ApertureEntry::Undefined(d));
+            self.warn(
+                WarningSeverity::Warning,
+                WarningCategory::Syntax,
+                format!("Out-of-range aperture code D{d} (> 999999)"),
+            );
+            return;
+        }
+        if d < 10 && self.warned_legacy_dcodes.insert(d) {
+            self.warn(
+                WarningSeverity::Warning,
+                WarningCategory::Syntax,
+                format!("Legacy aperture code D{d} (< 10)"),
+            );
+        }
+        if let Some(&entry) = self.d_code_map.get(&d) {
+            self.current_aperture = Some(entry);
+        } else if !self.saw_any_aperture_def {
+            // `#16`: Tentative RS-274D dummy hairline aperture (zero-diameter circle)
+            let id = ApertureId(self.layer.apertures.len() as u32);
+            self.layer.apertures.push(ApertureDef {
+                id,
+                d_code: d,
+                shape: ApertureShape::Circle {
+                    diameter_nm: 0,
+                    hole_diameter_nm: None,
+                },
+                meta_id: MetaId::NONE,
+            });
+            let entry = ApertureEntry::TentativeRs274d(id);
+            self.d_code_map.insert(d, entry);
+            self.current_aperture = Some(entry);
+        } else {
+            // `#35`: Selecting an undefined D-code clears previous valid aperture
+            self.current_aperture = Some(ApertureEntry::Undefined(d));
+            if self.warned_undefined_dcodes.insert(d) {
+                self.warn(
+                    WarningSeverity::Warning,
+                    WarningCategory::Syntax,
+                    format!("Selected undefined aperture D{d}"),
+                );
+            }
+        }
+    }
+
+    fn record_aperture_usage(&mut self, op_d: i32) {
+        let ap_id = match self.current_aperture {
+            Some(ApertureEntry::Standard(id) | ApertureEntry::TentativeRs274d(id)) => id.0,
+            _ => return,
+        };
+        let entry = self.stats.aperture_usage.entry(ap_id).or_insert((0, 0, 0));
+        match op_d {
+            3 => entry.0 += 1,
+            1 => entry.1 += 1,
+            2 => entry.2 += 1,
+            _ => {}
         }
     }
 
@@ -221,9 +391,37 @@ impl<'a> GerberParser<'a> {
         self.close_current_contour();
         self.in_region = false;
         self.region_start_pt = None;
-        let contours = std::mem::take(&mut self.region_contours);
+        let mut contours = std::mem::take(&mut self.region_contours);
         if contours.is_empty() {
             return;
+        }
+        let ltf = self.active_legacy_tf();
+        if !ltf.is_identity() {
+            let flip_arc = ltf.is_odd_mirror();
+            for c in &mut contours {
+                for seg in &mut c.segments {
+                    match seg {
+                        ContourSegment::Line { start, end } => {
+                            *start = ltf.apply_point(*start);
+                            *end = ltf.apply_point(*end);
+                        }
+                        ContourSegment::Arc {
+                            start,
+                            end,
+                            center,
+                            clockwise,
+                            ..
+                        } => {
+                            *start = ltf.apply_point(*start);
+                            *end = ltf.apply_point(*end);
+                            *center = ltf.apply_point(*center);
+                            if flip_arc {
+                                *clockwise = !*clockwise;
+                            }
+                        }
+                    }
+                }
+            }
         }
         // Regions inherit both active `%TA` and `%TO` attributes
         let meta_id = self.build_object_meta(None, Some(FeatureKind::Pour), true);
@@ -241,7 +439,7 @@ impl<'a> GerberParser<'a> {
         end: PointNm,
         i_nm: i64,
         j_nm: i64,
-        _has_ij: bool,
+        has_ij: bool,
     ) {
         if self.region_start_pt.is_none() {
             self.region_start_pt = Some(start);
@@ -255,6 +453,21 @@ impl<'a> GerberParser<'a> {
                 }
             }
             InterpMode::CircularCw | InterpMode::CircularCcw => {
+                if !has_ij {
+                    // `#37`: G02/G03 without I/J -> fallback to linear segment
+                    self.warn(
+                        WarningSeverity::Warning,
+                        WarningCategory::Syntax,
+                        "Arc draw (G02/G03) without I/J center offset; falling back to linear segment"
+                            .into(),
+                    );
+                    if start != end {
+                        self.current_contour
+                            .segments
+                            .push(ContourSegment::Line { start, end });
+                    }
+                    return;
+                }
                 let cw = self.interp == InterpMode::CircularCw;
                 if let Some((center, full_circle)) =
                     self.resolve_arc_center(start, end, i_nm, j_nm, cw)
@@ -321,12 +534,63 @@ impl<'a> GerberParser<'a> {
         }
     }
 
+    fn get_or_bake_anisotropic_aperture(
+        &mut self,
+        ap_id: ApertureId,
+        ap_tf: ApertureTransform,
+        ltf: LegacyImageTransform,
+    ) -> ApertureId {
+        let mut h = DefaultHasher::new();
+        ltf.mirror_a.hash(&mut h);
+        ltf.mirror_b.hash(&mut h);
+        ltf.scale_a.to_bits().hash(&mut h);
+        ltf.scale_b.to_bits().hash(&mut h);
+        ltf.ir_deg.hash(&mut h);
+        ltf.ro_deg.to_bits().hash(&mut h);
+        ltf.swap_axes.hash(&mut h);
+        let key = (ap_id, ap_tf, h.finish());
+        if let Some(&cached) = self.anisotropic_ap_cache.get(&key) {
+            return cached;
+        }
+        let (d_code, shape_clone, meta_id) = {
+            let ap = &self.layer.apertures[ap_id.0 as usize];
+            (ap.d_code, ap.shape.clone(), ap.meta_id)
+        };
+        let sym = self.interner.intern("__sf_anisotropic");
+        let baked_shape = bake_anisotropic_aperture(&shape_clone, ap_tf, ltf, sym);
+        let new_id = ApertureId(self.layer.apertures.len() as u32);
+        self.layer.apertures.push(ApertureDef {
+            id: new_id,
+            d_code,
+            shape: baked_shape,
+            meta_id,
+        });
+        self.anisotropic_ap_cache.insert(key, new_id);
+        new_id
+    }
+
     fn emit_flash(&mut self, pos: PointNm) {
         let Some(entry) = self.current_aperture else {
             return;
         };
+        let ltf = self.active_legacy_tf();
+        let world_pos = ltf.apply_point(pos);
         match entry {
-            ApertureEntry::Standard(ap_id) => {
+            ApertureEntry::Undefined(d) => {
+                if self.undefined_op_warn_count < MAX_RATE_LIMITED_WARNINGS {
+                    self.undefined_op_warn_count += 1;
+                    self.warn(
+                        WarningSeverity::Warning,
+                        WarningCategory::Syntax,
+                        format!("Skipped D03 flash with undefined aperture D{d}"),
+                    );
+                }
+            }
+            ApertureEntry::Standard(ap_id) | ApertureEntry::TentativeRs274d(ap_id) => {
+                let is_tentative_rs274d = matches!(entry, ApertureEntry::TentativeRs274d(_));
+                if is_tentative_rs274d {
+                    self.used_rs274d_dummy = true;
+                }
                 let (d_code, is_zero, ap_meta_id, circle_diameter_nm) = {
                     let ap = &self.layer.apertures[ap_id.0 as usize];
                     let circle_dia = match ap.shape {
@@ -336,6 +600,7 @@ impl<'a> GerberParser<'a> {
                     (ap.d_code, ap.shape.is_zero_size(), ap.meta_id, circle_dia)
                 };
                 if is_zero
+                    && !is_tentative_rs274d
                     && self.layer.role.is_physical_imaging_layer()
                     && self.warned_zero_apertures.insert(ap_id)
                 {
@@ -354,13 +619,13 @@ impl<'a> GerberParser<'a> {
                 {
                     let is_backdrill = matches!(span, LayerSpan::Backdrill { .. })
                         || self.meta.get(meta_id).aper_function == Some(AperFunction::Backdrill);
-                    let dia = self.transform.scale_dim(diameter_nm);
+                    let dia = ltf.scale_stroke_width(self.transform.scale_dim(diameter_nm));
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
                         meta_id,
                         kind: PrimitiveKind::DrillHit {
-                            center: pos,
+                            center: world_pos,
                             finished_diameter_nm: dia,
                             plated,
                             span,
@@ -371,14 +636,23 @@ impl<'a> GerberParser<'a> {
                     return;
                 }
 
+                let (final_ap_id, final_transform) = if ltf.is_identity() {
+                    (ap_id, self.transform)
+                } else if let Some(u_tf) = ltf.uniform_aperture_transform() {
+                    (ap_id, u_tf.compose(self.transform))
+                } else {
+                    let baked = self.get_or_bake_anisotropic_aperture(ap_id, self.transform, ltf);
+                    (baked, ApertureTransform::IDENTITY)
+                };
+
                 self.push_primitive(Primitive {
                     polarity: self.polarity,
                     draw_order: 0,
                     meta_id,
                     kind: PrimitiveKind::Flash {
-                        aperture_id: ap_id,
-                        position: pos,
-                        transform: self.transform,
+                        aperture_id: final_ap_id,
+                        position: world_pos,
+                        transform: final_transform,
                     },
                 });
             }
@@ -387,14 +661,21 @@ impl<'a> GerberParser<'a> {
                 meta_id: ap_meta_id,
             } => {
                 let meta_id = self.build_object_meta(Some(ap_meta_id), None, false);
+                let final_transform = if ltf.is_identity() {
+                    self.transform
+                } else if let Some(u_tf) = ltf.uniform_aperture_transform() {
+                    u_tf.compose(self.transform)
+                } else {
+                    self.transform
+                };
                 self.push_primitive(Primitive {
                     polarity: Polarity::Dark,
                     draw_order: 0,
                     meta_id,
                     kind: PrimitiveKind::BlockInstance {
                         block_id,
-                        offset: pos,
-                        transform: self.transform,
+                        offset: world_pos,
+                        transform: final_transform,
                         invert_polarity: self.polarity == Polarity::Clear,
                     },
                 });
@@ -402,9 +683,25 @@ impl<'a> GerberParser<'a> {
         }
     }
 
-    fn emit_stroke(&mut self, start: PointNm, end: PointNm, i_nm: i64, j_nm: i64, _has_ij: bool) {
-        let Some(ApertureEntry::Standard(ap_id)) = self.current_aperture else {
-            return;
+    fn emit_stroke(&mut self, start: PointNm, end: PointNm, i_nm: i64, j_nm: i64, has_ij: bool) {
+        let (ap_id, is_tentative_rs274d) = match self.current_aperture {
+            Some(ApertureEntry::Standard(id)) => (id, false),
+            Some(ApertureEntry::TentativeRs274d(id)) => {
+                self.used_rs274d_dummy = true;
+                (id, true)
+            }
+            Some(ApertureEntry::Undefined(d)) => {
+                if self.undefined_op_warn_count < MAX_RATE_LIMITED_WARNINGS {
+                    self.undefined_op_warn_count += 1;
+                    self.warn(
+                        WarningSeverity::Warning,
+                        WarningCategory::Syntax,
+                        format!("Skipped D01 draw with undefined aperture D{d}"),
+                    );
+                }
+                return;
+            }
+            _ => return,
         };
         #[derive(Clone, Copy)]
         enum StrokeShape {
@@ -459,6 +756,7 @@ impl<'a> GerberParser<'a> {
             (ap.d_code, ap.shape.is_zero_size(), ap.meta_id, shape)
         };
         if is_zero
+            && !is_tentative_rs274d
             && self.layer.role.is_physical_imaging_layer()
             && self.warned_zero_apertures.insert(ap_id)
         {
@@ -476,25 +774,46 @@ impl<'a> GerberParser<'a> {
         };
         let meta_id = self.build_object_meta(Some(ap_meta_id), Some(default_kind), false);
 
+        // `#37`: G02/G03 without I/J falls back to linear interpolation
+        let effective_interp = if self.interp != InterpMode::Linear && !has_ij {
+            self.warn(
+                WarningSeverity::Warning,
+                WarningCategory::Syntax,
+                "Arc draw (G02/G03) without I/J center offset; falling back to linear segment"
+                    .into(),
+            );
+            InterpMode::Linear
+        } else {
+            self.interp
+        };
+
+        let ltf = self.active_legacy_tf();
+        let t_start = ltf.apply_point(start);
+        let t_end = ltf.apply_point(end);
+
         // Gerber drill/rout layer mapping: D01 draws -> DrillSlot
         if let LayerRole::Drill { plated, span, .. } = self.layer.role {
-            let width_nm = match stroke_shape {
+            let base_w = match stroke_shape {
                 StrokeShape::Circle(diameter_nm) => self.transform.scale_dim(diameter_nm),
                 StrokeShape::Rect { width_nm, .. } | StrokeShape::Obround { width_nm, .. } => {
                     self.transform.scale_dim(width_nm)
                 }
                 _ => 0,
             };
-            let seg = match self.interp {
-                InterpMode::Linear => Some(ContourSegment::Line { start, end }),
+            let width_nm = ltf.scale_stroke_width(base_w);
+            let seg = match effective_interp {
+                InterpMode::Linear => Some(ContourSegment::Line {
+                    start: t_start,
+                    end: t_end,
+                }),
                 InterpMode::CircularCw | InterpMode::CircularCcw => {
-                    let cw = self.interp == InterpMode::CircularCw;
+                    let cw = effective_interp == InterpMode::CircularCw;
                     self.resolve_arc_center(start, end, i_nm, j_nm, cw).map(
                         |(center, full_circle)| ContourSegment::Arc {
-                            start,
-                            end,
-                            center,
-                            clockwise: cw,
+                            start: t_start,
+                            end: t_end,
+                            center: ltf.apply_point(center),
+                            clockwise: if ltf.is_odd_mirror() { !cw } else { cw },
                             full_circle,
                         },
                     )
@@ -517,17 +836,17 @@ impl<'a> GerberParser<'a> {
             return;
         }
 
-        match self.interp {
+        match effective_interp {
             InterpMode::Linear => match stroke_shape {
                 StrokeShape::Circle(diameter_nm) => {
-                    let width_nm = self.transform.scale_dim(diameter_nm);
+                    let width_nm = ltf.scale_stroke_width(self.transform.scale_dim(diameter_nm));
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
                         meta_id,
                         kind: PrimitiveKind::TraceSegment {
-                            start,
-                            end,
+                            start: t_start,
+                            end: t_end,
                             width_nm,
                             cap_style: CapStyle::Round,
                         },
@@ -538,7 +857,7 @@ impl<'a> GerberParser<'a> {
                     height_nm,
                 } => {
                     let contour =
-                        swept_rect_contour(start, end, width_nm, height_nm, self.transform);
+                        swept_rect_contour(start, end, width_nm, height_nm, self.transform, ltf);
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
@@ -553,7 +872,7 @@ impl<'a> GerberParser<'a> {
                     height_nm,
                 } => {
                     let contour =
-                        swept_rect_contour(start, end, width_nm, height_nm, self.transform);
+                        swept_rect_contour(start, end, width_nm, height_nm, self.transform, ltf);
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
@@ -569,7 +888,7 @@ impl<'a> GerberParser<'a> {
                     rotation_udeg,
                 } => {
                     let ring = regular_polygon_ring(outer_diameter_nm, vertices, rotation_udeg);
-                    let contour = swept_polygon_contour(start, end, &ring, self.transform);
+                    let contour = swept_polygon_contour(start, end, &ring, self.transform, ltf);
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
@@ -580,14 +899,13 @@ impl<'a> GerberParser<'a> {
                     });
                 }
                 StrokeShape::Macro => {
-                    // Fallback: stroke as circular trace with bbox extent
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
                         meta_id,
                         kind: PrimitiveKind::TraceSegment {
-                            start,
-                            end,
+                            start: t_start,
+                            end: t_end,
                             width_nm: 0,
                             cap_style: CapStyle::Round,
                         },
@@ -595,11 +913,11 @@ impl<'a> GerberParser<'a> {
                 }
             },
             InterpMode::CircularCw | InterpMode::CircularCcw => {
-                let cw = self.interp == InterpMode::CircularCw;
+                let cw = effective_interp == InterpMode::CircularCw;
                 if let Some((center, full_circle)) =
                     self.resolve_arc_center(start, end, i_nm, j_nm, cw)
                 {
-                    let width_nm = match stroke_shape {
+                    let base_w = match stroke_shape {
                         StrokeShape::Circle(diameter_nm) => self.transform.scale_dim(diameter_nm),
                         StrokeShape::Rect { width_nm, .. }
                         | StrokeShape::Obround { width_nm, .. } => {
@@ -607,15 +925,16 @@ impl<'a> GerberParser<'a> {
                         }
                         _ => 0,
                     };
+                    let width_nm = ltf.scale_stroke_width(base_w);
                     self.push_primitive(Primitive {
                         polarity: self.polarity,
                         draw_order: 0,
                         meta_id,
                         kind: PrimitiveKind::TraceArc {
-                            start,
-                            end,
-                            center,
-                            clockwise: cw,
+                            start: t_start,
+                            end: t_end,
+                            center: ltf.apply_point(center),
+                            clockwise: if ltf.is_odd_mirror() { !cw } else { cw },
                             full_circle,
                             width_nm,
                         },
@@ -633,6 +952,7 @@ fn swept_rect_contour(
     width_nm: i64,
     height_nm: i64,
     transform: ApertureTransform,
+    legacy_tf: LegacyImageTransform,
 ) -> Contour {
     let hx = width_nm / 2;
     let hy = height_nm / 2;
@@ -642,7 +962,7 @@ fn swept_rect_contour(
         PointNm::new(hx, hy),
         PointNm::new(-hx, hy),
     ];
-    swept_polygon_contour(start, end, &local, transform)
+    swept_polygon_contour(start, end, &local, transform, legacy_tf)
 }
 
 fn swept_polygon_contour(
@@ -650,12 +970,13 @@ fn swept_polygon_contour(
     end: PointNm,
     local_ring: &[PointNm],
     transform: ApertureTransform,
+    legacy_tf: LegacyImageTransform,
 ) -> Contour {
     let mut pts = Vec::with_capacity(local_ring.len() * 2);
     for &p in local_ring {
-        pts.push(transform.apply_point_with_offset(p, start));
+        pts.push(legacy_tf.apply_point(transform.apply_point_with_offset(p, start)));
         if start != end {
-            pts.push(transform.apply_point_with_offset(p, end));
+            pts.push(legacy_tf.apply_point(transform.apply_point_with_offset(p, end)));
         }
     }
     let hull = convex_hull(&pts);

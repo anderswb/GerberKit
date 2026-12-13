@@ -201,6 +201,22 @@ pub fn boolean_diff_polygons(
     boolean_op_polygons(subject, clip, OverlayRule::Difference)
 }
 
+/// Boolean symmetric difference / XOR of two polygon sets (`a ⊕ b`) with `i64 <-> i32` rebasing.
+///
+/// Used by `%AM%` macro evaluation to resolve `exposure == 2` (toggle/invert) primitives.
+pub fn boolean_xor_polygons(
+    a: &[PolygonNm],
+    b: &[PolygonNm],
+) -> Result<Vec<PolygonNm>, NormalizeError> {
+    if a.is_empty() {
+        return Ok(b.to_vec());
+    }
+    if b.is_empty() {
+        return Ok(a.to_vec());
+    }
+    boolean_op_polygons(a, b, OverlayRule::Xor)
+}
+
 /// Compute the axis-aligned bounding box of a [`PolygonNm`].
 pub fn polygon_bbox(poly: &PolygonNm) -> Option<BBoxNm> {
     let first = *poly.outer.first()?;

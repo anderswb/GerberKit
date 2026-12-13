@@ -386,6 +386,17 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         "Importing staged board plan in parallel"
     );
 
+    let staged_lookup: std::collections::HashMap<String, &[u8]> = plan
+        .files
+        .iter()
+        .map(|f| {
+            (
+                f.relative_path.replace('\\', "/").to_ascii_lowercase(),
+                f.bytes.as_slice(),
+            )
+        })
+        .collect();
+
     let mut parsed_batches: Vec<ParsedLayerBatch> = gerber_files
         .par_iter()
         .map(|&(plan_index, sf)| {
@@ -393,7 +404,12 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
             let mut meta = MetaTable::new();
             let mut warnings = Vec::new();
             let display_name = layer_display_name(&sf.relative_path);
-            let mut layer = gerber::parse_gerber_with_art_param(
+            let resolver = |path: &str| -> Option<Vec<u8>> {
+                staged_lookup
+                    .get(&path.replace('\\', "/").to_ascii_lowercase())
+                    .map(|b| b.to_vec())
+            };
+            let mut layer = gerber::parse_gerber_with_options(
                 &sf.bytes,
                 LayerId(0),
                 display_name,
@@ -401,6 +417,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
                 sf.role,
                 plan.companion.art_param.as_ref(),
                 sf.format_override,
+                Some(&resolver),
                 &mut interner,
                 &mut meta,
                 &mut warnings,

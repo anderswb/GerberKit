@@ -300,7 +300,11 @@ pub fn build_layer_gpu_data(layer: &Layer, board_origin_nm: PointNm) -> LayerGpu
         })
         .collect();
 
-    let cosmetic_zero = layer.role.uses_cosmetic_zero_width();
+    let is_rs274d = matches!(
+        layer.parse_stats,
+        Some(pcb_ir::LayerParseStats::Gerber(ref s)) if s.is_rs274d
+    );
+    let cosmetic_zero = layer.role.uses_cosmetic_zero_width() || is_rs274d;
 
     // 2. Build each `%AB%`/`%SR%` block in its own local space (origin = `(0, 0)`).
     let mut blocks = Vec::with_capacity(layer.blocks.len());

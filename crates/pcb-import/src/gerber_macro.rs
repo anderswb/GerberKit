@@ -10,7 +10,9 @@
 
 use std::collections::HashMap;
 
-use pcb_geom::{boolean_diff_polygons, boolean_union_polygons, simplify_ring};
+use pcb_geom::{
+    boolean_diff_polygons, boolean_union_polygons, boolean_xor_polygons, simplify_ring,
+};
 use pcb_ir::coords::{inch_to_nm, mm_to_nm};
 use pcb_ir::{MacroGeometry, PointNm, PolygonNm, SymbolId};
 
@@ -23,13 +25,43 @@ pub struct MacroTemplate {
     pub statements: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MacroExposure {
+    Clear,
+    Dark,
+    Toggle,
+}
+
+fn parse_exposure(v: f64) -> MacroExposure {
+    let r = v.round();
+    if r == 0.0 {
+        MacroExposure::Clear
+    } else if r == 2.0 {
+        MacroExposure::Toggle
+    } else {
+        MacroExposure::Dark
+    }
+}
+
 /// Evaluate a [`MacroTemplate`] with `params` (`$1` = `params[0]`, ...) in `units`,
-/// returning self-contained local-space polygons with all internal clear primitives resolved.
+/// returning self-contained local-space polygons with all internal clear/toggle primitives resolved.
 pub fn evaluate_macro(
     template: &MacroTemplate,
     template_sym: SymbolId,
     params: &[f64],
     units: Units,
+) -> MacroGeometry {
+    let mut warnings = Vec::new();
+    evaluate_macro_with_warnings(template, template_sym, params, units, &mut warnings)
+}
+
+/// Evaluate a [`MacroTemplate`] and collect human-readable parse diagnostics in `warnings`.
+pub fn evaluate_macro_with_warnings(
+    template: &MacroTemplate,
+    template_sym: SymbolId,
+    params: &[f64],
+    units: Units,
+    warnings: &mut Vec<String>,
 ) -> MacroGeometry {
     let mut vars: HashMap<usize, f64> = HashMap::new();
     for (i, &v) in params.iter().enumerate() {
@@ -53,58 +85,70 @@ pub fn evaluate_macro(
         }
 
         // Variable definition `$n=<expr>`
-        if let Some(rest) = stmt.strip_prefix('$')
-            && let Some((lhs, rhs)) = rest.split_once('=')
-            && let Ok(var_idx) = lhs.trim().parse::<usize>()
-        {
-            let val = eval_expr(rhs, &vars);
-            vars.insert(var_idx, val);
+        if let Some(rest) = stmt.strip_prefix('$') {
+            if let Some((lhs, rhs)) = rest.split_once('=')
+                && let Ok(var_idx) = lhs.trim().parse::<usize>()
+            {
+                let val = eval_expr(rhs, &vars);
+                vars.insert(var_idx, val);
+            } else {
+                warnings.push(format!(
+                    "Malformed variable assignment `{stmt}` in macro `{}`",
+                    template.name
+                ));
+            }
             continue;
         }
 
         // Primitive statement: `<code>,<expr1>,<expr2>,...`
         let fields: Vec<&str> = stmt.split(',').collect();
         let Ok(code) = fields[0].trim().parse::<i32>() else {
+            warnings.push(format!(
+                "Invalid primitive code `{}` in macro `{}`",
+                fields[0].trim(),
+                template.name
+            ));
             continue;
         };
         let vals: Vec<f64> = fields[1..].iter().map(|f| eval_expr(f, &vars)).collect();
+        let get = |idx: usize| vals.get(idx).copied().unwrap_or(0.0);
 
         match code {
-            // 1: Circle (exposure, diameter, cx, cy [, rotation])
-            1 if vals.len() >= 4 => {
-                let exposure = vals[0].abs() >= 0.5;
-                let dia = vals[1];
-                let cx = vals[2];
-                let cy = vals[3];
-                let rot_deg = vals.get(4).copied().unwrap_or(0.0);
+            // 1: Circle (exposure, diameter [, cx, cy, rotation])
+            1 if vals.len() >= 2 => {
+                let exposure = parse_exposure(get(0));
+                let dia = get(1);
+                let cx = get(2);
+                let cy = get(3);
+                let rot_deg = get(4);
                 if dia > 0.0 {
                     let ring = circle_ring(cx, cy, dia * 0.5, rot_deg, units);
                     apply_primitive_rings(&mut acc, vec![ring], exposure);
                 }
             }
-            // 2 or 20: Vector Line (exposure, width, start_x, start_y, end_x, end_y, rotation)
-            2 | 20 if vals.len() >= 7 => {
-                let exposure = vals[0].abs() >= 0.5;
-                let width = vals[1];
-                let sx = vals[2];
-                let sy = vals[3];
-                let ex = vals[4];
-                let ey = vals[5];
-                let rot_deg = vals[6];
+            // 2 or 20: Vector Line (exposure, width, start_x, start_y, end_x, end_y [, rotation])
+            2 | 20 if vals.len() >= 6 => {
+                let exposure = parse_exposure(get(0));
+                let width = get(1);
+                let sx = get(2);
+                let sy = get(3);
+                let ex = get(4);
+                let ey = get(5);
+                let rot_deg = get(6);
                 if width > 0.0
                     && let Some(ring) = vector_line_ring(sx, sy, ex, ey, width, rot_deg, units)
                 {
                     apply_primitive_rings(&mut acc, vec![ring], exposure);
                 }
             }
-            // 21: Center Line (exposure, width, height, cx, cy, rotation)
-            21 if vals.len() >= 6 => {
-                let exposure = vals[0].abs() >= 0.5;
-                let w = vals[1];
-                let h = vals[2];
-                let cx = vals[3];
-                let cy = vals[4];
-                let rot_deg = vals[5];
+            // 21: Center Line (exposure, width, height [, cx, cy, rotation])
+            21 if vals.len() >= 3 => {
+                let exposure = parse_exposure(get(0));
+                let w = get(1);
+                let h = get(2);
+                let cx = get(3);
+                let cy = get(4);
+                let rot_deg = get(5);
                 if w > 0.0 && h > 0.0 {
                     let ring = rect_ring(
                         cx - w * 0.5,
@@ -117,27 +161,31 @@ pub fn evaluate_macro(
                     apply_primitive_rings(&mut acc, vec![ring], exposure);
                 }
             }
-            // 22: Lower Left Line (exposure, width, height, llx, lly, rotation)
-            22 if vals.len() >= 6 => {
-                let exposure = vals[0].abs() >= 0.5;
-                let w = vals[1];
-                let h = vals[2];
-                let llx = vals[3];
-                let lly = vals[4];
-                let rot_deg = vals[5];
+            // 22: Lower Left Line (exposure, width, height [, llx, lly, rotation])
+            22 if vals.len() >= 3 => {
+                let exposure = parse_exposure(get(0));
+                let w = get(1);
+                let h = get(2);
+                let llx = get(3);
+                let lly = get(4);
+                let rot_deg = get(5);
                 if w > 0.0 && h > 0.0 {
                     let ring = rect_ring(llx, lly, llx + w, lly + h, rot_deg, units);
                     apply_primitive_rings(&mut acc, vec![ring], exposure);
                 }
             }
-            // 4: Outline (exposure, n_verts, x0, y0, ..., xn, yn, rotation)
+            // 4: Outline (exposure, n_verts, x0, y0, ..., xn, yn [, rotation])
             4 if vals.len() >= 5 => {
-                let exposure = vals[0].abs() >= 0.5;
+                let exposure = parse_exposure(get(0));
                 if !vals[1].is_finite() || vals[1] < 0.0 {
+                    warnings.push(format!(
+                        "Invalid outline vertex count in macro `{}`",
+                        template.name
+                    ));
                     continue;
                 }
                 let n = vals[1].round() as usize;
-                // Total coordinates = (n + 1) pairs, followed by rotation
+                // Total coordinates = (n + 1) pairs, followed by optional rotation
                 let Some(coord_count) = n.checked_add(1).and_then(|v| v.checked_mul(2)) else {
                     continue;
                 };
@@ -160,14 +208,14 @@ pub fn evaluate_macro(
                     }
                 }
             }
-            // 5: Polygon (exposure, n_verts, cx, cy, diameter, rotation)
-            5 if vals.len() >= 6 => {
-                let exposure = vals[0].abs() >= 0.5;
-                let n = (vals[1].round() as usize).clamp(3, 128);
-                let cx = vals[2];
-                let cy = vals[3];
-                let dia = vals[4];
-                let rot_deg = vals[5];
+            // 5: Polygon (exposure, n_verts, cx, cy, diameter [, rotation])
+            5 if vals.len() >= 5 => {
+                let exposure = parse_exposure(get(0));
+                let n = (get(1).round() as usize).clamp(3, 128);
+                let cx = get(2);
+                let cy = get(3);
+                let dia = get(4);
+                let rot_deg = get(5);
                 if dia > 0.0 {
                     let r = dia * 0.5;
                     let mut ring = Vec::with_capacity(n);
@@ -180,17 +228,17 @@ pub fn evaluate_macro(
                     apply_primitive_rings(&mut acc, vec![ring], exposure);
                 }
             }
-            // 6: Moire (cx, cy, outer_dia, ring_thick, ring_gap, max_rings, cross_thick, cross_len, rotation)
-            6 if vals.len() >= 9 => {
-                let cx = vals[0];
-                let cy = vals[1];
-                let outer_dia = vals[2];
-                let ring_thick = vals[3];
-                let ring_gap = vals[4];
-                let max_rings = (vals[5].round().max(0.0) as usize).min(256);
-                let cross_thick = vals[6];
-                let cross_len = vals[7];
-                let rot_deg = vals[8];
+            // 6: Moire (cx, cy, outer_dia, ring_thick [, ring_gap, max_rings, cross_thick, cross_len, rotation])
+            6 if vals.len() >= 4 => {
+                let cx = get(0);
+                let cy = get(1);
+                let outer_dia = get(2);
+                let ring_thick = get(3);
+                let ring_gap = get(4);
+                let max_rings = (get(5).round().max(0.0) as usize).min(256);
+                let cross_thick = get(6);
+                let cross_len = get(7);
+                let rot_deg = get(8);
 
                 let mut cur_dia = outer_dia;
                 for _ in 0..max_rings {
@@ -231,17 +279,17 @@ pub fn evaluate_macro(
                         rot_deg,
                         units,
                     );
-                    apply_primitive_rings(&mut acc, vec![hbar, vbar], true);
+                    apply_primitive_rings(&mut acc, vec![hbar, vbar], MacroExposure::Dark);
                 }
             }
-            // 7: Thermal (cx, cy, outer_dia, inner_dia, gap_thick, rotation)
-            7 if vals.len() >= 6 => {
-                let cx = vals[0];
-                let cy = vals[1];
-                let outer_dia = vals[2];
-                let inner_dia = vals[3];
-                let gap = vals[4];
-                let rot_deg = vals[5];
+            // 7: Thermal (cx, cy, outer_dia [, inner_dia, gap_thick, rotation])
+            7 if vals.len() >= 3 => {
+                let cx = get(0);
+                let cy = get(1);
+                let outer_dia = get(2);
+                let inner_dia = get(3);
+                let gap = get(4);
+                let rot_deg = get(5);
                 if outer_dia > 0.0 {
                     let outer_ring = circle_ring(cx, cy, outer_dia * 0.5, rot_deg, units);
                     let mut thermal = simplify_ring(&outer_ring).unwrap_or_default();
@@ -279,7 +327,18 @@ pub fn evaluate_macro(
                     acc = boolean_union_polygons(&acc, &thermal).unwrap_or(acc);
                 }
             }
-            _ => {}
+            1 | 2 | 20 | 21 | 22 | 4 | 5 | 6 | 7 => {
+                warnings.push(format!(
+                    "Insufficient parameters for primitive {code} in macro `{}`",
+                    template.name
+                ));
+            }
+            _ => {
+                warnings.push(format!(
+                    "Unknown macro primitive code {code} in macro `{}`",
+                    template.name
+                ));
+            }
         }
     }
 
@@ -289,7 +348,11 @@ pub fn evaluate_macro(
     }
 }
 
-fn apply_primitive_rings(acc: &mut Vec<PolygonNm>, rings: Vec<Vec<PointNm>>, dark: bool) {
+fn apply_primitive_rings(
+    acc: &mut Vec<PolygonNm>,
+    rings: Vec<Vec<PointNm>>,
+    exposure: MacroExposure,
+) {
     for ring in rings {
         let Ok(polys) = simplify_ring(&ring) else {
             continue;
@@ -297,12 +360,22 @@ fn apply_primitive_rings(acc: &mut Vec<PolygonNm>, rings: Vec<Vec<PointNm>>, dar
         if polys.is_empty() {
             continue;
         }
-        if dark {
-            if let Ok(merged) = boolean_union_polygons(acc, &polys) {
-                *acc = merged;
+        match exposure {
+            MacroExposure::Dark => {
+                if let Ok(merged) = boolean_union_polygons(acc, &polys) {
+                    *acc = merged;
+                }
             }
-        } else if let Ok(diffed) = boolean_diff_polygons(acc, &polys) {
-            *acc = diffed;
+            MacroExposure::Clear => {
+                if let Ok(diffed) = boolean_diff_polygons(acc, &polys) {
+                    *acc = diffed;
+                }
+            }
+            MacroExposure::Toggle => {
+                if let Ok(xored) = boolean_xor_polygons(acc, &polys) {
+                    *acc = xored;
+                }
+            }
         }
     }
 }
@@ -509,6 +582,20 @@ impl<'a> ExprParser<'a> {
                     && (self.bytes[self.pos].is_ascii_digit() || self.bytes[self.pos] == b'.')
                 {
                     self.pos += 1;
+                }
+                // Scientific notation (`1e-3`, `2.5E+2`), only when `e`/`E` is followed by
+                // optional `+`/`-` and at least one ASCII digit (guards against `0X` multiply).
+                if self.pos < self.bytes.len() && matches!(self.bytes[self.pos], b'e' | b'E') {
+                    let mut exp_pos = self.pos + 1;
+                    if exp_pos < self.bytes.len() && matches!(self.bytes[exp_pos], b'+' | b'-') {
+                        exp_pos += 1;
+                    }
+                    if exp_pos < self.bytes.len() && self.bytes[exp_pos].is_ascii_digit() {
+                        self.pos = exp_pos;
+                        while self.pos < self.bytes.len() && self.bytes[self.pos].is_ascii_digit() {
+                            self.pos += 1;
+                        }
+                    }
                 }
                 std::str::from_utf8(&self.bytes[start..self.pos])
                     .ok()

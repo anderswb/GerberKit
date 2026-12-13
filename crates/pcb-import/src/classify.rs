@@ -32,6 +32,43 @@ pub fn is_likely_binary(bytes: &[u8]) -> bool {
     ctrl_count * 50 > sample.len()
 }
 
+/// Sniff up to 64 KB of text for Gerber RS-274X / X2 / RS-274D content (`#29`).
+fn sniff_gerber_content(text: &str) -> bool {
+    if text.contains("%FSLA")
+        || text.contains("%FSTA")
+        || text.contains("%FSLI")
+        || text.contains("%FSTI")
+        || text.contains("%FSDA")
+        || text.contains("%FSAX")
+        || text.contains("%MOIN")
+        || text.contains("%MOMM")
+        || text.contains("%ADD")
+        || text.contains("%LPD")
+        || text.contains("%LPC")
+        || text.contains("%AM")
+        || text.contains("%TF.")
+    {
+        return true;
+    }
+    // RS-274D fallback: presence of `D01*`/`D02*`/`D03*` + `X`/`Y` coordinate digits + `*` terminators
+    let has_d_op = text.contains("D01*")
+        || text.contains("D02*")
+        || text.contains("D03*")
+        || text.contains("D1*")
+        || text.contains("D2*")
+        || text.contains("D3*");
+    if has_d_op && text.contains('*') {
+        let bytes = text.as_bytes();
+        for w in bytes.windows(2) {
+            if matches!(w[0], b'X' | b'Y') && (w[1].is_ascii_digit() || matches!(w[1], b'+' | b'-'))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Sniff up to 64 KB of text for Excellon / XNC drill or rout content, including
 /// files with long `;` comment banners before `M48` and header-less Excellon files
 /// (`T<digits>` + `X`/`Y` coords + `%`/`M30`/`G85` without Gerber terminators).
@@ -150,12 +187,7 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     let scan_slice = &bytes[..bytes.len().min(65_536)];
     let scan_text = String::from_utf8_lossy(scan_slice);
     let head_text = &scan_text[..scan_text.floor_char_boundary(4096)];
-    let looks_like_gerber_content = head_text.contains("%FSLA")
-        || head_text.contains("%FSTA")
-        || head_text.contains("%MOIN")
-        || head_text.contains("%MOMM")
-        || head_text.contains("%ADD")
-        || head_text.contains("%TF.");
+    let looks_like_gerber_content = sniff_gerber_content(&scan_text);
 
     if basename.ends_with(".rou") {
         return DetectedFileKind::NcRout;
@@ -259,7 +291,11 @@ fn is_gerber_extension(basename: &str) -> bool {
     if matches!(
         ext,
         "gbr"
+            | "gbx"
+            | "grb"
             | "ger"
+            | "gdo"
+            | "off"
             | "art"
             | "pho"
             | "gtl"

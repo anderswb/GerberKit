@@ -715,9 +715,24 @@ pub fn compute_primitives_bbox(primitives: &[Primitive], layer: &Layer) -> Optio
     acc
 }
 
-/// Compute the full layer bounding box from its top-level primitives.
+/// Compute the full layer bounding box from its top-level dark primitives.
+///
+/// Excludes top-level `Polarity::Clear` primitives (e.g. large clear knockout/erase frames)
+/// so they do not inflate board extents or break Fit View (`#87`).
 pub fn compute_layer_bbox(layer: &Layer) -> Option<BBoxNm> {
-    compute_primitives_bbox(&layer.primitives, layer)
+    let mut acc: Option<BBoxNm> = None;
+    for prim in &layer.primitives {
+        if prim.polarity == Polarity::Clear {
+            continue;
+        }
+        if let Some(pb) = compute_primitive_bbox(prim, layer) {
+            acc = Some(match acc {
+                Some(a) => a.union(pb),
+                None => pb,
+            });
+        }
+    }
+    acc
 }
 
 #[cfg(test)]
