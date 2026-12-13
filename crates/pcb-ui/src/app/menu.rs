@@ -29,7 +29,7 @@ impl GerberKitApp {
 
         egui::MenuBar::new().ui(ui, |ui| {
             // ── File ──────────────────────────────────────────────────────────────
-            ui.menu_button("File", |ui| {
+            let file_menu_resp = ui.menu_button("File", |ui| {
                 if ui
                     .add(egui::Button::new("Import...").shortcut_text("Ctrl+O"))
                     .clicked()
@@ -97,9 +97,11 @@ impl GerberKitApp {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
+            self.menu_button_rects
+                .insert("File", file_menu_resp.response.rect);
 
             // ── Edit ──────────────────────────────────────────────────────────────
-            ui.menu_button("Edit", |ui| {
+            let edit_menu_resp = ui.menu_button("Edit", |ui| {
                 if ui
                     .add_enabled(
                         has_board,
@@ -161,9 +163,11 @@ impl GerberKitApp {
                     self.settings_dialog.open = true;
                 }
             });
+            self.menu_button_rects
+                .insert("Edit", edit_menu_resp.response.rect);
 
             // ── View ──────────────────────────────────────────────────────────────
-            ui.menu_button("View", |ui| {
+            let view_menu_resp = ui.menu_button("View", |ui| {
                 if ui
                     .add_enabled(
                         has_board,
@@ -416,9 +420,11 @@ impl GerberKitApp {
                 ui.checkbox(&mut self.inspector_open, "Inspector Panel");
                 ui.checkbox(&mut self.diagnostics_open, "Diagnostics Drawer  [Ctrl+J]");
             });
+            self.menu_button_rects
+                .insert("View", view_menu_resp.response.rect);
 
             // ── Layers ────────────────────────────────────────────────────────────
-            ui.menu_button("Layers", |ui| {
+            let layers_menu_resp = ui.menu_button("Layers", |ui| {
                 for (label, preset) in [
                     ("Top Side", LayerPreset::Top),
                     ("Bottom Side", LayerPreset::Bottom),
@@ -502,9 +508,11 @@ impl GerberKitApp {
                     self.set_all_layers_expanded(false);
                 }
             });
+            self.menu_button_rects
+                .insert("Layers", layers_menu_resp.response.rect);
 
             // ── Tools ─────────────────────────────────────────────────────────────
-            ui.menu_button("Tools", |ui| {
+            let tools_menu_resp = ui.menu_button("Tools", |ui| {
                 ui.add_enabled_ui(has_board, |ui| {
                     if ui
                         .radio(
@@ -568,9 +576,11 @@ impl GerberKitApp {
                     self.open_diff_import_dialog();
                 }
             });
+            self.menu_button_rects
+                .insert("Tools", tools_menu_resp.response.rect);
 
             // ── Help ──────────────────────────────────────────────────────────────
-            ui.menu_button("Help", |ui| {
+            let help_menu_resp = ui.menu_button("Help", |ui| {
                 if ui
                     .add(egui::Button::new("Keyboard Shortcuts...").shortcut_text("F1"))
                     .clicked()
@@ -607,6 +617,8 @@ impl GerberKitApp {
                     self.about_modal_open = true;
                 }
             });
+            self.menu_button_rects
+                .insert("Help", help_menu_resp.response.rect);
         });
     }
 }

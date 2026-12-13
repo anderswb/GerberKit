@@ -136,6 +136,7 @@ pub struct GerberKitApp {
     // Modals & status feedback
     settings_dialog: SettingsDialogState,
     shortcuts_modal_open: bool,
+    pub(super) menu_button_rects: HashMap<&'static str, egui::Rect>,
     about_modal_open: bool,
     welcome_modal_open: bool,
     gpu_info: Option<wgpu::AdapterInfo>,
@@ -266,6 +267,7 @@ impl GerberKitApp {
             pre_solo_visibility: Vec::new(),
             settings_dialog: SettingsDialogState::default(),
             shortcuts_modal_open: false,
+            menu_button_rects: HashMap::new(),
             about_modal_open: false,
             welcome_modal_open,
             gpu_info,
@@ -995,6 +997,10 @@ impl GerberKitApp {
         self.about_modal_open = open;
     }
 
+    pub(crate) fn capture_set_shortcuts(&mut self, open: bool) {
+        self.shortcuts_modal_open = open;
+    }
+
     pub(crate) fn capture_set_palette(&mut self, open: bool, query: &str) {
         self.palette_open = open;
         self.palette_query = query.to_owned();
@@ -1015,6 +1021,34 @@ impl GerberKitApp {
 
     pub(crate) fn capture_open_import_advisor(&mut self) {
         self.import_dialog.capture_open_advisor();
+    }
+
+    pub(crate) fn capture_open_import_format_popover(
+        &mut self,
+        kind: crate::import_dialog::FormatPopoverKind,
+    ) {
+        self.import_dialog.capture_open_format_popover(kind);
+    }
+
+    pub(crate) fn capture_open_edit_stackup(&mut self) {
+        self.open_stackup_editor(None, None);
+    }
+
+    pub(crate) fn capture_set_flipped(&mut self, flipped: bool) {
+        self.camera.flipped_x = flipped;
+    }
+
+    pub(crate) fn capture_open_diagnostics_tab(
+        &mut self,
+        open: bool,
+        tab: crate::panels::DiagnosticsTab,
+    ) {
+        self.diagnostics_open = open;
+        self.diagnostics_tab = tab;
+    }
+
+    pub(crate) fn capture_menu_button_center(&self, name: &str) -> Option<egui::Pos2> {
+        self.menu_button_rects.get(name).map(|r| r.center())
     }
 
     pub(crate) fn capture_open_settings(

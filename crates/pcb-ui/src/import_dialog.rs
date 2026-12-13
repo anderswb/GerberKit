@@ -262,6 +262,26 @@ impl ImportDialogState {
         }
     }
 
+    /// Headless UI capture helper: open the Gerber or Drill coordinate format popover.
+    pub fn capture_open_format_popover(&mut self, kind: FormatPopoverKind) {
+        if let Some(plan) = &self.plan {
+            let seed = plan
+                .files
+                .iter()
+                .find(|f| file_matches_popover_kind(f.kind, kind))
+                .and_then(|f| f.effective_format())
+                .unwrap_or_else(|| default_format_for_kind(kind));
+            self.format_popover = Some(FormatPopoverState {
+                kind,
+                target_file: None,
+                draft: seed,
+            });
+            self.info_panel_open = false;
+            self.advisor_panel_open = false;
+            self.focused_file = None;
+        }
+    }
+
     fn restage(&mut self, existing_board: Option<&Board>, rollback_len: Option<usize>) {
         if self.sources.is_empty() {
             self.plan = None;
