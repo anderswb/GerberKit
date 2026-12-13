@@ -93,7 +93,7 @@ cargo build --release --bin gerberkit
 - **[User Settings Specification](docs/SETTINGS_SPEC.md)** *(Implemented)* — Persistent `config.toml` preferences, appearance, viewport/grid defaults, layer palette, and customizable keyboard shortcuts.
 - **[Gerber Revision Diff Specification](docs/DIFF_SPEC.md)** *(Implemented — Milestone 1.5)* — Single-pass GPU Overlay & A/B Blink diffing, board alignment, `i_overlay` vector XOR change detection (`N`/`P` navigation), and drill/layer summary diff.
 - **[CAM Intake Pre-Flight Audit Specification](docs/PREFLIGHT_SPEC.md)** *(Implemented — Milestone 1.5)* — Load-time structural, registration, stackup, and CAM hygiene audit (`PF001`–`PF020`) in `crates/pcb-drc` with live UI banner, status pill, and quick actions.
-- **[GUI Design Mockups](docs/mockups/README.md)** — Exploratory HTML layout reference (Concept D · Hybrid Workbench).
+- **[Codebase Module Map](docs/CODEBASE_MAP.md)** — Quick index of workspace crates, source files, and responsibilities.
 
 ### Test Corpus & Sample Catalogs
 - **[Importer & Pre-Flight Corpus Test Harness Specification](docs/CORPUS_TEST_SPEC.md)** *(Implemented)* — Data-driven JSON expectation manifests in [`tests/corpus/`](tests/README.md), triage runner, and Cargo regression tests against real vendor EVMs.

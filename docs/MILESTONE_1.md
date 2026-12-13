@@ -207,8 +207,6 @@ All visible layers execute inside **one single `wgpu::RenderPass`** targeting li
 
 ## 5. Native UI & UX (`pcb-ui`)
 
-> **Visual Reference (Non-Binding):** Interactive HTML layout explorations live in [`docs/mockups/gui_mockups.html`](./mockups/gui_mockups.html) (**Concept D · Hybrid Workbench** is the chosen direction). Treat these strictly as **design mockups and ideas, not pixel-for-pixel final truth**—adapt layouts, spacing, and widgets idiomatically to native `egui`.
-
 ### 5.1 Viewport Controls & Shortcuts
 - Smooth cursor-centered scroll zoom; middle-click, right-click, or `Space + Left-click` drag pan.
 - Default keyboard shortcuts (all customizable via `config.toml`, see §5.6):

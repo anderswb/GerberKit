@@ -69,7 +69,7 @@ gerberkit/
 │   ├── PREFLIGHT_SPEC.md # Milestone 1.5 CAM Intake Pre-Flight Audit specification
 │   ├── DIFF_SPEC.md     # Milestone 1.5 Gerber Revision Diff specification
 │   ├── SETTINGS_SPEC.md # Persistent config.toml settings & customizable keybindings specification
-│   └── mockups/         # Exploratory GUI design mockups & ideas (non-binding reference)
+│   └── CODEBASE_MAP.md  # Quick index of workspace crates, source files, and responsibilities
 ├── reference/           # [Local-only, gitignored] Ucamco specs/golden suites & private EDA test packages
 └── crates/
     ├── pcb-ir/          # Unified Board IR (i64 nm coords, interned symbols, lossless contours, stackup, primitives, format-agnostic LogicalNetlist)

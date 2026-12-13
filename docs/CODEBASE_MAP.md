@@ -1,0 +1,101 @@
+# GerberKit — Codebase Module Map
+
+Quick reference for locating code without scanning the workspace.
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them.
+
+---
+
+## `crates/pcb-ir` — Unified Board Intermediate Representation
+Format-agnostic PCB data model (`i64` nanometers, interned symbols, lossless contours, stackup, netlist).
+- `src/lib.rs` (1.7 KB) — Thin re-export facade.
+- `src/coords.rs` (6.0 KB) — `i64` nm coordinates, `Point`, `BBox`, unit conversions.
+- `src/transform.rs` (7.2 KB) — 2D affine / mirror / rotation / scale transforms (`%LS`/`%LM`/`%LR`).
+- `src/intern.rs` (2.6 KB) — Interned string/symbol tables.
+- `src/aperture.rs` (2.8 KB) — Sequential `ApertureId`, standard & macro aperture definitions.
+- `src/geometry.rs` (3.5 KB) — Lossless `Contour`, `ContourSegment` (line/arc), `Region`, primitives.
+- `src/layer.rs` (5.1 KB) — `LayerRole`, `CopperSide`, `CopperKind`, `Layer`, polarity metadata.
+- `src/meta.rs` (5.2 KB) — Board metadata, EDA provenance, diagnostics.
+- `src/board.rs` (4.0 KB) — Top-level `Board` container, `BoardProfile`, stackup.
+- `src/netlist.rs` (13.7 KB) — Format-agnostic `LogicalNetlist` + lossless `NetlistExtras::Ipc356`, `NetlistRegistration`.
+
+## `crates/pcb-geom` — Shared 2D Geometry & Spatial Engine
+Single source of truth for geometry operations shared by `pcb-ui`, `pcb-render`, `pcb-diff`, and `pcb-drc`.
+- `src/lib.rs` (1.4 KB) — Thin re-export facade.
+- `src/predicates.rs` (12.0 KB) — Exact `i128` 2D predicates, `point_in_ring`.
+- `src/normalize.rs` (16.9 KB) — `i64`↔`i32` rebasing, `i_overlay 9` contour simplification & two-step `G36/G37` union, arc linearization.
+- `src/spatial.rs` (28.7 KB) — `rstar` R-trees, polarity-aware hit-testing.
+- `src/netlist_spatial.rs` (14.4 KB) — `NetlistSpatialIndex` for IPC-D-356 pads/vias/test points.
+- `src/snap.rs` (10.8 KB) — R-tree-backed magnetic snapping (`find_nearest_snap_indexed`).
+- `src/distance.rs` (26.6 KB) — Pairwise minimum edge-to-edge clearance / ruler gap math.
+
+## `crates/pcb-import` — CAM & Netlist Parsers
+Parses Gerber X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP, and IPC-D-356 into `pcb-ir`. Never touches `wgpu`.
+- `src/lib.rs` (1.1 KB) — Thin re-export facade.
+- `src/plan.rs` (45.6 KB) — Import staging, `ImportPlan`, provenance, advisor notes, mixed PTH/NPTH split.
+- `src/loader.rs` (49.5 KB) — Parallel (`rayon`) board loading, archive extraction, copper side promotion, drill span refinement.
+- `src/classify.rs` (44.4 KB) — Multi-EDA filename/content layer classification (KiCad, Altium, Allegro, PADS, Eagle, Mentor, RF).
+- `src/gerber.rs` (83.0 KB) **`[SPLIT-ON-TOUCH]`** — Gerber RS-274X / X2 / X3 parser, `%AB%`/`%SR%`/`%LP%`/attributes.
+- `src/gerber_macro.rs` (21.7 KB) — `%AM%` aperture macro expression evaluator & primitives.
+- `src/excellon.rs` (62.4 KB) **`[SPLIT-ON-TOUCH]`** — Excellon / XNC / `.rou` parser, `Auto-fit` (`AutoBBox`) format inference, PADS `.rep` tools.
+- `src/allegro.rs` (23.5 KB) — Cadence Allegro `.art` header/comment & `G04 Layer:` heuristics.
+- `src/gbrjob.rs` (16.6 KB) — Gerber Job (`.gbrjob`) JSON parser & partial `FilesAttributes` enrichment.
+- `src/profile.rs` (18.4 KB) — Board outline (`BoardProfile`) loop reconstruction & cutout filtering.
+- `src/pnp.rs` (8.8 KB) — Pick-and-place centroid parser.
+- `src/ipc356/mod.rs` (57.1 KB) **`[SPLIT-ON-TOUCH]`** — IPC-D-356 / 356A / 356B parser orchestration, padstack grouping, mask convention detection.
+- `src/ipc356/pass1.rs` (18.8 KB) — Pass-1 header/units/`P  NNAME` alias table extraction.
+- `src/ipc356/records.rs` (29.8 KB) — 3-level tolerant record parser (fixed-column → anchor fallback → raw capture).
+- `src/ipc356/tests.rs` (7.0 KB) — Unit tests for IPC-356.
+- `src/corpus.rs` (17.1 KB) — Corpus ground-truth JSON manifest schema & verifier.
+- `examples/corpus_runner.rs` (5.2 KB), `tests/corpus.rs` (2.1 KB), `tests/reference_suites.rs` (14.8 KB) — Corpus & reference regression tests.
+
+## `crates/pcb-drc` — Pre-Flight Audit & DRC
+- `src/lib.rs` (0.4 KB) — Thin re-export facade.
+- `src/preflight.rs` (77.5 KB) **`[SPLIT-ON-TOUCH]`** — Load-time CAM Intake Pre-Flight Audit (`PF001`–`PF020`).
+- `examples/preflight_corpus.rs` (5.2 KB), `tests/reference_preflight.rs` (6.0 KB) — Pre-flight verification harness.
+
+## `crates/pcb-diff` — Headless Revision Diff Engine
+- `src/lib.rs` (4.1 KB) — Diff API facade & summary types.
+- `src/matching.rs` (17.8 KB) — Automatic Old vs. New layer pairing.
+- `src/align.rs` (4.0 KB) — Board registration / alignment offset calculation.
+- `src/flatten.rs` (24.6 KB) — Polarity-aware vector flattening to `i_overlay` polygons.
+- `src/xor.rs` (14.1 KB) — Vector XOR change region extraction & clustering (`N`/`P` navigation).
+- `src/drill_diff.rs` (10.0 KB) — Drill hit & tool table diffing.
+- `tests/diff_tests.rs` (17.1 KB) — Diff unit & integration tests.
+
+## `crates/pcb-render` — `wgpu` 2D GPU Renderer
+Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU overlay, and headless snapshots.
+- `src/lib.rs` (1.2 KB) — Thin re-export facade.
+- `src/camera.rs` (3.5 KB) — World ↔ screen projection, zoom, pan, flip-X.
+- `src/mesh.rs` (46.3 KB) — SDF instance packing, Morton sorting/chunking, `lyon` region/macro tessellation.
+- `src/realistic.rs` (21.5 KB) — Realistic 2D material presets & uniforms.
+- `src/diff.rs` (6.8 KB) — GPU diff mode render parameters & state.
+- `src/headless.rs` (12.4 KB) — Offscreen `wgpu` headless renderer for golden tests.
+- `src/pipeline/mod.rs` (51.9 KB) **`[SPLIT-ON-TOUCH]`** — `BoardRenderer`, GPU resources, render-pass dispatch, WGSL pipelines.
+- `src/pipeline/cam_pass.rs` (29.1 KB) — Reverse-order `Stencil8` CAM X-Ray pass & blit.
+- `src/pipeline/realistic_pass.rs` (30.8 KB) — Additive channel-packed (`R`/`G`/`B`/`A`) Realistic 2D pass.
+- `src/pipeline/diff_pass.rs` (38.0 KB) — Overlay & A/B Blink GPU diff pass.
+- `tests/golden_render.rs` (39.6 KB), `tests/diff_render.rs` (12.1 KB) — Ucamco golden PNG & multi-adapter GPU pipeline tests.
+
+## `crates/pcb-ui` — Native `egui` Desktop Application (`gerberkit`)
+- `src/main.rs` (6.2 KB) — Entry point, CLI `--capture-ui` flag parsing, panic hook, `eframe` bootstrap.
+- `src/config.rs` (24.1 KB) — `UserConfig`, `config.toml` persistence, units, theme, layer palette, keybindings.
+- `src/icons.rs` (7.1 KB) — Embedded Lucide SVG icons & helpers.
+- `src/widgets.rs` (2.3 KB) — Shared reusable `egui` widget helpers.
+- `src/component.rs` (15.7 KB) — Component/refdes data & lookup helpers.
+- `src/viewport.rs` (52.4 KB) **`[SPLIT-ON-TOUCH]`** — `egui-wgpu` canvas callback, pan/zoom/snap/measure overlays, FPS telemetry.
+- `src/import_dialog.rs` (109.3 KB) **`[SPLIT-ON-TOUCH]`** — Unified multi-source `File → Import...` staging dialog, stackup editor, format popovers, advisor drawer.
+- `src/settings_dialog.rs` (36.0 KB) — Settings window (Appearance, Viewport, Units, Palette, Shortcuts).
+- `src/diff_mode.rs` (57.9 KB) **`[SPLIT-ON-TOUCH]`** — Revision Diff UI state, background worker, layer pairing controls, changes drawer.
+- `src/capture.rs` (34.0 KB) — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`).
+- `src/app/mod.rs` (122.7 KB) **`[SPLIT-ON-TOUCH]`** — `GerberKitApp` state, top toolbar, status bar, `eframe::App::update` orchestration.
+- `src/app/menu.rs` (26.3 KB) — Classic top `MenuBar` (`File | Edit | View | Layers | Tools | Help`).
+- `src/app/import.rs` (24.5 KB) — Background board/netlist import worker wiring & drag-and-drop handling.
+- `src/app/modals.rs` (12.0 KB) — Welcome, About, and Keyboard Shortcuts modals.
+- `src/app/shortcuts.rs` (11.9 KB) — Global keyboard shortcut dispatch & mode/enablement guards.
+- `src/panels/mod.rs` (0.9 KB) — Panel module index.
+- `src/panels/layers.rs` (24.0 KB) — Layers rail (stackup groups, swatches, visibility, `GBR`/`NC` badges).
+- `src/panels/inspector.rs` (43.4 KB) — Right-hand Inspector (selected primitive/pad/net properties, right-click copy menus).
+- `src/panels/drills_apertures.rs` (17.3 KB) — Cached `DrillsAndAperturesStats` table & highlight controls.
+- `src/panels/nets.rs` (11.6 KB) — Nets & test points browser panel.
+- `src/panels/preflight.rs` (27.0 KB) — Pre-Flight Audit banner, status pill, findings drawer, quick actions.
+- `src/panels/palette.rs` (15.0 KB) — Command Palette & Find/Jump-to modal.
