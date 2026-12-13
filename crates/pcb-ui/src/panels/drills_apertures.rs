@@ -113,8 +113,8 @@ fn show_highlight_toolbar(
     jump_to
 }
 
-/// Draw the Drills summary panel with "highlight all" and "Zoom to Next".
-/// Returns `Some(point_nm)` if the user clicked "Zoom to Next" on a highlighted tool.
+/// Draw the Drills summary panel with "highlight all", "Zoom to Next", and "Report" button.
+/// Returns `(Option<point_nm>, open_code_report)`.
 pub fn show_drills_panel(
     ui: &mut egui::Ui,
     board: &Board,
@@ -123,8 +123,20 @@ pub fn show_drills_panel(
     highlighted_features: &[(usize, usize)],
     zoom_cursor: &mut usize,
     units: &UnitsConfig,
-) -> Option<PointNm> {
-    ui.strong("Drills");
+) -> (Option<PointNm>, bool) {
+    let mut open_report = false;
+    ui.horizontal(|ui| {
+        ui.strong("Drills");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .small_button("Report")
+                .on_hover_text("Open Drill Code Statistics Report")
+                .clicked()
+            {
+                open_report = true;
+            }
+        });
+    });
     let jump_to = show_highlight_toolbar(ui, board, highlight, highlighted_features, zoom_cursor);
     ui.separator();
 
@@ -328,11 +340,11 @@ pub fn show_drills_panel(
         }
     });
 
-    jump_to
+    (jump_to, open_report)
 }
 
-/// Draw the Gerber Apertures summary panel with "highlight all" and "Zoom to Next".
-/// Returns `Some(point_nm)` if the user clicked "Zoom to Next" on a highlighted aperture.
+/// Draw the Gerber Apertures summary panel with "highlight all", "Zoom to Next", and "Report" button.
+/// Returns `(Option<point_nm>, open_code_report)`.
 pub fn show_apertures_panel(
     ui: &mut egui::Ui,
     board: &Board,
@@ -341,8 +353,20 @@ pub fn show_apertures_panel(
     highlighted_features: &[(usize, usize)],
     zoom_cursor: &mut usize,
     units: &UnitsConfig,
-) -> Option<PointNm> {
-    ui.strong("Apertures");
+) -> (Option<PointNm>, bool) {
+    let mut open_report = false;
+    ui.horizontal(|ui| {
+        ui.strong("Apertures");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .small_button("Report")
+                .on_hover_text("Open Gerber Code Statistics Report")
+                .clicked()
+            {
+                open_report = true;
+            }
+        });
+    });
     let jump_to = show_highlight_toolbar(ui, board, highlight, highlighted_features, zoom_cursor);
     ui.separator();
 
@@ -396,7 +420,7 @@ pub fn show_apertures_panel(
         }
     });
 
-    jump_to
+    (jump_to, open_report)
 }
 
 /// Collect all `(layer_idx, prim_idx)` matching the active [`ToolHighlight`].

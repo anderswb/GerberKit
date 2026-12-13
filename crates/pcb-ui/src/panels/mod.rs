@@ -1,18 +1,26 @@
 //! Hybrid Workbench UI panels: Layers, Drills & Apertures, Nets & Test Points, Inspector, and Command/Jump Palette.
 
+mod code_report;
 mod drills_apertures;
 mod inspector;
+mod layer_transform;
 mod layers;
 mod nets;
 mod palette;
 mod preflight;
 
+pub use code_report::{CodeReportState, CodeReportTab, show_code_report_window};
 pub use drills_apertures::{
     DrillsAndAperturesStats, ToolHighlight, collect_highlighted_features, show_apertures_panel,
     show_drills_panel,
 };
 pub use inspector::{
     InspectorAction, format_selected_feature_summary, primitive_kind_title, show_inspector_panel,
+};
+pub use layer_transform::{
+    LayerTransformAction, LayerTransformDialogState, TransformScope, TwoObjectAlignAction,
+    TwoObjectAlignState, format_transform_tooltip, show_layer_transform_dialog,
+    show_two_object_align_bar,
 };
 pub use layers::{
     LayerGroup, LayerPanelAction, LayerPreset, apply_layer_preset, layer_preset_available,

@@ -237,6 +237,7 @@ pub fn show_diff_controls_bar(
             let step_speed = match units.primary {
                 DisplayUnit::Mm => 0.05,
                 DisplayUnit::Mil => 1.0,
+                DisplayUnit::Inch => 0.002,
             };
             let mut changed = false;
             ui.horizontal(|ui| {

@@ -21,13 +21,15 @@ impl GerberKitApp {
                     .button(match self.config.units.primary {
                         DisplayUnit::Mm => "Units: mm",
                         DisplayUnit::Mil => "Units: mil",
+                        DisplayUnit::Inch => "Units: in",
                     })
-                    .on_hover_text("Click to switch display units (mm / mil)")
+                    .on_hover_text("Click to cycle display units (mm / mil / in)")
                     .clicked()
                 {
                     self.config.units.primary = match self.config.units.primary {
                         DisplayUnit::Mm => DisplayUnit::Mil,
-                        DisplayUnit::Mil => DisplayUnit::Mm,
+                        DisplayUnit::Mil => DisplayUnit::Inch,
+                        DisplayUnit::Inch => DisplayUnit::Mm,
                     };
                 }
                 ui.separator();

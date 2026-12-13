@@ -16,11 +16,12 @@ use crate::diff_mode::{
 };
 use crate::icons::{Icon, app_logo, icon_button, tinted_icon_button};
 use crate::panels::{
-    DiagnosticsTab, DrillsAndAperturesStats, InspectorAction, NetsPanelAction, PaletteAction,
-    PreflightUiAction, collect_highlighted_features, primitive_kind_title, show_apertures_panel,
-    show_command_palette, show_drills_panel, show_inspector_panel, show_layers_panel,
-    show_nets_panel, show_preflight_banner, show_preflight_drawer_tab,
-    show_preflight_header_filters,
+    CodeReportTab, DiagnosticsTab, DrillsAndAperturesStats, InspectorAction, NetsPanelAction,
+    PaletteAction, PreflightUiAction, collect_highlighted_features, primitive_kind_title,
+    show_apertures_panel, show_code_report_window, show_command_palette, show_drills_panel,
+    show_inspector_panel, show_layer_transform_dialog, show_layers_panel, show_nets_panel,
+    show_preflight_banner, show_preflight_drawer_tab, show_preflight_header_filters,
+    show_two_object_align_bar,
 };
 use crate::settings_dialog::show_settings_dialog;
 use crate::viewport::{
@@ -41,14 +42,17 @@ impl GerberKitApp {
         self.last_frame_instant = now;
         let camera_before = self.camera;
 
-        // Poll background import completion and diff XOR worker
+        // Poll background import, project load, single-layer reload, and diff XOR worker
         self.poll_background_import(&ctx);
+        self.poll_pending_project_load();
+        self.poll_pending_layer_reload();
+        self.sync_window_title(&ctx);
         if let Some(session) = &mut self.diff_session {
             session.poll_worker();
             session.tick_auto_blink(&ctx);
         }
 
-        // Handle OS drag-and-drop onto window
+        // Handle OS drag-and-drop onto window (.gkproj opens directly; others stage via Import dialog)
         let (dropped, hovering_files): (Vec<PathBuf>, bool) = ctx.input(|i| {
             let paths = i
                 .raw
@@ -60,7 +64,15 @@ impl GerberKitApp {
         });
         if !dropped.is_empty() {
             self.welcome_modal_open = false;
-            self.stage_import_paths(&dropped);
+            if dropped.len() == 1
+                && dropped[0]
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("gkproj"))
+            {
+                self.open_project_from_path(dropped[0].clone(), ctx.clone());
+            } else {
+                self.stage_import_paths(&dropped);
+            }
         }
 
         // Global keyboard shortcuts
@@ -82,6 +94,15 @@ impl GerberKitApp {
 
         // Compact action toolbar (toggleable via View -> Toolbar)
         self.show_top_toolbar(ui);
+
+        // Two-Object Per-Layer Alignment contextual bar (§6.4)
+        if self.two_object_align.active
+            && let Some(board) = self.board.clone()
+            && let Some(act) =
+                show_two_object_align_bar(ui, &self.two_object_align, &board, &self.config.units)
+        {
+            self.handle_two_object_align_action(act);
+        }
 
         // Dismissible CAM Intake Pre-Flight banner (only when errors or warnings exist)
         let mut preflight_action: Option<PreflightUiAction> = None;
@@ -235,6 +256,27 @@ impl GerberKitApp {
                             );
                         }
                         DiagnosticsTab::ParseWarnings => {
+                            let mut locate_missing_idx: Option<usize> = None;
+                            if !self.missing_project_files.is_empty() {
+                                for (mi, missing) in self.missing_project_files.iter().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        let warn_col = if ui.visuals().dark_mode {
+                                            Color32::from_rgb(255, 195, 80)
+                                        } else {
+                                            Color32::from_rgb(175, 90, 0)
+                                        };
+                                        ui.colored_label(warn_col, "[Missing]");
+                                        ui.monospace(&missing.recorded_path);
+                                        if ui.small_button("Locate Missing File...").clicked() {
+                                            locate_missing_idx = Some(mi);
+                                        }
+                                    });
+                                }
+                                ui.separator();
+                            }
+                            if let Some(mi) = locate_missing_idx {
+                                self.locate_missing_project_file(mi, ctx.clone());
+                            }
                             let filter_low = self.diagnostics_file_filter.to_ascii_lowercase();
                             egui::ScrollArea::vertical()
                                 .id_salt(egui::IdSalt::new("parse_warnings_scroll"))
@@ -434,6 +476,7 @@ impl GerberKitApp {
                                 &mut self.expanded_layers,
                                 &mut self.collapsed_layer_groups,
                                 self.solo_layer,
+                                &self.config.units,
                             );
                         } else {
                             ui.strong("Layers");
@@ -457,7 +500,7 @@ impl GerberKitApp {
                                     Some((self.board_gen, self.layer_revs.clone()));
                             }
                             let prev_hl = self.tool_highlight.clone();
-                            jump_to_highlight = if is_drills {
+                            let (jump, open_report) = if is_drills {
                                 show_drills_panel(
                                     ui,
                                     board,
@@ -478,6 +521,15 @@ impl GerberKitApp {
                                     &self.config.units,
                                 )
                             };
+                            jump_to_highlight = jump;
+                            if open_report {
+                                self.code_report.open = true;
+                                self.code_report.tab = if is_drills {
+                                    CodeReportTab::Drill
+                                } else {
+                                    CodeReportTab::Gerber
+                                };
+                            }
                             if self.tool_highlight != prev_hl {
                                 self.highlighted_features = collect_highlighted_features(
                                     board,
@@ -514,7 +566,7 @@ impl GerberKitApp {
                 });
 
             if !layer_actions.is_empty() {
-                self.apply_layer_actions(layer_actions);
+                self.apply_layer_actions(layer_actions, &ctx);
             }
             if let Some(pt) = jump_to_highlight {
                 self.jump_camera_to(pt);
@@ -555,6 +607,7 @@ impl GerberKitApp {
                         &self.layer_displays,
                         &self.overlap_stack,
                         self.overlap_index,
+                        &self.multi_selection,
                         self.netlist_index.as_ref(),
                         &self.config.units,
                     );
@@ -576,6 +629,9 @@ impl GerberKitApp {
                 Some(InspectorAction::CopyValue { text, label }) => {
                     ctx.copy_text(text);
                     self.show_toast(format!("Copied: {label}"));
+                }
+                Some(InspectorAction::AlignToSelection) => {
+                    self.start_two_object_align(true);
                 }
                 _ => {}
             }
@@ -892,6 +948,62 @@ impl GerberKitApp {
                     }
                 }
 
+                // Marquee (Box) Multi-Select via Shift + Left-Drag (§6.5, #74)
+                let shift_held = ctx.input(|i| i.modifiers.shift);
+                if !self.roam_pan.active
+                    && self.ruler_mode == RulerMode::Off
+                    && self.diff_session.is_none()
+                    && !self.two_object_align.active
+                {
+                    if shift_held && response.drag_started_by(egui::PointerButton::Primary) {
+                        self.marquee_drag_start = response.interact_pointer_pos();
+                        self.marquee_drag_current = self.marquee_drag_start;
+                    }
+                    if self.marquee_drag_start.is_some()
+                        && response.dragged_by(egui::PointerButton::Primary)
+                    {
+                        self.marquee_drag_current = response.interact_pointer_pos();
+                    }
+                    if let (Some(start), Some(end)) =
+                        (self.marquee_drag_start, self.marquee_drag_current)
+                        && response.drag_stopped_by(egui::PointerButton::Primary)
+                    {
+                        self.marquee_drag_start = None;
+                        self.marquee_drag_current = None;
+                        if (end - start).length() > 4.0
+                            && let Some(board) = &self.board
+                        {
+                            let p0 = screen_to_world(start, &self.camera, rect, ppp);
+                            let p1 = screen_to_world(end, &self.camera, rect, ppp);
+                            let bbox = pcb_ir::BBoxNm::new(
+                                PointNm::new(p0.x.min(p1.x), p0.y.min(p1.y)),
+                                PointNm::new(p0.x.max(p1.x), p0.y.max(p1.y)),
+                            );
+                            let fully_enclosed = end.x >= start.x;
+                            let mut selected = Vec::new();
+                            for (li, layer) in board.layers.iter().enumerate() {
+                                if !self.layer_displays.get(li).is_some_and(|d| d.visible) {
+                                    continue;
+                                }
+                                if let Some(index) = self.spatial_indices.get(li) {
+                                    for hit in index.query_bbox_features(layer, bbox, fully_enclosed) {
+                                        selected.push((li, hit.primitive_index));
+                                    }
+                                }
+                            }
+                            if selected.len() == 1 {
+                                self.overlap_stack = selected.clone();
+                                self.overlap_index = 0;
+                                self.multi_selection.clear();
+                            } else {
+                                self.overlap_stack.clear();
+                                self.overlap_index = 0;
+                                self.multi_selection = selected;
+                            }
+                        }
+                    }
+                }
+
                 // Click / double-click interactions
                 if !self.roam_pan.active
                     && response.double_clicked_by(egui::PointerButton::Primary)
@@ -938,40 +1050,70 @@ impl GerberKitApp {
                     };
 
                     if !handled_snap_align {
-                        match self.ruler_mode {
-                            RulerMode::PointToPoint => {
-                                let pt = self.active_snap.map_or(world_pt, |s| s.point);
-                                if self.p2p_start.is_none() || self.p2p_end.is_some() {
-                                    self.p2p_start = Some(pt);
-                                    self.p2p_end = None;
-                                } else {
-                                    self.p2p_end = Some(pt);
-                                }
+                        if self.two_object_align.active {
+                            let hits = self.hit_test_all_visible(world_pt);
+                            if let Some(&(li, pi)) = hits.first() {
+                                self.handle_two_object_align_pick(li, pi);
                             }
-                            RulerMode::MinEdgeGap => {
-                                let hits = self.hit_test_all_visible(world_pt);
-                                if let Some(&picked) = hits.first() {
-                                    if self.gap_feature_a.is_none() || self.gap_feature_b.is_some()
-                                    {
-                                        self.gap_feature_a = Some(picked);
-                                        self.gap_feature_b = None;
-                                        self.gap_result = None;
-                                    } else if let (Some(fa), Some(board)) =
-                                        (self.gap_feature_a, &self.board)
-                                    {
-                                        self.gap_feature_b = Some(picked);
-                                        self.gap_result = min_edge_gap(
-                                            &board.layers[fa.0],
-                                            fa.1,
-                                            &board.layers[picked.0],
-                                            picked.1,
-                                        );
+                        } else {
+                            match self.ruler_mode {
+                                RulerMode::PointToPoint => {
+                                    let pt = self.active_snap.map_or(world_pt, |s| s.point);
+                                    if self.p2p_start.is_none() || self.p2p_end.is_some() {
+                                        self.p2p_start = Some(pt);
+                                        self.p2p_end = None;
+                                    } else {
+                                        self.p2p_end = Some(pt);
                                     }
                                 }
-                            }
-                            RulerMode::Off => {
-                                self.overlap_stack = self.hit_test_all_visible(world_pt);
-                                self.overlap_index = 0;
+                                RulerMode::MinEdgeGap => {
+                                    let hits = self.hit_test_all_visible(world_pt);
+                                    if let Some(&picked) = hits.first() {
+                                        if self.gap_feature_a.is_none()
+                                            || self.gap_feature_b.is_some()
+                                        {
+                                            self.gap_feature_a = Some(picked);
+                                            self.gap_feature_b = None;
+                                            self.gap_result = None;
+                                        } else if let (Some(fa), Some(board)) =
+                                            (self.gap_feature_a, &self.board)
+                                        {
+                                            self.gap_feature_b = Some(picked);
+                                            self.gap_result = min_edge_gap(
+                                                &board.layers[fa.0],
+                                                fa.1,
+                                                &board.layers[picked.0],
+                                                picked.1,
+                                            );
+                                        }
+                                    }
+                                }
+                                RulerMode::Off => {
+                                    let hits = self.hit_test_all_visible(world_pt);
+                                    if shift_held {
+                                        if let Some(&picked) = hits.first() {
+                                            if self.multi_selection.is_empty()
+                                                && let Some(&cur) =
+                                                    self.overlap_stack.get(self.overlap_index)
+                                            {
+                                                self.multi_selection.push(cur);
+                                            }
+                                            if let Some(pos_idx) = self
+                                                .multi_selection
+                                                .iter()
+                                                .position(|&x| x == picked)
+                                            {
+                                                self.multi_selection.remove(pos_idx);
+                                            } else {
+                                                self.multi_selection.push(picked);
+                                            }
+                                        }
+                                    } else {
+                                        self.multi_selection.clear();
+                                        self.overlap_stack = hits;
+                                        self.overlap_index = 0;
+                                    }
+                                }
                             }
                         }
                     }
@@ -1079,6 +1221,34 @@ impl GerberKitApp {
                             rect,
                             ppp,
                             Color32::from_rgb(120, 235, 255),
+                        );
+                    }
+                    if !self.multi_selection.is_empty() {
+                        paint_feature_highlights(
+                            &painter,
+                            board,
+                            &self.layer_displays,
+                            &self.multi_selection,
+                            &self.camera,
+                            rect,
+                            ppp,
+                            Color32::from_rgb(120, 235, 255),
+                        );
+                    }
+                    if let (Some(ms), Some(me)) =
+                        (self.marquee_drag_start, self.marquee_drag_current)
+                    {
+                        let mrect = Rect::from_two_pos(ms, me);
+                        painter.rect_filled(
+                            mrect,
+                            egui::CornerRadius::ZERO,
+                            Color32::from_rgba_unmultiplied(80, 200, 255, 36),
+                        );
+                        painter.rect_stroke(
+                            mrect,
+                            egui::CornerRadius::ZERO,
+                            egui::Stroke::new(1.5, Color32::from_rgb(120, 235, 255)),
+                            egui::StrokeKind::Inside,
                         );
                     }
                     if let Some(fa) = self.gap_feature_a {
@@ -1335,7 +1505,57 @@ impl GerberKitApp {
             );
         }
 
-        // Help & startup modals
+        // Help, transform, code report & unload modals
+        if self.layer_transform_dialog.open
+            && let Some(board) = self.board.clone()
+            && let Some(act) = show_layer_transform_dialog(
+                &ctx,
+                &mut self.layer_transform_dialog,
+                &board,
+                &self.config.units,
+            )
+        {
+            self.handle_layer_transform_action(act, ctx.clone());
+        }
+        show_code_report_window(
+            &ctx,
+            &mut self.code_report,
+            self.board.as_deref(),
+            &self.config.units,
+        );
+        if let Some(unload_idx) = self.pending_unload_layer {
+            let layer_name = self
+                .board
+                .as_ref()
+                .and_then(|b| b.layers.get(unload_idx))
+                .map(|l| l.name.clone())
+                .unwrap_or_else(|| "this layer".into());
+            let mut confirm_unload = false;
+            let mut cancel_unload = false;
+            let modal = egui::Modal::new(egui::Id::unique("unload_layer_modal")).show(&ctx, |ui| {
+                ui.set_min_width(320.0);
+                ui.strong("Unload Layer?");
+                ui.add_space(4.0);
+                ui.label(format!(
+                    "Remove '{layer_name}' from the active board? Unsaved project changes exist."
+                ));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        cancel_unload = true;
+                    }
+                    if ui.button("Unload Layer").clicked() {
+                        confirm_unload = true;
+                    }
+                });
+            });
+            if confirm_unload {
+                self.pending_unload_layer = None;
+                self.unload_layer_now(unload_idx);
+            } else if cancel_unload || modal.should_close() {
+                self.pending_unload_layer = None;
+            }
+        }
         self.show_welcome_modal(&ctx);
         self.show_shortcuts_modal(&ctx);
         self.show_about_modal(&ctx);

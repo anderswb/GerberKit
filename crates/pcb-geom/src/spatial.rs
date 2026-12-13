@@ -177,6 +177,61 @@ impl LayerSpatialIndex {
         }
         out
     }
+
+    /// Query all Dark-polarity primitives on `layer` whose bounding boxes intersect `bbox`
+    /// (or are fully enclosed inside `bbox` when `fully_enclosed` is `true`).
+    /// Results are sorted in reverse draw order (topmost first).
+    pub fn query_bbox_features(
+        &self,
+        layer: &Layer,
+        bbox: BBoxNm,
+        fully_enclosed: bool,
+    ) -> Vec<HitFeature> {
+        let mut out = Vec::new();
+        self.visit_in_bbox(bbox, |entry| {
+            let Some(prim) = layer.primitives.get(entry.primitive_index) else {
+                return;
+            };
+            if prim.polarity == Polarity::Clear {
+                return;
+            }
+            if fully_enclosed
+                && (entry.bbox.min.x < bbox.min.x
+                    || entry.bbox.max.x > bbox.max.x
+                    || entry.bbox.min.y < bbox.min.y
+                    || entry.bbox.max.y > bbox.max.y)
+            {
+                return;
+            }
+            out.push(HitFeature {
+                layer_id: layer.id,
+                primitive_index: entry.primitive_index,
+                draw_order: entry.draw_order,
+            });
+        });
+        out.sort_by_key(|f| std::cmp::Reverse(f.draw_order));
+        out
+    }
+}
+
+/// Extract the exact center point of a `Flash` or `DrillHit` primitive, if applicable.
+pub fn flash_or_drill_center(layer: &Layer, prim_idx: usize) -> Option<PointNm> {
+    let prim = layer.primitives.get(prim_idx)?;
+    match prim.kind {
+        PrimitiveKind::Flash { position, .. } => Some(position),
+        PrimitiveKind::DrillHit { center, .. } => Some(center),
+        _ => None,
+    }
+}
+
+/// Extract a representative reference point for a primitive (exact center for Flash/DrillHit,
+/// otherwise the bounding-box center).
+pub fn primitive_reference_point(layer: &Layer, prim_idx: usize) -> Option<PointNm> {
+    if let Some(pt) = flash_or_drill_center(layer, prim_idx) {
+        return Some(pt);
+    }
+    let prim = layer.primitives.get(prim_idx)?;
+    compute_primitive_bbox(prim, layer).map(BBoxNm::center)
 }
 
 /// Returns `true` when drawn Dark coverage on `layer` represents a void/anti-pad rather than metal.

@@ -277,6 +277,12 @@ pub fn nm_to_mil(nm: i64) -> f64 {
     (nm as f64) / (MIL_NM as f64)
 }
 
+/// Convert nanometers (`i64`) to inches (`f64`).
+#[inline]
+pub fn nm_to_inch(nm: i64) -> f64 {
+    (nm as f64) / (INCH_NM as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +293,7 @@ mod tests {
         assert_eq!(inch_to_nm(0.001), 25_400);
         assert!((nm_to_mil(25_400) - 1.0).abs() < 1e-12);
         assert!((nm_to_mm(1_000_000) - 1.0).abs() < 1e-12);
+        assert!((nm_to_inch(25_400_000) - 1.0).abs() < 1e-12);
     }
 
     #[test]

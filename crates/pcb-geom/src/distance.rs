@@ -23,6 +23,46 @@ pub struct EdgeGapResult {
     pub overlapping: bool,
 }
 
+/// Result of measuring exact center-to-center distance between two Flash or DrillHit features.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CenterToCenterResult {
+    pub center_a: PointNm,
+    pub center_b: PointNm,
+    pub dx_nm: i64,
+    pub dy_nm: i64,
+    pub distance_nm: f64,
+    pub angle_deg: f64,
+    pub edge_gap: Option<EdgeGapResult>,
+}
+
+/// Compute exact center-to-center distance, delta, angle, and edge-to-edge gap between two
+/// `Flash` or `DrillHit` primitives (possibly on different layers).
+pub fn center_to_center_distance(
+    layer_a: &Layer,
+    prim_a: usize,
+    layer_b: &Layer,
+    prim_b: usize,
+) -> Option<CenterToCenterResult> {
+    let center_a = crate::spatial::flash_or_drill_center(layer_a, prim_a)?;
+    let center_b = crate::spatial::flash_or_drill_center(layer_b, prim_b)?;
+    let dx_i128 = i128::from(center_b.x) - i128::from(center_a.x);
+    let dy_i128 = i128::from(center_b.y) - i128::from(center_a.y);
+    let dx_f = dx_i128 as f64;
+    let dy_f = dy_i128 as f64;
+    let distance_nm = dx_f.hypot(dy_f);
+    let angle_deg = dy_f.atan2(dx_f).to_degrees();
+    let edge_gap = min_edge_gap(layer_a, prim_a, layer_b, prim_b);
+    Some(CenterToCenterResult {
+        center_a,
+        center_b,
+        dx_nm: dx_i128.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+        dy_nm: dy_i128.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64,
+        distance_nm,
+        angle_deg,
+        edge_gap,
+    })
+}
+
 /// Atomic convex/polygonal shape extracted from a [`Primitive`] for exact clearance queries.
 #[derive(Debug, Clone)]
 enum GeomAtom {
@@ -863,5 +903,59 @@ mod tests {
         let gap = min_edge_gap(&layer, 0, &layer, 1).unwrap();
         assert!(!gap.overlapping);
         assert!((gap.gap_nm - 1.0 * MM_NM as f64).abs() < 1.0);
+    }
+
+    #[test]
+    fn center_to_center_distance_computes_delta_angle_and_gap() {
+        use pcb_ir::{
+            ApertureDef, ApertureId, LayerId, LayerRole, LayerSpan, MM_NM, MetaId, Polarity,
+        };
+
+        let mut layer = Layer::new(
+            LayerId(0),
+            "top".into(),
+            "top.gbr".into(),
+            LayerRole::Unknown,
+        );
+        layer.apertures.push(ApertureDef {
+            id: ApertureId(0),
+            d_code: 10,
+            shape: ApertureShape::Circle {
+                diameter_nm: MM_NM,
+                hole_diameter_nm: None,
+            },
+            meta_id: MetaId::NONE,
+        });
+        layer.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 0,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: PointNm::ZERO,
+                transform: ApertureTransform::IDENTITY,
+            },
+        });
+        layer.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 1,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::DrillHit {
+                center: PointNm::new(3 * MM_NM, 4 * MM_NM),
+                finished_diameter_nm: MM_NM,
+                plated: true,
+                span: LayerSpan::ThroughHole,
+                is_backdrill: false,
+                tool_number: Some(1),
+            },
+        });
+
+        let c2c = center_to_center_distance(&layer, 0, &layer, 1).unwrap();
+        assert_eq!(c2c.dx_nm, 3 * MM_NM);
+        assert_eq!(c2c.dy_nm, 4 * MM_NM);
+        assert!((c2c.distance_nm - 5.0 * MM_NM as f64).abs() < 1.0);
+        assert!((c2c.angle_deg - 4.0_f64.atan2(3.0).to_degrees()).abs() < 1e-6);
+        let gap = c2c.edge_gap.unwrap();
+        assert!((gap.gap_nm - 4.0 * MM_NM as f64).abs() < 1.0);
     }
 }

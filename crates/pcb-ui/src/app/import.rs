@@ -495,13 +495,36 @@ impl GerberKitApp {
         }
     }
 
-    pub(super) fn apply_layer_actions(&mut self, actions: Vec<LayerPanelAction>) {
+    pub(super) fn apply_layer_actions(
+        &mut self,
+        actions: Vec<LayerPanelAction>,
+        ctx: &egui::Context,
+    ) {
         for action in actions {
             match action {
                 LayerPanelAction::OpenStackupEditor => {
                     self.open_stackup_editor(None, None);
                 }
+                LayerPanelAction::SetActive(idx) => {
+                    self.active_layer_idx = Some(idx);
+                }
+                LayerPanelAction::DisplayChanged => {
+                    self.mark_project_dirty();
+                }
+                LayerPanelAction::Transform(idx) => {
+                    self.open_layer_transform_dialog(idx);
+                }
+                LayerPanelAction::ToggleInvert(idx) => {
+                    self.toggle_layer_inverted(idx);
+                }
+                LayerPanelAction::Reload(idx) => {
+                    self.reload_single_layer(idx, ctx.clone());
+                }
+                LayerPanelAction::Unload(idx) => {
+                    self.request_unload_layer(idx);
+                }
                 LayerPanelAction::Solo(idx) => {
+                    self.active_layer_idx = Some(idx);
                     if self.solo_layer == Some(idx) {
                         for (i, disp) in self.layer_displays.iter_mut().enumerate() {
                             if let Some(&vis) = self.pre_solo_visibility.get(i) {
@@ -520,6 +543,7 @@ impl GerberKitApp {
                         }
                         self.solo_layer = Some(idx);
                     }
+                    self.mark_project_dirty();
                 }
                 LayerPanelAction::Preset(preset) => {
                     self.solo_layer = None;
@@ -527,6 +551,7 @@ impl GerberKitApp {
                     if let Some(board) = &self.board {
                         apply_layer_preset(board, &mut self.layer_displays, preset);
                     }
+                    self.mark_project_dirty();
                 }
             }
         }

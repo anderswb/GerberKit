@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use directories::ProjectDirs;
-use pcb_ir::coords::{nm_to_mil, nm_to_mm};
+use pcb_ir::coords::{nm_to_inch, nm_to_mil, nm_to_mm};
 use pcb_ir::{
     CopperSide, LayerRole, ParseWarning, PointNm, Side, WarningCategory, WarningSeverity,
 };
@@ -20,6 +20,7 @@ pub enum DisplayUnit {
     #[default]
     Mm,
     Mil,
+    Inch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -267,6 +268,7 @@ pub struct UnitsConfig {
     pub primary: DisplayUnit,
     pub mm_decimals: u8,
     pub mil_decimals: u8,
+    pub inch_decimals: u8,
 }
 
 impl Default for UnitsConfig {
@@ -275,17 +277,19 @@ impl Default for UnitsConfig {
             primary: DisplayUnit::Mm,
             mm_decimals: 3,
             mil_decimals: 2,
+            inch_decimals: 4,
         }
     }
 }
 
 impl UnitsConfig {
-    /// Short unit suffix (`"mm"` or `"mil"`) for the active display unit.
+    /// Short unit suffix (`"mm"`, `"mil"`, or `"in"`) for the active display unit.
     #[inline]
     pub const fn suffix(&self) -> &'static str {
         match self.primary {
             DisplayUnit::Mm => "mm",
             DisplayUnit::Mil => "mil",
+            DisplayUnit::Inch => "in",
         }
     }
 
@@ -295,6 +299,7 @@ impl UnitsConfig {
         match self.primary {
             DisplayUnit::Mm => self.mm_decimals as usize,
             DisplayUnit::Mil => self.mil_decimals as usize,
+            DisplayUnit::Inch => self.inch_decimals as usize,
         }
     }
 
@@ -304,6 +309,7 @@ impl UnitsConfig {
         match self.primary {
             DisplayUnit::Mm => nm_to_mm(nm),
             DisplayUnit::Mil => nm_to_mil(nm),
+            DisplayUnit::Inch => nm_to_inch(nm),
         }
     }
 
@@ -313,6 +319,7 @@ impl UnitsConfig {
         match self.primary {
             DisplayUnit::Mm => (val * 1_000_000.0).round() as i64,
             DisplayUnit::Mil => (val * 25_400.0).round() as i64,
+            DisplayUnit::Inch => (val * 25_400_000.0).round() as i64,
         }
     }
 

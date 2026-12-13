@@ -106,6 +106,7 @@ impl BoardRenderer {
                 color_rgb: disp.color_rgb,
                 opacity_bits: opacity.to_bits(),
                 render_mask_film: disp.render_mask_film,
+                inverted: disp.inverted,
                 image_polarity: layer.image_polarity,
                 file_polarity: layer.file_polarity,
             });
@@ -177,8 +178,9 @@ impl BoardRenderer {
             let layer = &board.layers[idx];
             let raw_invert = layer.image_polarity == Polarity::Clear;
             let semantic_invert = layer_needs_semantic_invert(layer, vk.render_mask_film);
-            let clip_to_profile = semantic_invert && self.profile_gpu.is_some();
-            let effective_invert = raw_invert ^ semantic_invert;
+            let user_invert = vk.inverted;
+            let clip_to_profile = (semantic_invert || user_invert) && self.profile_gpu.is_some();
+            let effective_invert = raw_invert ^ semantic_invert ^ user_invert;
 
             let scissor = if clip_to_profile {
                 let pg = self.profile_gpu.as_ref().expect("profile checked");
@@ -194,7 +196,20 @@ impl BoardRenderer {
                     None => continue,
                 }
             } else if effective_invert {
-                (0, 0, w, h)
+                if user_invert && !semantic_invert && !raw_invert {
+                    match self.layers[idx].data.top_level.bounds {
+                        Some((bmin, bmax)) => {
+                            match scissor_from_rebased_bounds(bmin, bmax, center_f32, camera, w, h)
+                            {
+                                Some(sc) => sc,
+                                None => continue,
+                            }
+                        }
+                        None => (0, 0, w, h),
+                    }
+                } else {
+                    (0, 0, w, h)
+                }
             } else {
                 match self.layers[idx].data.top_level.bounds {
                     Some((bmin, bmax)) => {

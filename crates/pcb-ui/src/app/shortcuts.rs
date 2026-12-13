@@ -19,6 +19,18 @@ impl GerberKitApp {
         let kb = self.config.keybindings.clone();
 
         // Standard desktop application shortcuts
+        if shortcut_pressed(ctx, "Ctrl+Shift+O") {
+            self.open_project_dialog(ctx.clone());
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+Shift+S") && self.board.is_some() {
+            self.save_project_as();
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+S") && self.board.is_some() {
+            self.save_project();
+            return;
+        }
         if shortcut_pressed(ctx, "Ctrl+Shift+I")
             && self.board.is_some()
             && self.diff_session.is_none()
@@ -30,8 +42,19 @@ impl GerberKitApp {
             self.open_import_dialog();
             return;
         }
-        if (shortcut_pressed(ctx, "Ctrl+R")
-            || ctx.input(|i| i.key_pressed(Key::F5) && i.modifiers.is_none()))
+        if ctx.input(|i| i.key_pressed(Key::F5) && i.modifiers.is_none())
+            && self.board.is_some()
+            && self.diff_session.is_none()
+        {
+            if let Some(li) = self.active_layer_idx {
+                self.reload_single_layer(li, ctx.clone());
+                return;
+            } else if !self.last_import_paths.is_empty() && self.pending_import.is_none() {
+                self.reload_board(ctx.clone());
+                return;
+            }
+        }
+        if shortcut_pressed(ctx, "Ctrl+R")
             && !self.last_import_paths.is_empty()
             && self.pending_import.is_none()
         {

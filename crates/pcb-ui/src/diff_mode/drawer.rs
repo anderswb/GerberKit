@@ -557,6 +557,10 @@ pub fn show_changes_drawer(
                     DisplayUnit::Mil => {
                         format!("{:.2} mil²", (area_nm2 as f64) / (25_400.0 * 25_400.0))
                     }
+                    DisplayUnit::Inch => format!(
+                        "{:.6} in²",
+                        (area_nm2 as f64) / (25_400_000.0 * 25_400_000.0)
+                    ),
                 };
                 let loc_str = units.format_point(center);
 

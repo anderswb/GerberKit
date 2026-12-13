@@ -10,6 +10,7 @@ mod diff_mode;
 mod icons;
 mod import_dialog;
 mod panels;
+mod project;
 mod settings_dialog;
 mod viewport;
 mod widgets;

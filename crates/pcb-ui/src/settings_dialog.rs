@@ -502,6 +502,7 @@ fn show_general_tab(
                 ui.horizontal(|ui| {
                     ui.radio_value(&mut units.primary, DisplayUnit::Mm, "Millimeters (mm)");
                     ui.radio_value(&mut units.primary, DisplayUnit::Mil, "Mils (mil)");
+                    ui.radio_value(&mut units.primary, DisplayUnit::Inch, "Inches (in)");
                 });
                 ui.end_row();
 
@@ -511,6 +512,10 @@ fn show_general_tab(
 
                 ui.label("Mil Decimals:");
                 ui.add(egui::DragValue::new(&mut units.mil_decimals).range(0..=4));
+                ui.end_row();
+
+                ui.label("Inch Decimals:");
+                ui.add(egui::DragValue::new(&mut units.inch_decimals).range(1..=6));
                 ui.end_row();
             });
     });

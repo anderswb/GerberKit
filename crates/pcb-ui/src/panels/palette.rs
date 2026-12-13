@@ -340,11 +340,15 @@ fn parse_coord_query(q: &str, default_unit: DisplayUnit) -> Option<PointNm> {
         } else if let Some(v) = lower.strip_suffix("mm") {
             let n: f64 = v.parse().ok()?;
             Some((n * 1_000_000.0).round() as i64)
+        } else if let Some(v) = lower.strip_suffix("in") {
+            let n: f64 = v.parse().ok()?;
+            Some((n * 25_400_000.0).round() as i64)
         } else {
             let n: f64 = lower.parse().ok()?;
             Some(match default_unit {
                 DisplayUnit::Mm => (n * 1_000_000.0).round() as i64,
                 DisplayUnit::Mil => (n * 25_400.0).round() as i64,
+                DisplayUnit::Inch => (n * 25_400_000.0).round() as i64,
             })
         }
     };

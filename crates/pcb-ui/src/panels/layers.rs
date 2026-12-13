@@ -8,8 +8,10 @@ use pcb_ir::{
     LayerDisplay, LayerRole, Side,
 };
 
+use crate::config::UnitsConfig;
 use crate::icons::{Icon, icon_text_button, tinted_icon_button};
 use crate::import_dialog::role_short_label;
+use crate::panels::format_transform_tooltip;
 
 /// Logical PCB stackup group for the collapsible Layers panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -70,6 +72,12 @@ pub enum LayerPanelAction {
     Solo(usize),
     Preset(LayerPreset),
     OpenStackupEditor,
+    Transform(usize),
+    ToggleInvert(usize),
+    Reload(usize),
+    Unload(usize),
+    SetActive(usize),
+    DisplayChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +99,7 @@ pub fn show_layers_panel(
     expanded_layers: &mut Vec<bool>,
     collapsed_groups: &mut HashSet<LayerGroup>,
     solo_layer: Option<usize>,
+    units: &UnitsConfig,
 ) -> Vec<LayerPanelAction> {
     let mut actions = Vec::new();
     expanded_layers.resize(board.layers.len(), false);
@@ -262,6 +271,7 @@ pub fn show_layers_panel(
                         .clicked()
                     {
                         disp.visible = !disp.visible;
+                        actions.push(LayerPanelAction::DisplayChanged);
                     }
 
                     // Calmer Solo toggle ('S' button or Alt+Click on row)
@@ -304,6 +314,7 @@ pub fn show_layers_panel(
                                 disp.color_rgb = hsva.to_srgb();
                             }
                             disp.opacity = hsva.a.clamp(0.0, 1.0);
+                            actions.push(LayerPanelAction::DisplayChanged);
                         }
                     });
 
@@ -316,7 +327,7 @@ pub fn show_layers_panel(
                     )
                     .on_hover_text(role_short_label(layer.role));
 
-                    // Layer name (click expands, Alt+Click solos)
+                    // Layer name (click expands, Alt+Click solos, right-click opens layer menu)
                     let name_resp = ui
                         .add(
                             egui::Label::new(RichText::new(&layer.name).strong())
@@ -325,14 +336,58 @@ pub fn show_layers_panel(
                         )
                         .on_hover_text(&layer.source_filename);
                     if name_resp.clicked() {
+                        actions.push(LayerPanelAction::SetActive(idx));
                         if ui.input(|i| i.modifiers.alt) {
                             actions.push(LayerPanelAction::Solo(idx));
                         } else {
                             expanded_layers[idx] = !expanded_layers[idx];
                         }
                     }
+                    name_resp.context_menu(|ui| {
+                        actions.push(LayerPanelAction::SetActive(idx));
+                        if ui.button("Layer Transform...").clicked() {
+                            actions.push(LayerPanelAction::Transform(idx));
+                            ui.close();
+                        }
+                        let inv_label = if disp.inverted {
+                            "✓ Invert Display (Negative)"
+                        } else {
+                            "Invert Display (Negative)"
+                        };
+                        if ui.button(inv_label).clicked() {
+                            actions.push(LayerPanelAction::ToggleInvert(idx));
+                            ui.close();
+                        }
+                        ui.separator();
+                        if ui.button("Reload Layer from Disk (F5)").clicked() {
+                            actions.push(LayerPanelAction::Reload(idx));
+                            ui.close();
+                        }
+                        if ui.button("Unload / Remove Layer").clicked() {
+                            actions.push(LayerPanelAction::Unload(idx));
+                            ui.close();
+                        }
+                    });
 
                     // Compact badges
+                    if !layer.transform.is_identity() {
+                        let tf_col = if ui.visuals().dark_mode {
+                            Color32::from_rgb(120, 210, 255)
+                        } else {
+                            Color32::from_rgb(0, 102, 180)
+                        };
+                        ui.label(RichText::new("TF").small().strong().color(tf_col))
+                            .on_hover_text(format_transform_tooltip(&layer.transform, units));
+                    }
+                    if disp.inverted {
+                        let inv_col = if ui.visuals().dark_mode {
+                            Color32::from_rgb(255, 195, 80)
+                        } else {
+                            Color32::from_rgb(175, 90, 0)
+                        };
+                        ui.label(RichText::new("INV").small().strong().color(inv_col))
+                            .on_hover_text("Inverted display (negative polarity)");
+                    }
                     if is_neg_copper {
                         let neg_col = if ui.visuals().dark_mode {
                             Color32::from_rgb(255, 175, 75)

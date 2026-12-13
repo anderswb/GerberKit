@@ -94,6 +94,7 @@ pub fn paint_grid(
     let unit_nm: f64 = match unit {
         DisplayUnit::Mm => 1_000_000.0,
         DisplayUnit::Mil => 25_400.0,
+        DisplayUnit::Inch => 25_400_000.0,
     };
     let min_px_spacing = 36.0 * (ppp as f64);
     let raw_units = (min_px_spacing * camera.nm_per_pixel) / unit_nm;

@@ -110,6 +110,7 @@ impl BoardRenderer {
                     color_rgb: [0, 0, 0],
                     opacity_bits: 0,
                     render_mask_film: false,
+                    inverted: false,
                     image_polarity: layer.image_polarity,
                     file_polarity: layer.file_polarity,
                 });

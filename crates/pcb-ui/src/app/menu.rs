@@ -3,7 +3,9 @@
 use pcb_render::{DiffViewMode, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 
 use crate::config::{DisplayUnit, InputDeviceMode, ThemeMode};
-use crate::panels::{LayerPanelAction, LayerPreset, ToolHighlight, layer_preset_available};
+use crate::panels::{
+    CodeReportTab, LayerPanelAction, LayerPreset, ToolHighlight, layer_preset_available,
+};
 
 use super::{GerberKitApp, LeftTab, RulerMode};
 
@@ -30,6 +32,39 @@ impl GerberKitApp {
         egui::MenuBar::new().ui(ui, |ui| {
             // ── File ──────────────────────────────────────────────────────────────
             let file_menu_resp = ui.menu_button("File", |ui| {
+                if ui.button("New Project").clicked() {
+                    ui.close();
+                    self.new_project();
+                }
+                if ui
+                    .add(egui::Button::new("Open Project...").shortcut_text("Ctrl+Shift+O"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_project_dialog(ctx.clone());
+                }
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Save Project").shortcut_text("Ctrl+S"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.save_project();
+                }
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Save Project As...").shortcut_text("Ctrl+Shift+S"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.save_project_as();
+                }
+
+                ui.separator();
                 if ui
                     .add(egui::Button::new("Import...").shortcut_text("Ctrl+O"))
                     .clicked()
@@ -51,11 +86,22 @@ impl GerberKitApp {
                                 .unwrap_or_default();
                             if ui.button(&entry.label).on_hover_text(hover).clicked() {
                                 ui.close();
-                                self.import_dialog.stage_fresh(
-                                    &entry.paths,
-                                    self.board.as_deref(),
-                                    None,
-                                );
+                                if entry.paths.len() == 1
+                                    && entry.paths[0]
+                                        .extension()
+                                        .is_some_and(|e| e.eq_ignore_ascii_case("gkproj"))
+                                {
+                                    self.open_project_from_path(
+                                        entry.paths[0].clone(),
+                                        ctx.clone(),
+                                    );
+                                } else {
+                                    self.import_dialog.stage_fresh(
+                                        &entry.paths,
+                                        self.board.as_deref(),
+                                        None,
+                                    );
+                                }
                             }
                         }
                         ui.separator();
@@ -239,6 +285,17 @@ impl GerberKitApp {
                             &mut self.config.units.primary,
                             DisplayUnit::Mil,
                             "Mils (mil)",
+                        )
+                        .clicked()
+                    {
+                        let _ = self.config.save();
+                        ui.close();
+                    }
+                    if ui
+                        .radio_value(
+                            &mut self.config.units.primary,
+                            DisplayUnit::Inch,
+                            "Inches (in)",
                         )
                         .clicked()
                     {
@@ -437,7 +494,7 @@ impl GerberKitApp {
                         });
                     if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                         ui.close();
-                        self.apply_layer_actions(vec![LayerPanelAction::Preset(preset)]);
+                        self.apply_layer_actions(vec![LayerPanelAction::Preset(preset)], ctx);
                     }
                 }
 
@@ -450,7 +507,10 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::All)]);
+                    self.apply_layer_actions(
+                        vec![LayerPanelAction::Preset(LayerPreset::All)],
+                        ctx,
+                    );
                 }
                 if ui
                     .add_enabled(
@@ -460,7 +520,10 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::Off)]);
+                    self.apply_layer_actions(
+                        vec![LayerPanelAction::Preset(LayerPreset::Off)],
+                        ctx,
+                    );
                 }
                 if ui
                     .add_enabled(
@@ -471,6 +534,47 @@ impl GerberKitApp {
                 {
                     ui.close();
                     self.exit_solo_mode();
+                }
+
+                ui.separator();
+                let target_layer = self
+                    .active_layer_idx
+                    .or_else(|| has_layers.then_some(0));
+                if ui
+                    .add_enabled(
+                        target_layer.is_some() && !in_diff_mode,
+                        egui::Button::new("Transform Layer..."),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    if let Some(li) = target_layer {
+                        self.open_layer_transform_dialog(li);
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        target_layer.is_some() && !in_diff_mode,
+                        egui::Button::new("Invert Display (Negative)"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    if let Some(li) = target_layer {
+                        self.toggle_layer_inverted(li);
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        target_layer.is_some() && !in_diff_mode,
+                        egui::Button::new("Reload Active Layer").shortcut_text("F5"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    if let Some(li) = target_layer {
+                        self.reload_single_layer(li, ctx.clone());
+                    }
                 }
 
                 ui.separator();
@@ -544,7 +648,38 @@ impl GerberKitApp {
                         ui.close();
                         self.set_ruler_mode(RulerMode::MinEdgeGap);
                     }
+                    if ui.button("Measure Center-to-Center").clicked() {
+                        ui.close();
+                        self.set_ruler_mode(RulerMode::Off);
+                        self.inspector_open = true;
+                        self.show_toast(
+                            "Select 2 flashes or drills (Shift+Click or Shift+Drag) to view Center-to-Center distance in Inspector",
+                        );
+                    }
                 });
+
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        has_layers && !in_diff_mode,
+                        egui::Button::new("Align Layer by Two Objects..."),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.start_two_object_align(false);
+                }
+                if ui
+                    .add_enabled(
+                        has_layers,
+                        egui::Button::new("Gerber & Drill Code Report..."),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.code_report.open = true;
+                    self.code_report.tab = CodeReportTab::Gerber;
+                }
 
                 ui.separator();
                 if ui.button("Drills").clicked() {

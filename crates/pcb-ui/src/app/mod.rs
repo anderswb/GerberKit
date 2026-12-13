@@ -4,6 +4,7 @@ mod import;
 mod layout;
 mod menu;
 mod modals;
+mod project_ops;
 mod shortcuts;
 mod status_bar;
 mod toolbar;
@@ -18,18 +19,22 @@ use egui::{Pos2, Rect};
 use pcb_drc::{PreflightReport, PreflightSeverity};
 use pcb_geom::{EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget};
 use pcb_import::{ImportMode, ImportPlan};
-use pcb_ir::{Board, LayerDisplay, ParseWarning, PointNm};
+use pcb_ir::{Board, Layer, LayerDisplay, LayerId, ParseWarning, PointNm};
 use pcb_render::{Camera2D, RealisticStyle, RenderMode};
 
 use crate::config::{FitMode, InputDeviceMode, ThemeMode, UserConfig};
 use crate::diff_mode::{DiffSessionState, DiffUiAction, SnapAlignState};
 use crate::import_dialog::{FormatPopoverKind, ImportDialogState};
 use crate::panels::{
-    DiagnosticsTab, DrillsAndAperturesStats, LayerGroup, NetsPanelFilter, PreflightUiAction,
-    ToolHighlight, format_selected_feature_summary,
+    CodeReportState, DiagnosticsTab, DrillsAndAperturesStats, LayerGroup,
+    LayerTransformDialogState, NetsPanelFilter, PreflightUiAction, ToolHighlight,
+    TwoObjectAlignState, format_selected_feature_summary,
 };
+use crate::project::{MissingProjectFile, ProjectOriginMode};
 use crate::settings_dialog::SettingsDialogState;
 use crate::viewport::{clear_viewport_overlay_caches, init_gpu_resource};
+
+use project_ops::{CompletedLayerReload, CompletedProjectLoad};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LeftTab {
@@ -169,6 +174,26 @@ pub struct GerberKitApp {
     diff_board_gen: u64,
     startup_warnings: Vec<ParseWarning>,
     import_dialog: ImportDialogState,
+
+    // Native .gkproj project & per-layer operations (§6.1–6.7)
+    project_path: Option<PathBuf>,
+    project_dirty: bool,
+    project_origin_mode: ProjectOriginMode,
+    user_datum_nm: PointNm,
+    layer_source_paths: Vec<Option<PathBuf>>,
+    missing_project_files: Vec<MissingProjectFile>,
+    pending_project_load: Option<Receiver<Result<CompletedProjectLoad, String>>>,
+    pending_layer_reload: Option<Receiver<Result<CompletedLayerReload, String>>>,
+    active_layer_idx: Option<usize>,
+    base_layer_snapshots: HashMap<LayerId, Layer>,
+    layer_transform_dialog: LayerTransformDialogState,
+    two_object_align: TwoObjectAlignState,
+    pending_unload_layer: Option<usize>,
+    code_report: CodeReportState,
+    multi_selection: Vec<(usize, usize)>,
+    marquee_drag_start: Option<Pos2>,
+    marquee_drag_current: Option<Pos2>,
+    last_window_title: String,
 }
 
 impl GerberKitApp {
@@ -286,6 +311,24 @@ impl GerberKitApp {
             diff_board_gen: 0,
             startup_warnings,
             import_dialog: ImportDialogState::default(),
+            project_path: None,
+            project_dirty: false,
+            project_origin_mode: ProjectOriginMode::default(),
+            user_datum_nm: PointNm::ZERO,
+            layer_source_paths: Vec::new(),
+            missing_project_files: Vec::new(),
+            pending_project_load: None,
+            pending_layer_reload: None,
+            active_layer_idx: None,
+            base_layer_snapshots: HashMap::new(),
+            layer_transform_dialog: LayerTransformDialogState::default(),
+            two_object_align: TwoObjectAlignState::default(),
+            pending_unload_layer: None,
+            code_report: CodeReportState::default(),
+            multi_selection: Vec::new(),
+            marquee_drag_start: None,
+            marquee_drag_current: None,
+            last_window_title: String::new(),
         }
     }
 
@@ -369,6 +412,9 @@ impl GerberKitApp {
         self.overlap_stack.clear();
         self.overlap_index = 0;
         self.overlap_popup_pos = None;
+        self.multi_selection.clear();
+        self.marquee_drag_start = None;
+        self.marquee_drag_current = None;
         self.tool_highlight = ToolHighlight::None;
         self.highlighted_features.clear();
         self.highlight_zoom_cursor = 0;
@@ -379,6 +425,9 @@ impl GerberKitApp {
         self.gap_feature_a = None;
         self.gap_feature_b = None;
         self.gap_result = None;
+        if self.two_object_align.active {
+            self.handle_two_object_align_action(crate::panels::TwoObjectAlignAction::Cancel);
+        }
     }
 
     fn profile_bbox(profile: &pcb_ir::BoardProfile) -> Option<pcb_ir::BBoxNm> {
@@ -462,6 +511,12 @@ impl GerberKitApp {
         self.preflight_banner_dismissed_gen = None;
         self.preflight_selected_row = None;
         self.selected_net = None;
+        self.base_layer_snapshots.clear();
+        self.layer_source_paths.clear();
+        self.active_layer_idx = None;
+        self.layer_transform_dialog.open = false;
+        self.two_object_align = TwoObjectAlignState::default();
+        self.pending_unload_layer = None;
         self.clear_selection_and_tools();
     }
 
@@ -794,6 +849,8 @@ impl GerberKitApp {
             || self.welcome_modal_open
             || self.palette_open
             || self.import_dialog.open
+            || self.layer_transform_dialog.open
+            || self.pending_unload_layer.is_some()
     }
 
     fn begin_camera_roam(&mut self, ctx: &egui::Context, anchor_pos: Pos2, trigger: RoamTrigger) {

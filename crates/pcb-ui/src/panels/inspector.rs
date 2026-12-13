@@ -2,10 +2,10 @@
 //! X2/X3 metadata, and spatial IPC-D-356 netlist cross-referencing.
 
 use egui::{Color32, CornerRadius, Margin, RichText};
-use pcb_geom::NetlistSpatialIndex;
+use pcb_geom::{NetlistSpatialIndex, center_to_center_distance, compute_primitive_bbox};
 use pcb_ir::{
-    ApertureShape, Board, CapStyle, LayerDisplay, LayerSpan, MountType, NetKind, NetRef, PointNm,
-    Polarity, PrimitiveKind, ResolvedLayer,
+    ApertureShape, BBoxNm, Board, CapStyle, LayerDisplay, LayerSpan, MountType, NetKind, NetRef,
+    PointNm, Polarity, PrimitiveKind, ResolvedLayer,
 };
 
 use crate::component::resolve_component_selection;
@@ -20,16 +20,20 @@ pub enum InspectorAction {
     SelectNet(u32),
     CopyAll,
     CopyValue { text: String, label: String },
+    AlignToSelection,
 }
 
 /// Draw the right-hand Feature Inspector dock with `1 / N` overlap pager, `Copy All`,
-/// aligned property cards, right-click copy menus, X2/X3 metadata, and IPC-D-356 netlist lookup.
+/// aligned property cards, right-click copy menus, X2/X3 metadata, multi-selection aggregate view,
+/// center-to-center distance card, and IPC-D-356 netlist lookup.
+#[allow(clippy::too_many_arguments)]
 pub fn show_inspector_panel(
     ui: &mut egui::Ui,
     board: Option<&Board>,
     layer_displays: &[LayerDisplay],
     overlap_stack: &[(usize, usize)],
     overlap_index: usize,
+    multi_selection: &[(usize, usize)],
     netlist_index: Option<&NetlistSpatialIndex>,
     units: &UnitsConfig,
 ) -> Option<InspectorAction> {
@@ -79,11 +83,18 @@ pub fn show_inspector_panel(
     });
     ui.separator();
 
+    if let Some(board) = board
+        && multi_selection.len() > 1
+    {
+        show_multi_selection_inspector(ui, board, multi_selection, units, &mut action);
+        return action;
+    }
+
     let (Some(board), Some(&(layer_idx, prim_idx))) = (board, overlap_stack.get(overlap_index))
     else {
         ui.add_space(6.0);
         ui.label(
-            "Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata.",
+            "Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata. Hold Shift+Drag to box-select multiple objects.",
         );
         return action;
     };
@@ -103,6 +114,14 @@ pub fn show_inspector_panel(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(2.0);
+            if ui
+                .small_button("Align Another Layer to Selection")
+                .on_hover_text("Lock this feature as reference and align another layer to it")
+                .clicked()
+            {
+                action = Some(InspectorAction::AlignToSelection);
+            }
+            ui.add_space(4.0);
 
             if let Some(comp) = resolve_component_selection(board, layer_idx, prim_idx) {
                 // ── Component Hero Card ───────────────────────────────────────────
@@ -1162,4 +1181,194 @@ pub fn aperture_summary(shape: &ApertureShape, units: &UnitsConfig) -> String {
         ),
         ApertureShape::Macro(m) => format!("Macro ({} polys)", m.polygons.len()),
     }
+}
+
+/// Aggregate Inspector view when `multi_selection.len() > 1` (§6.5, `#74`, `#75`).
+fn show_multi_selection_inspector(
+    ui: &mut egui::Ui,
+    board: &Board,
+    multi_selection: &[(usize, usize)],
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    use std::collections::BTreeSet;
+
+    let mut traces = 0usize;
+    let mut arcs = 0usize;
+    let mut flashes = 0usize;
+    let mut regions = 0usize;
+    let mut drills = 0usize;
+    let mut slots = 0usize;
+    let mut blocks = 0usize;
+    let mut total_trace_len_nm: f64 = 0.0;
+    let mut combined_bbox: Option<BBoxNm> = None;
+    let mut distinct_layers: BTreeSet<usize> = BTreeSet::new();
+    let mut distinct_nets: BTreeSet<String> = BTreeSet::new();
+
+    for &(li, pi) in multi_selection {
+        let Some(layer) = board.layers.get(li) else {
+            continue;
+        };
+        let Some(prim) = layer.primitives.get(pi) else {
+            continue;
+        };
+        distinct_layers.insert(li);
+        if !prim.meta_id.is_none()
+            && let NetRef::Nets(syms) = &board.meta.get(prim.meta_id).nets
+        {
+            for &sym in syms {
+                if let Some(name) = board.interner.resolve(sym) {
+                    distinct_nets.insert(name.to_owned());
+                }
+            }
+        }
+        if let Some(bb) = compute_primitive_bbox(prim, layer) {
+            combined_bbox = Some(match combined_bbox {
+                Some(acc) => acc.union(bb),
+                None => bb,
+            });
+        }
+        match &prim.kind {
+            PrimitiveKind::TraceSegment { start, end, .. } => {
+                traces += 1;
+                let dx = (end.x - start.x) as f64;
+                let dy = (end.y - start.y) as f64;
+                total_trace_len_nm += dx.hypot(dy);
+            }
+            PrimitiveKind::TraceArc {
+                start,
+                end,
+                center,
+                clockwise,
+                full_circle,
+                ..
+            } => {
+                arcs += 1;
+                let r = ((start.x - center.x) as f64).hypot((start.y - center.y) as f64);
+                let sweep = if *full_circle {
+                    std::f64::consts::TAU
+                } else {
+                    let a0 = ((start.y - center.y) as f64).atan2((start.x - center.x) as f64);
+                    let a1 = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
+                    let mut d = if *clockwise { a0 - a1 } else { a1 - a0 };
+                    while d <= 0.0 {
+                        d += std::f64::consts::TAU;
+                    }
+                    d
+                };
+                total_trace_len_nm += r * sweep;
+            }
+            PrimitiveKind::Flash { .. } => flashes += 1,
+            PrimitiveKind::Region { .. } => regions += 1,
+            PrimitiveKind::DrillHit { .. } => drills += 1,
+            PrimitiveKind::DrillSlot { .. } => slots += 1,
+            PrimitiveKind::BlockInstance { .. } => blocks += 1,
+        }
+    }
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(2.0);
+            inspector_card(ui, |ui| {
+                ui.label(
+                    RichText::new(format!("{} Objects Selected", multi_selection.len()))
+                        .size(15.0)
+                        .strong(),
+                );
+                let mut breakdown = Vec::new();
+                if traces > 0 {
+                    breakdown.push(format!("{traces} Traces"));
+                }
+                if arcs > 0 {
+                    breakdown.push(format!("{arcs} Arcs"));
+                }
+                if flashes > 0 {
+                    breakdown.push(format!("{flashes} Flashes"));
+                }
+                if regions > 0 {
+                    breakdown.push(format!("{regions} Regions"));
+                }
+                if drills > 0 {
+                    breakdown.push(format!("{drills} Drills"));
+                }
+                if slots > 0 {
+                    breakdown.push(format!("{slots} Slots"));
+                }
+                if blocks > 0 {
+                    breakdown.push(format!("{blocks} Blocks"));
+                }
+                if !breakdown.is_empty() {
+                    ui.label(breakdown.join(", "));
+                }
+            });
+
+            // Center-to-Center Flash / Drill Distance card when exactly 2 flashes/drills selected (§6.5)
+            if multi_selection.len() == 2 {
+                let (la, pa) = multi_selection[0];
+                let (lb, pb) = multi_selection[1];
+                if let (Some(layer_a), Some(layer_b)) = (board.layers.get(la), board.layers.get(lb))
+                    && let Some(c2c) = center_to_center_distance(layer_a, pa, layer_b, pb)
+                {
+                    section_eyebrow(ui, "SELECTION DISTANCE");
+                    inspector_card(ui, |ui| {
+                        kv_grid(ui, "inspector_c2c_grid", |ui| {
+                            let d_str = units.format_len(c2c.distance_nm.round() as i64);
+                            kv_text_row(ui, "Center-to-Center D", &d_str, action);
+                            let dx_str = units.format_len(c2c.dx_nm);
+                            kv_text_row(ui, "ΔX", &dx_str, action);
+                            let dy_str = units.format_len(c2c.dy_nm);
+                            kv_text_row(ui, "ΔY", &dy_str, action);
+                            let ang_str = format!("{:.2}°", c2c.angle_deg);
+                            kv_text_row(ui, "Angle", &ang_str, action);
+                            if let Some(gap) = c2c.edge_gap {
+                                let gap_str = if gap.overlapping {
+                                    "Overlapping (0)".to_owned()
+                                } else {
+                                    units.format_len(gap.gap_nm.round() as i64)
+                                };
+                                kv_text_row(ui, "Edge-to-Edge Gap", &gap_str, action);
+                            }
+                        });
+                    });
+                }
+            }
+
+            section_eyebrow(ui, "AGGREGATE METRICS");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_multi_metrics_grid", |ui| {
+                    if total_trace_len_nm > 0.0 {
+                        let len_str = units.format_len(total_trace_len_nm.round() as i64);
+                        kv_text_row(ui, "Total Trace/Arc Len", &len_str, action);
+                    }
+                    if let Some(bb) = combined_bbox {
+                        let w = bb.width().clamp(0, i128::from(i64::MAX)) as i64;
+                        let h = bb.height().clamp(0, i128::from(i64::MAX)) as i64;
+                        let wh = format!(
+                            "{} × {} {}",
+                            units.format_val(w),
+                            units.format_val(h),
+                            units.suffix()
+                        );
+                        kv_text_row(ui, "Combined W × H", &wh, action);
+                        kv_point_row(ui, "Min X/Y", bb.min, units, action);
+                        kv_point_row(ui, "Max X/Y", bb.max, units, action);
+                    }
+                    let layers_str = format!("{}", distinct_layers.len());
+                    kv_text_row(ui, "Distinct Layers", &layers_str, action);
+                    let nets_str = if distinct_nets.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        let list: Vec<&str> =
+                            distinct_nets.iter().take(6).map(String::as_str).collect();
+                        if distinct_nets.len() > 6 {
+                            format!("{} (+{} more)", list.join(", "), distinct_nets.len() - 6)
+                        } else {
+                            list.join(", ")
+                        }
+                    };
+                    kv_text_row(ui, "Distinct Nets", &nets_str, action);
+                });
+            });
+        });
 }

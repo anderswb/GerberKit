@@ -218,6 +218,269 @@ impl LayerTransform {
             && (self.scale_x - 1.0).abs() < 1e-9
             && (self.scale_y - 1.0).abs() < 1e-9
     }
+
+    /// Returns `true` when this transform has only translation (no scale, mirror, or rotation).
+    #[inline]
+    pub fn is_pure_translation(&self) -> bool {
+        self.rotation_udeg == 0
+            && self.mirror == MirrorMode::None
+            && (self.scale_x - 1.0).abs() < 1e-9
+            && (self.scale_y - 1.0).abs() < 1e-9
+    }
+
+    /// True if this transform flips handedness (reversing arc CW/CCW and polygon winding).
+    #[inline]
+    pub const fn is_odd_mirror(&self) -> bool {
+        self.mirror.is_odd_reflection()
+    }
+
+    /// Apply this transform (`Scale -> Mirror -> Rotate -> Translate`) to an integer-nm point.
+    pub fn apply_point(&self, p: PointNm) -> PointNm {
+        if self.is_identity() {
+            return p;
+        }
+        if self.is_pure_translation() {
+            return PointNm::new(
+                p.x.saturating_add(self.translate_nm.x),
+                p.y.saturating_add(self.translate_nm.y),
+            );
+        }
+
+        let mut x = (p.x as f64) * self.scale_x;
+        let mut y = (p.y as f64) * self.scale_y;
+
+        match self.mirror {
+            MirrorMode::None => {}
+            MirrorMode::X => x = -x,
+            MirrorMode::Y => y = -y,
+            MirrorMode::XY => {
+                x = -x;
+                y = -y;
+            }
+        }
+
+        if self.rotation_udeg != 0 {
+            let rad = ((self.rotation_udeg as f64) / 1_000_000.0).to_radians();
+            let (sin, cos) = rad.sin_cos();
+            let rx = x * cos - y * sin;
+            let ry = x * sin + y * cos;
+            x = rx;
+            y = ry;
+        }
+
+        PointNm::new(
+            (x.round() as i64).saturating_add(self.translate_nm.x),
+            (y.round() as i64).saturating_add(self.translate_nm.y),
+        )
+    }
+
+    /// Bake this transform directly into a [`crate::Layer`]'s primitives, apertures, and bbox,
+    /// and record `layer.transform = *self`.
+    ///
+    /// Expects `layer` to currently be in its untransformed (identity) geometry state.
+    pub fn bake_into_layer(&self, layer: &mut crate::Layer) {
+        layer.transform = *self;
+        if self.is_identity() {
+            return;
+        }
+
+        let sx = self.scale_x.clamp(0.001, 1000.0);
+        let sy = self.scale_y.clamp(0.001, 1000.0);
+        let uniform_scale = (sx * sy).sqrt();
+        let is_anisotropic = (sx - sy).abs() > 1e-6;
+        let flip_winding = self.is_odd_mirror();
+
+        if is_anisotropic {
+            for ap in &mut layer.apertures {
+                scale_aperture_anisotropic(&mut ap.shape, sx, sy, uniform_scale);
+            }
+        }
+
+        let linear_tf = ApertureTransform {
+            scale_ppm: if is_anisotropic {
+                SCALE_ONE_PPM
+            } else {
+                (uniform_scale * (SCALE_ONE_PPM as f64))
+                    .round()
+                    .clamp(1.0, u32::MAX as f64) as u32
+            },
+            mirror: self.mirror,
+            rotation_udeg: self.rotation_udeg,
+        };
+
+        let scale_dim = |d: i64| -> i64 {
+            if (uniform_scale - 1.0).abs() < 1e-9 {
+                d
+            } else {
+                ((d as f64) * uniform_scale).round().max(0.0) as i64
+            }
+        };
+
+        let transform_seg = |seg: &mut crate::ContourSegment| match seg {
+            crate::ContourSegment::Line { start, end } => {
+                *start = self.apply_point(*start);
+                *end = self.apply_point(*end);
+            }
+            crate::ContourSegment::Arc {
+                start,
+                end,
+                center,
+                clockwise,
+                ..
+            } => {
+                *start = self.apply_point(*start);
+                *end = self.apply_point(*end);
+                *center = self.apply_point(*center);
+                if flip_winding {
+                    *clockwise = !*clockwise;
+                }
+            }
+        };
+
+        for prim in &mut layer.primitives {
+            match &mut prim.kind {
+                crate::PrimitiveKind::Flash {
+                    position,
+                    transform,
+                    ..
+                } => {
+                    *position = self.apply_point(*position);
+                    if !linear_tf.is_identity() {
+                        *transform = linear_tf.compose(*transform);
+                    }
+                }
+                crate::PrimitiveKind::TraceSegment {
+                    start,
+                    end,
+                    width_nm,
+                    ..
+                } => {
+                    *start = self.apply_point(*start);
+                    *end = self.apply_point(*end);
+                    *width_nm = scale_dim(*width_nm);
+                }
+                crate::PrimitiveKind::TraceArc {
+                    start,
+                    end,
+                    center,
+                    clockwise,
+                    width_nm,
+                    ..
+                } => {
+                    *start = self.apply_point(*start);
+                    *end = self.apply_point(*end);
+                    *center = self.apply_point(*center);
+                    if flip_winding {
+                        *clockwise = !*clockwise;
+                    }
+                    *width_nm = scale_dim(*width_nm);
+                }
+                crate::PrimitiveKind::Region { contours } => {
+                    for contour in contours {
+                        for seg in &mut contour.segments {
+                            transform_seg(seg);
+                        }
+                    }
+                }
+                crate::PrimitiveKind::DrillHit {
+                    center,
+                    finished_diameter_nm,
+                    ..
+                } => {
+                    *center = self.apply_point(*center);
+                    *finished_diameter_nm = scale_dim(*finished_diameter_nm);
+                }
+                crate::PrimitiveKind::DrillSlot { path, width_nm, .. } => {
+                    for seg in path {
+                        transform_seg(seg);
+                    }
+                    *width_nm = scale_dim(*width_nm);
+                }
+                crate::PrimitiveKind::BlockInstance {
+                    offset, transform, ..
+                } => {
+                    *offset = self.apply_point(*offset);
+                    if !linear_tf.is_identity() {
+                        *transform = linear_tf.compose(*transform);
+                    }
+                }
+            }
+        }
+
+        if let Some(bb) = layer.bbox {
+            let corners = [
+                self.apply_point(bb.min),
+                self.apply_point(PointNm::new(bb.max.x, bb.min.y)),
+                self.apply_point(bb.max),
+                self.apply_point(PointNm::new(bb.min.x, bb.max.y)),
+            ];
+            let mut new_bb = crate::BBoxNm::from_point(corners[0]);
+            for &c in &corners[1..] {
+                new_bb = new_bb.expand_point(c);
+            }
+            layer.bbox = Some(new_bb);
+        }
+    }
+}
+
+fn scale_aperture_anisotropic(
+    shape: &mut crate::ApertureShape,
+    sx: f64,
+    sy: f64,
+    uniform_scale: f64,
+) {
+    let scale_opt = |opt: &mut Option<i64>, s: f64| {
+        if let Some(h) = opt {
+            *h = ((*h as f64) * s).round().max(0.0) as i64;
+        }
+    };
+    match shape {
+        crate::ApertureShape::Circle {
+            diameter_nm,
+            hole_diameter_nm,
+        } => {
+            *diameter_nm = ((*diameter_nm as f64) * uniform_scale).round().max(0.0) as i64;
+            scale_opt(hole_diameter_nm, uniform_scale);
+        }
+        crate::ApertureShape::Rectangle {
+            width_nm,
+            height_nm,
+            hole_diameter_nm,
+        }
+        | crate::ApertureShape::Obround {
+            width_nm,
+            height_nm,
+            hole_diameter_nm,
+        } => {
+            *width_nm = ((*width_nm as f64) * sx).round().max(0.0) as i64;
+            *height_nm = ((*height_nm as f64) * sy).round().max(0.0) as i64;
+            scale_opt(hole_diameter_nm, uniform_scale);
+        }
+        crate::ApertureShape::Polygon {
+            outer_diameter_nm,
+            hole_diameter_nm,
+            ..
+        } => {
+            *outer_diameter_nm = ((*outer_diameter_nm as f64) * uniform_scale)
+                .round()
+                .max(0.0) as i64;
+            scale_opt(hole_diameter_nm, uniform_scale);
+        }
+        crate::ApertureShape::Macro(m) => {
+            for poly in &mut m.polygons {
+                for pt in &mut poly.outer {
+                    pt.x = ((pt.x as f64) * sx).round() as i64;
+                    pt.y = ((pt.y as f64) * sy).round() as i64;
+                }
+                for hole in &mut poly.holes {
+                    for pt in hole {
+                        pt.x = ((pt.x as f64) * sx).round() as i64;
+                        pt.y = ((pt.y as f64) * sy).round() as i64;
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -254,5 +517,119 @@ mod tests {
         assert!((seq.x - comp.x).abs() <= 2);
         assert!((seq.y - comp.y).abs() <= 2);
         assert!(!outer.compose(inner).is_odd_mirror());
+    }
+
+    #[test]
+    fn layer_transform_bake_handles_translate_mirror_rotate_scale() {
+        use crate::{
+            ApertureDef, ApertureId, ApertureShape, BBoxNm, CapStyle, Layer, LayerId, LayerRole,
+            MetaId, Polarity, Primitive, PrimitiveKind,
+        };
+
+        let mut layer = Layer::new(
+            LayerId(0),
+            "top".into(),
+            "top.gbr".into(),
+            LayerRole::Unknown,
+        );
+        layer.apertures.push(ApertureDef {
+            id: ApertureId(0),
+            d_code: 10,
+            shape: ApertureShape::Rectangle {
+                width_nm: 1_000_000,
+                height_nm: 500_000,
+                hole_diameter_nm: None,
+            },
+            meta_id: MetaId::NONE,
+        });
+        layer.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 0,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: PointNm::new(10_000_000, 0),
+                transform: ApertureTransform::IDENTITY,
+            },
+        });
+        layer.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 1,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::TraceArc {
+                start: PointNm::new(1_000_000, 0),
+                end: PointNm::new(0, 1_000_000),
+                center: PointNm::ZERO,
+                clockwise: false,
+                full_circle: false,
+                width_nm: 200_000,
+            },
+        });
+        layer.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 2,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::TraceSegment {
+                start: PointNm::ZERO,
+                end: PointNm::new(5_000_000, 0),
+                width_nm: 250_000,
+                cap_style: CapStyle::Round,
+            },
+        });
+        layer.bbox = Some(BBoxNm::new(
+            PointNm::ZERO,
+            PointNm::new(10_000_000, 1_000_000),
+        ));
+
+        // Scale 2x -> Mirror X -> Rotate +90 CCW -> Translate (5mm, -3mm)
+        // (10mm, 0) -> (20mm, 0) -> (-20mm, 0) -> (0, -20mm) -> (5mm, -23mm)
+        let tf = LayerTransform {
+            translate_nm: PointNm::new(5_000_000, -3_000_000),
+            rotation_udeg: 90_000_000,
+            mirror: MirrorMode::X,
+            scale_x: 2.0,
+            scale_y: 2.0,
+        };
+        tf.bake_into_layer(&mut layer);
+
+        assert_eq!(layer.transform, tf);
+        match &layer.primitives[0].kind {
+            PrimitiveKind::Flash {
+                position,
+                transform,
+                ..
+            } => {
+                assert_eq!(*position, PointNm::new(5_000_000, -23_000_000));
+                assert_eq!(transform.scale_ppm, 2_000_000);
+                assert_eq!(transform.mirror, MirrorMode::X);
+                assert_eq!(transform.rotation_udeg, 90_000_000);
+            }
+            _ => panic!("expected flash"),
+        }
+        match &layer.primitives[1].kind {
+            PrimitiveKind::TraceArc {
+                clockwise,
+                width_nm,
+                ..
+            } => {
+                // Odd mirror flips arc winding from CCW to CW.
+                assert!(*clockwise);
+                assert_eq!(*width_nm, 400_000);
+            }
+            _ => panic!("expected arc"),
+        }
+        match &layer.primitives[2].kind {
+            PrimitiveKind::TraceSegment {
+                start,
+                end,
+                width_nm,
+                ..
+            } => {
+                assert_eq!(*start, PointNm::new(5_000_000, -3_000_000));
+                assert_eq!(*end, PointNm::new(5_000_000, -13_000_000));
+                assert_eq!(*width_nm, 500_000);
+            }
+            _ => panic!("expected trace"),
+        }
     }
 }

@@ -20,8 +20,8 @@ pub use board::{
     WarningCategory, WarningSeverity,
 };
 pub use coords::{
-    BBoxNm, CoordUnits, CoordinateFormat, FormatDialect, FormatOrigin, MIL_NM, MM_NM, PointNm,
-    UM_NM, ZeroSuppression,
+    BBoxNm, CoordUnits, CoordinateFormat, FormatDialect, FormatOrigin, INCH_NM, MIL_NM, MM_NM,
+    PointNm, UM_NM, ZeroSuppression, nm_to_inch, nm_to_mil, nm_to_mm,
 };
 pub use geometry::{
     BlockDef, BlockId, CapStyle, Contour, ContourSegment, Polarity, Primitive, PrimitiveKind,

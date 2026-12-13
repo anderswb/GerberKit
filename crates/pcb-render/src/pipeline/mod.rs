@@ -84,6 +84,7 @@ struct VisibleLayerKey {
     color_rgb: [u8; 3],
     opacity_bits: u32,
     render_mask_film: bool,
+    inverted: bool,
     image_polarity: Polarity,
     file_polarity: FilePolarity,
 }

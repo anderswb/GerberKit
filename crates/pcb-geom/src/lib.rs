@@ -10,7 +10,7 @@ pub mod predicates;
 pub mod snap;
 pub mod spatial;
 
-pub use distance::{EdgeGapResult, min_edge_gap};
+pub use distance::{CenterToCenterResult, EdgeGapResult, center_to_center_distance, min_edge_gap};
 pub use netlist_spatial::{NetlistSpatialIndex, auto_register_netlist_to_drills, compute_net_mst};
 pub use normalize::{
     DRC_ARC_TOL_NM, NormalizeError, RENDER_ARC_TOL_NM, boolean_diff_polygons,
@@ -25,6 +25,7 @@ pub use predicates::{
 pub use snap::{SnapKind, SnapTarget, find_nearest_snap, find_nearest_snap_indexed};
 pub use spatial::{
     HitFeature, IndexedPrimitive, LayerSpatialIndex, compute_aperture_bbox, compute_layer_bbox,
-    compute_primitive_bbox, compute_primitives_bbox, inverse_transform_point,
-    point_in_aperture_local, point_in_primitive, regular_polygon_ring, transform_bbox,
+    compute_primitive_bbox, compute_primitives_bbox, flash_or_drill_center,
+    inverse_transform_point, point_in_aperture_local, point_in_primitive,
+    primitive_reference_point, regular_polygon_ring, transform_bbox,
 };
