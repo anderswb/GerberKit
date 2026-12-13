@@ -670,7 +670,12 @@ impl ImportDialogState {
                     .inner_margin(egui::Margin::symmetric(8, 5))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.colored_label(egui::Color32::from_rgb(235, 110, 110), &err_msg);
+                            let err_col = if ui.visuals().dark_mode {
+                                egui::Color32::from_rgb(255, 115, 115)
+                            } else {
+                                egui::Color32::from_rgb(185, 28, 28)
+                            };
+                            ui.colored_label(err_col, &err_msg);
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {

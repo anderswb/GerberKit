@@ -163,6 +163,11 @@ impl GerberKitApp {
                 self.show_toast("2-Point Snap Alignment cancelled");
                 return;
             }
+            if self.picking_custom_datum {
+                self.picking_custom_datum = false;
+                self.show_toast("Custom Datum pick cancelled");
+                return;
+            }
             if self.roam_pan.active {
                 self.end_camera_roam(ctx, true);
             } else if self.settings_dialog.handle_escape() {
@@ -288,6 +293,8 @@ impl GerberKitApp {
                 {
                     disp.visible = !disp.visible;
                     self.solo_layer = None;
+                    self.pre_solo_visibility.clear();
+                    self.mark_project_dirty();
                 }
             }
         }

@@ -294,6 +294,21 @@ impl LayerTransform {
             for ap in &mut layer.apertures {
                 scale_aperture_anisotropic(&mut ap.shape, sx, sy, uniform_scale);
             }
+            let block_aniso = Self {
+                scale_x: sx,
+                scale_y: sy,
+                ..Self::default()
+            };
+            for block in &mut layer.blocks {
+                transform_primitives(
+                    &mut block.primitives,
+                    &block_aniso,
+                    ApertureTransform::default(),
+                    true,
+                    false,
+                    uniform_scale,
+                );
+            }
         }
 
         let linear_tf = ApertureTransform {
@@ -308,104 +323,14 @@ impl LayerTransform {
             rotation_udeg: self.rotation_udeg,
         };
 
-        let scale_dim = |d: i64| -> i64 {
-            if (uniform_scale - 1.0).abs() < 1e-9 {
-                d
-            } else {
-                ((d as f64) * uniform_scale).round().max(0.0) as i64
-            }
-        };
-
-        let transform_seg = |seg: &mut crate::ContourSegment| match seg {
-            crate::ContourSegment::Line { start, end } => {
-                *start = self.apply_point(*start);
-                *end = self.apply_point(*end);
-            }
-            crate::ContourSegment::Arc {
-                start,
-                end,
-                center,
-                clockwise,
-                ..
-            } => {
-                *start = self.apply_point(*start);
-                *end = self.apply_point(*end);
-                *center = self.apply_point(*center);
-                if flip_winding {
-                    *clockwise = !*clockwise;
-                }
-            }
-        };
-
-        for prim in &mut layer.primitives {
-            match &mut prim.kind {
-                crate::PrimitiveKind::Flash {
-                    position,
-                    transform,
-                    ..
-                } => {
-                    *position = self.apply_point(*position);
-                    if !linear_tf.is_identity() {
-                        *transform = linear_tf.compose(*transform);
-                    }
-                }
-                crate::PrimitiveKind::TraceSegment {
-                    start,
-                    end,
-                    width_nm,
-                    ..
-                } => {
-                    *start = self.apply_point(*start);
-                    *end = self.apply_point(*end);
-                    *width_nm = scale_dim(*width_nm);
-                }
-                crate::PrimitiveKind::TraceArc {
-                    start,
-                    end,
-                    center,
-                    clockwise,
-                    width_nm,
-                    ..
-                } => {
-                    *start = self.apply_point(*start);
-                    *end = self.apply_point(*end);
-                    *center = self.apply_point(*center);
-                    if flip_winding {
-                        *clockwise = !*clockwise;
-                    }
-                    *width_nm = scale_dim(*width_nm);
-                }
-                crate::PrimitiveKind::Region { contours } => {
-                    for contour in contours {
-                        for seg in &mut contour.segments {
-                            transform_seg(seg);
-                        }
-                    }
-                }
-                crate::PrimitiveKind::DrillHit {
-                    center,
-                    finished_diameter_nm,
-                    ..
-                } => {
-                    *center = self.apply_point(*center);
-                    *finished_diameter_nm = scale_dim(*finished_diameter_nm);
-                }
-                crate::PrimitiveKind::DrillSlot { path, width_nm, .. } => {
-                    for seg in path {
-                        transform_seg(seg);
-                    }
-                    *width_nm = scale_dim(*width_nm);
-                }
-                crate::PrimitiveKind::BlockInstance {
-                    offset, transform, ..
-                } => {
-                    *offset = self.apply_point(*offset);
-                    if !linear_tf.is_identity() {
-                        *transform = linear_tf.compose(*transform);
-                    }
-                }
-            }
-        }
+        transform_primitives(
+            &mut layer.primitives,
+            self,
+            linear_tf,
+            is_anisotropic,
+            flip_winding,
+            uniform_scale,
+        );
 
         if let Some(bb) = layer.bbox {
             let corners = [
@@ -420,6 +345,248 @@ impl LayerTransform {
             }
             layer.bbox = Some(new_bb);
         }
+    }
+}
+
+fn linearize_arc_points(
+    start: PointNm,
+    end: PointNm,
+    center: PointNm,
+    clockwise: bool,
+) -> Vec<PointNm> {
+    let sx = (start.x - center.x) as f64;
+    let sy = (start.y - center.y) as f64;
+    let ex = (end.x - center.x) as f64;
+    let ey = (end.y - center.y) as f64;
+    let r = sx.hypot(sy);
+    if r <= 1.0 {
+        return vec![start, end];
+    }
+    let a0 = sy.atan2(sx);
+    let a1 = ey.atan2(ex);
+    let mut sweep = if start == end {
+        if clockwise {
+            -std::f64::consts::TAU
+        } else {
+            std::f64::consts::TAU
+        }
+    } else if clockwise {
+        let mut d = a1 - a0;
+        if d >= 0.0 {
+            d -= std::f64::consts::TAU;
+        }
+        d
+    } else {
+        let mut d = a1 - a0;
+        if d <= 0.0 {
+            d += std::f64::consts::TAU;
+        }
+        d
+    };
+    if sweep.abs() < 1e-9 {
+        sweep = if clockwise {
+            -std::f64::consts::TAU
+        } else {
+            std::f64::consts::TAU
+        };
+    }
+    let steps = ((sweep.abs() / (std::f64::consts::TAU / 36.0)).ceil() as usize).max(2);
+    let mut pts = Vec::with_capacity(steps + 1);
+    pts.push(start);
+    for k in 1..steps {
+        let a = a0 + sweep * (k as f64 / steps as f64);
+        let px = (center.x as f64 + r * a.cos()).round() as i64;
+        let py = (center.y as f64 + r * a.sin()).round() as i64;
+        pts.push(PointNm::new(px, py));
+    }
+    pts.push(end);
+    pts
+}
+
+fn transform_contour_segments(
+    segments: &mut Vec<crate::ContourSegment>,
+    tf: &LayerTransform,
+    is_anisotropic: bool,
+    flip_winding: bool,
+) {
+    if !is_anisotropic {
+        for seg in segments.iter_mut() {
+            match seg {
+                crate::ContourSegment::Line { start, end } => {
+                    *start = tf.apply_point(*start);
+                    *end = tf.apply_point(*end);
+                }
+                crate::ContourSegment::Arc {
+                    start,
+                    end,
+                    center,
+                    clockwise,
+                    ..
+                } => {
+                    *start = tf.apply_point(*start);
+                    *end = tf.apply_point(*end);
+                    *center = tf.apply_point(*center);
+                    if flip_winding {
+                        *clockwise = !*clockwise;
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    let mut out = Vec::with_capacity(segments.len());
+    for seg in segments.drain(..) {
+        match seg {
+            crate::ContourSegment::Line { start, end } => {
+                out.push(crate::ContourSegment::Line {
+                    start: tf.apply_point(start),
+                    end: tf.apply_point(end),
+                });
+            }
+            crate::ContourSegment::Arc {
+                start,
+                end,
+                center,
+                clockwise,
+                ..
+            } => {
+                let pts = linearize_arc_points(start, end, center, clockwise);
+                for win in pts.windows(2) {
+                    out.push(crate::ContourSegment::Line {
+                        start: tf.apply_point(win[0]),
+                        end: tf.apply_point(win[1]),
+                    });
+                }
+            }
+        }
+    }
+    *segments = out;
+}
+
+fn transform_primitives(
+    primitives: &mut Vec<crate::Primitive>,
+    tf: &LayerTransform,
+    linear_tf: ApertureTransform,
+    is_anisotropic: bool,
+    flip_winding: bool,
+    uniform_scale: f64,
+) {
+    let scale_dim = |d: i64| -> i64 {
+        if (uniform_scale - 1.0).abs() < 1e-9 {
+            d
+        } else {
+            ((d as f64) * uniform_scale).round().max(0.0) as i64
+        }
+    };
+
+    let mut extra_segments: Vec<crate::Primitive> = Vec::new();
+
+    for prim in primitives.iter_mut() {
+        match &mut prim.kind {
+            crate::PrimitiveKind::Flash {
+                position,
+                transform,
+                ..
+            } => {
+                *position = tf.apply_point(*position);
+                if !linear_tf.is_identity() {
+                    *transform = linear_tf.compose(*transform);
+                }
+            }
+            crate::PrimitiveKind::TraceSegment {
+                start,
+                end,
+                width_nm,
+                ..
+            } => {
+                *start = tf.apply_point(*start);
+                *end = tf.apply_point(*end);
+                *width_nm = scale_dim(*width_nm);
+            }
+            crate::PrimitiveKind::TraceArc {
+                start,
+                end,
+                center,
+                clockwise,
+                width_nm,
+                full_circle,
+            } => {
+                if is_anisotropic {
+                    let pts = linearize_arc_points(
+                        *start,
+                        if *full_circle { *start } else { *end },
+                        *center,
+                        *clockwise,
+                    );
+                    let w = scale_dim(*width_nm);
+                    let mut iter = pts.windows(2);
+                    if let Some(first) = iter.next() {
+                        prim.kind = crate::PrimitiveKind::TraceSegment {
+                            start: tf.apply_point(first[0]),
+                            end: tf.apply_point(first[1]),
+                            width_nm: w,
+                            cap_style: crate::CapStyle::Round,
+                        };
+                        for win in iter {
+                            extra_segments.push(crate::Primitive {
+                                polarity: prim.polarity,
+                                draw_order: prim.draw_order,
+                                kind: crate::PrimitiveKind::TraceSegment {
+                                    start: tf.apply_point(win[0]),
+                                    end: tf.apply_point(win[1]),
+                                    width_nm: w,
+                                    cap_style: crate::CapStyle::Round,
+                                },
+                                meta_id: prim.meta_id,
+                            });
+                        }
+                    }
+                } else {
+                    *start = tf.apply_point(*start);
+                    *end = tf.apply_point(*end);
+                    *center = tf.apply_point(*center);
+                    if flip_winding {
+                        *clockwise = !*clockwise;
+                    }
+                    *width_nm = scale_dim(*width_nm);
+                }
+            }
+            crate::PrimitiveKind::Region { contours } => {
+                for contour in contours {
+                    transform_contour_segments(
+                        &mut contour.segments,
+                        tf,
+                        is_anisotropic,
+                        flip_winding,
+                    );
+                }
+            }
+            crate::PrimitiveKind::DrillHit {
+                center,
+                finished_diameter_nm,
+                ..
+            } => {
+                *center = tf.apply_point(*center);
+                *finished_diameter_nm = scale_dim(*finished_diameter_nm);
+            }
+            crate::PrimitiveKind::DrillSlot { path, width_nm, .. } => {
+                transform_contour_segments(path, tf, is_anisotropic, flip_winding);
+                *width_nm = scale_dim(*width_nm);
+            }
+            crate::PrimitiveKind::BlockInstance {
+                offset, transform, ..
+            } => {
+                *offset = tf.apply_point(*offset);
+                if !linear_tf.is_identity() {
+                    *transform = linear_tf.compose(*transform);
+                }
+            }
+        }
+    }
+
+    if !extra_segments.is_empty() {
+        primitives.extend(extra_segments);
     }
 }
 

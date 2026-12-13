@@ -1,7 +1,7 @@
 //! Excellon coordinate format detection (`AutoBBox`), scoring, and coordinate parsing.
 
 use pcb_ir::coords::{inch_to_nm, mm_to_nm};
-use pcb_ir::{BBoxNm, PointNm};
+use pcb_ir::{BBoxNm, FormatDialect, PointNm};
 
 use crate::allegro::AllegroCompanionData;
 use crate::lines::normalized_lines;
@@ -151,7 +151,10 @@ pub fn detect_excellon_format_detailed(
             parts.push(format!(";FILE_FORMAT={i}:{d}"));
         }
         let detail = if parts.is_empty() {
-            format!("File header ({})", fmt.short_label())
+            format!(
+                "File header ({})",
+                fmt.unambiguous_label(FormatDialect::Excellon)
+            )
         } else {
             format!("File header ({})", parts.join(", "))
         };
@@ -182,7 +185,10 @@ pub fn detect_excellon_format_detailed(
         && let Some(nc) = &comp.nc_param
         && let Some(mut fmt) = nc.to_excellon_format()
     {
-        let mut note = format!("Allegro nc_param.txt ({})", fmt.short_label());
+        let mut note = format!(
+            "Allegro nc_param.txt ({})",
+            fmt.unambiguous_label(FormatDialect::Excellon)
+        );
         if let Some(u) = explicit_units
             && u != fmt.units
         {
@@ -328,7 +334,7 @@ pub fn detect_excellon_format_detailed(
                     FormatSource::AutoBBox,
                     format!(
                         "No format header in file — auto-matched coordinate scale ({}) against Gerber board size",
-                        fmt.short_label()
+                        fmt.unambiguous_label(FormatDialect::Excellon)
                     ),
                 );
             }
@@ -368,7 +374,7 @@ pub fn detect_excellon_format_detailed(
             FormatSource::PendingAutoBBox,
             format!(
                 "No format header in file — will auto-match coordinate scale against Gerber board size on import ({partial_hint}preview: {})",
-                fmt.short_label()
+                fmt.unambiguous_label(FormatDialect::Excellon)
             ),
         )
     } else {
@@ -377,7 +383,7 @@ pub fn detect_excellon_format_detailed(
             FormatSource::DefaultFallback,
             format!(
                 "No format header or companion file — using parser default ({partial_hint}{})",
-                fmt.short_label()
+                fmt.unambiguous_label(FormatDialect::Excellon)
             ),
         )
     }

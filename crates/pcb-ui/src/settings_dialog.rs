@@ -2,13 +2,13 @@
 
 use std::collections::HashMap;
 
-use egui::{Color32, CornerRadius, Key, Margin, Modifiers};
+use egui::{CornerRadius, Key, Margin, Modifiers};
 
 use crate::config::{
     AppearanceConfig, CanvasBackgroundMode, CanvasBgPreset, DefaultDiffPalette, DefaultMaskColor,
     DefaultRenderMode, DefaultSilkscreenColor, DefaultSurfaceFinish, DisplayUnit, FitMode,
-    InputDeviceMode, KeybindingsConfig, LayerColorsConfig, PanMode, ThemeMode, UnitsConfig,
-    UserConfig, ViewportConfig,
+    InputDeviceMode, KeybindingsConfig, LayerColorsConfig, LoadLayerPreset, PanMode, ThemeMode,
+    UnitsConfig, UserConfig, ViewportConfig,
 };
 use crate::icons::{Icon, sidebar_icon_button};
 use crate::viewport::paint_canvas_background;
@@ -150,9 +150,8 @@ pub struct SettingsDialogState {
     pub open: bool,
     pub category: SettingsCategory,
     capturing_binding: Option<KeybindingField>,
-    draft: Option<UserConfig>,
-    apply_colors_on_save: bool,
-    apply_opacity_on_save: bool,
+    /// Snapshot of `UserConfig` taken when Settings was opened, restored on Cancel (`Flow-4`).
+    saved_config: Option<UserConfig>,
 }
 
 impl SettingsDialogState {
@@ -161,16 +160,27 @@ impl SettingsDialogState {
         self.open && self.capturing_binding.is_some()
     }
 
-    /// Discard the in-memory draft and close the Settings dialog.
+    /// Close Settings and restore `config` from the snapshot if present.
+    pub fn cancel_and_restore(&mut self, config: &mut UserConfig) -> bool {
+        let mut restored = false;
+        if let Some(saved) = self.saved_config.take() {
+            let recent = config.recent_imports.clone();
+            *config = saved;
+            config.recent_imports = recent;
+            restored = true;
+        }
+        self.open = false;
+        self.capturing_binding = None;
+        restored
+    }
+
+    /// Discard state and close the Settings dialog (when caller does not have `config`).
     pub fn cancel_and_close(&mut self) {
         self.open = false;
         self.capturing_binding = None;
-        self.draft = None;
-        self.apply_colors_on_save = false;
-        self.apply_opacity_on_save = false;
     }
 
-    /// Cancel an active key capture, or cancel & close the settings dialog. Returns `true` if handled.
+    /// Cancel an active key capture, or mark Settings to close. Returns `true` if handled.
     pub fn handle_escape(&mut self) -> bool {
         if !self.open {
             return false;
@@ -178,7 +188,7 @@ impl SettingsDialogState {
         if self.capturing_binding.is_some() {
             self.capturing_binding = None;
         } else {
-            self.cancel_and_close();
+            self.open = false;
         }
         true
     }
@@ -220,7 +230,7 @@ fn normalize_binding_key(binding: &str) -> String {
         .join("+")
 }
 
-/// Render the centered Settings window with buffered draft editing and Save & Apply / Cancel.
+/// Render the centered Settings window with live workspace preview and Save & Apply / Cancel (`Flow-4`).
 pub fn show_settings_dialog(
     ctx: &egui::Context,
     state: &mut SettingsDialogState,
@@ -229,14 +239,46 @@ pub fn show_settings_dialog(
 ) -> SettingsDialogOutcome {
     let mut outcome = SettingsDialogOutcome::default();
     if !state.open {
-        state.draft = None;
+        // If closed externally (e.g. Escape key), restore snapshot cleanly
+        if let Some(saved) = state.saved_config.take() {
+            let prev_theme = config.appearance.theme;
+            let prev_colors = config.layer_colors.clone();
+            let prev_opacity = config.appearance.default_layer_opacity;
+            let recent = config.recent_imports.clone();
+            *config = saved;
+            config.recent_imports = recent;
+            if config.appearance.theme != prev_theme {
+                outcome.theme_changed = Some(config.appearance.theme);
+            }
+            if has_board && config.layer_colors != prev_colors {
+                outcome.apply_layer_colors_to_board = true;
+            }
+            if has_board && (config.appearance.default_layer_opacity - prev_opacity).abs() > 1e-4 {
+                outcome.apply_opacity_to_board = true;
+            }
+            outcome.realistic_defaults_changed = true;
+            outcome.diff_defaults_changed = true;
+        }
         state.capturing_binding = None;
-        state.apply_colors_on_save = false;
-        state.apply_opacity_on_save = false;
         return outcome;
     }
 
-    let draft = state.draft.get_or_insert_with(|| config.clone());
+    if state.saved_config.is_none() {
+        state.saved_config = Some(config.clone());
+    }
+
+    let before_theme = config.appearance.theme;
+    let before_colors = config.layer_colors.clone();
+    let before_opacity = config.appearance.default_layer_opacity;
+    let before_realistic = (
+        config.appearance.realistic_mask,
+        config.appearance.realistic_finish,
+        config.appearance.realistic_silkscreen,
+    );
+    let before_diff = (
+        config.appearance.diff_palette,
+        config.appearance.diff_unchanged_opacity,
+    );
 
     // Handle active keybinding capture before rendering widgets
     if let Some(field) = state.capturing_binding {
@@ -259,7 +301,7 @@ pub fn show_settings_dialog(
         });
         if let Some(result) = captured {
             if let Some(binding) = result {
-                *field.get_mut(&mut draft.keybindings) = binding;
+                *field.get_mut(&mut config.keybindings) = binding;
             }
             state.capturing_binding = None;
         }
@@ -296,37 +338,37 @@ pub fn show_settings_dialog(
                     if ui.button("Reset Section").clicked() {
                         match state.category {
                             SettingsCategory::General => {
-                                draft.show_welcome_on_startup = true;
-                                draft.units = UnitsConfig::default();
-                                draft.viewport.magnetic_snap =
+                                config.show_welcome_on_startup = true;
+                                config.units = UnitsConfig::default();
+                                config.viewport.magnetic_snap =
                                     ViewportConfig::default().magnetic_snap;
-                                draft.viewport.snap_radius_px =
+                                config.viewport.snap_radius_px =
                                     ViewportConfig::default().snap_radius_px;
                             }
                             SettingsCategory::Navigation => {
-                                let snap = draft.viewport.magnetic_snap;
-                                let radius = draft.viewport.snap_radius_px;
-                                draft.viewport = ViewportConfig::default();
-                                draft.viewport.magnetic_snap = snap;
-                                draft.viewport.snap_radius_px = radius;
+                                let snap = config.viewport.magnetic_snap;
+                                let radius = config.viewport.snap_radius_px;
+                                config.viewport = ViewportConfig::default();
+                                config.viewport.magnetic_snap = snap;
+                                config.viewport.snap_radius_px = radius;
                             }
                             SettingsCategory::Appearance => {
-                                draft.appearance = AppearanceConfig::default();
+                                config.appearance = AppearanceConfig::default();
                             }
                             SettingsCategory::LayerColors => {
-                                draft.layer_colors = LayerColorsConfig::default();
+                                config.layer_colors = LayerColorsConfig::default();
                             }
                             SettingsCategory::Keybindings => {
-                                draft.keybindings = KeybindingsConfig::default();
+                                config.keybindings = KeybindingsConfig::default();
                                 state.capturing_binding = None;
                             }
                         }
                     }
                     ui.separator();
                     if danger_outline_button(ui, "Reset All").clicked() {
-                        let recent = draft.recent_imports.clone();
-                        *draft = UserConfig::default();
-                        draft.recent_imports = recent;
+                        let recent = config.recent_imports.clone();
+                        *config = UserConfig::default();
+                        config.recent_imports = recent;
                         state.capturing_binding = None;
                     }
 
@@ -379,34 +421,24 @@ pub fn show_settings_dialog(
                         SettingsCategory::General => {
                             show_general_tab(
                                 ui,
-                                &mut draft.show_welcome_on_startup,
-                                &mut draft.units,
-                                &mut draft.viewport,
+                                &mut config.show_welcome_on_startup,
+                                &mut config.units,
+                                &mut config.viewport,
                             );
                         }
                         SettingsCategory::Navigation => {
-                            show_navigation_tab(ui, &mut draft.viewport);
+                            show_navigation_tab(ui, &mut config.viewport);
                         }
                         SettingsCategory::Appearance => {
-                            show_appearance_tab(
-                                ui,
-                                &mut draft.appearance,
-                                has_board,
-                                &mut state.apply_opacity_on_save,
-                            );
+                            show_appearance_tab(ui, &mut config.appearance);
                         }
                         SettingsCategory::LayerColors => {
-                            show_layer_colors_tab(
-                                ui,
-                                &mut draft.layer_colors,
-                                has_board,
-                                &mut state.apply_colors_on_save,
-                            );
+                            show_layer_colors_tab(ui, &mut config.layer_colors);
                         }
                         SettingsCategory::Keybindings => {
                             show_keybindings_tab(
                                 ui,
-                                &mut draft.keybindings,
+                                &mut config.keybindings,
                                 &mut state.capturing_binding,
                             );
                         }
@@ -430,32 +462,36 @@ pub fn show_settings_dialog(
     );
 
     if save_clicked {
-        if let Some(mut committed) = state.draft.take() {
-            let prev_theme = config.appearance.theme;
-            let realistic_changed = committed.appearance.realistic_mask
-                != config.appearance.realistic_mask
-                || committed.appearance.realistic_finish != config.appearance.realistic_finish
-                || committed.appearance.realistic_silkscreen
-                    != config.appearance.realistic_silkscreen;
-            let diff_changed = committed.appearance.diff_palette != config.appearance.diff_palette
-                || (committed.appearance.diff_unchanged_opacity
-                    - config.appearance.diff_unchanged_opacity)
-                    .abs()
-                    > 1e-4;
-            committed.recent_imports = config.recent_imports.clone();
-            if committed.appearance.theme != prev_theme {
-                outcome.theme_changed = Some(committed.appearance.theme);
-            }
-            *config = committed;
-            outcome.saved = true;
-            outcome.apply_layer_colors_to_board = has_board && state.apply_colors_on_save;
-            outcome.apply_opacity_to_board = has_board && state.apply_opacity_on_save;
-            outcome.realistic_defaults_changed = realistic_changed;
-            outcome.diff_defaults_changed = diff_changed;
-        }
-        state.cancel_and_close();
+        state.saved_config = None;
+        state.open = false;
+        state.capturing_binding = None;
+        outcome.saved = true;
     } else if cancel_clicked || !open {
-        state.cancel_and_close();
+        state.cancel_and_restore(config);
+    }
+
+    // Live workspace preview: propagate any visual change (including Cancel revert) immediately
+    if config.appearance.theme != before_theme {
+        outcome.theme_changed = Some(config.appearance.theme);
+    }
+    if has_board && config.layer_colors != before_colors {
+        outcome.apply_layer_colors_to_board = true;
+    }
+    if has_board && (config.appearance.default_layer_opacity - before_opacity).abs() > 1e-4 {
+        outcome.apply_opacity_to_board = true;
+    }
+    if (
+        config.appearance.realistic_mask,
+        config.appearance.realistic_finish,
+        config.appearance.realistic_silkscreen,
+    ) != before_realistic
+    {
+        outcome.realistic_defaults_changed = true;
+    }
+    if config.appearance.diff_palette != before_diff.0
+        || (config.appearance.diff_unchanged_opacity - before_diff.1).abs() > 1e-4
+    {
+        outcome.diff_defaults_changed = true;
     }
 
     outcome
@@ -633,16 +669,15 @@ fn show_navigation_tab(ui: &mut egui::Ui, vp: &mut ViewportConfig) {
                     ui.radio_value(&mut vp.fit_mode, FitMode::AllLayers, "All layers");
                 });
                 ui.end_row();
+
+                ui.label("Status Bar:");
+                ui.checkbox(&mut vp.show_fps, "Show FPS Counter (Debug)");
+                ui.end_row();
             });
     });
 }
 
-fn show_appearance_tab(
-    ui: &mut egui::Ui,
-    app: &mut AppearanceConfig,
-    has_board: bool,
-    apply_opacity_on_save: &mut bool,
-) {
+fn show_appearance_tab(ui: &mut egui::Ui, app: &mut AppearanceConfig) {
     ui.heading("Appearance");
 
     settings_card(ui, "Theme & Canvas", |ui| {
@@ -751,22 +786,31 @@ fn show_appearance_tab(
                 ui.end_row();
 
                 ui.label("Default Layer Opacity:");
-                ui.vertical(|ui| {
-                    let mut pct = (app.default_layer_opacity * 100.0).round() as u32;
-                    if ui
-                        .add(egui::Slider::new(&mut pct, 5..=100).suffix("%"))
-                        .changed()
-                    {
-                        app.default_layer_opacity = (pct as f32) / 100.0;
-                    }
-                    ui.add_enabled(
-                        has_board,
-                        egui::Checkbox::new(
-                            apply_opacity_on_save,
-                            "Apply opacity to currently loaded board on Save",
-                        ),
-                    );
-                });
+                let mut pct = (app.default_layer_opacity * 100.0).round() as u32;
+                if ui
+                    .add(egui::Slider::new(&mut pct, 5..=100).suffix("%"))
+                    .changed()
+                {
+                    app.default_layer_opacity = (pct as f32) / 100.0;
+                }
+                ui.end_row();
+
+                ui.label("Default Load View:");
+                egui::ComboBox::from_id_salt("settings_load_preset")
+                    .selected_text(app.default_load_preset.label())
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for &p in LoadLayerPreset::ALL {
+                            ui.selectable_value(&mut app.default_load_preset, p, p.label());
+                        }
+                    });
+                ui.end_row();
+
+                ui.label("Solder Masks:");
+                ui.checkbox(
+                    &mut app.dim_unselected_masks,
+                    "Subtle 35% opacity on unselected solder masks in CAM X-Ray",
+                );
                 ui.end_row();
             });
     });
@@ -839,23 +883,11 @@ fn show_appearance_tab(
     });
 }
 
-fn show_layer_colors_tab(
-    ui: &mut egui::Ui,
-    colors: &mut LayerColorsConfig,
-    has_board: bool,
-    apply_colors_on_save: &mut bool,
-) {
+fn show_layer_colors_tab(ui: &mut egui::Ui, colors: &mut LayerColorsConfig) {
     ui.heading("Layer Colors");
 
     settings_card(ui, "Default CAM X-Ray Palette", |ui| {
-        ui.weak("Used as initial colors when importing new boards.");
-        ui.add_enabled(
-            has_board,
-            egui::Checkbox::new(
-                apply_colors_on_save,
-                "Apply palette to currently loaded board on Save",
-            ),
-        );
+        ui.label("Changes preview live on the loaded board and save as defaults for new imports.");
         ui.add_space(6.0);
 
         let color_row = |ui: &mut egui::Ui, label: &str, rgb: &mut [u8; 3]| {
@@ -885,6 +917,8 @@ fn show_layer_colors_tab(
                 color_row(ui, "Top Paste", &mut colors.paste_top);
                 color_row(ui, "Bottom Paste", &mut colors.paste_bottom);
                 color_row(ui, "Board Outline", &mut colors.outline);
+                color_row(ui, "Board Cutout", &mut colors.cutout);
+                color_row(ui, "Keep-Out", &mut colors.keep_out);
                 color_row(ui, "Plated Drills (PTH)", &mut colors.drill_plated);
                 color_row(ui, "Non-Plated Drills (NPTH)", &mut colors.drill_non_plated);
                 color_row(ui, "Component / Assembly", &mut colors.component);
@@ -960,7 +994,10 @@ fn show_keybindings_tab(
                             *field.get_mut(kb) = default_val;
                         }
                         if is_conflict {
-                            ui.colored_label(Color32::from_rgb(255, 195, 70), "Conflict");
+                            ui.colored_label(
+                                crate::widgets::warning_amber(ui.visuals().dark_mode),
+                                "Conflict",
+                            );
                         }
                     });
 

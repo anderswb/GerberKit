@@ -360,9 +360,9 @@ impl<'a> GerberParser<'a> {
 
         while i < len {
             let b = data[i];
-            if b == b'\n' {
+            if let Some(adv) = consume_line_break(data, i) {
                 self.line_num += 1;
-                i += 1;
+                i += adv;
                 continue;
             }
             if b.is_ascii_whitespace() {
@@ -384,8 +384,10 @@ impl<'a> GerberParser<'a> {
                 i += 1;
                 let start = i;
                 while i < len && data[i] != b'%' {
-                    if data[i] == b'\n' {
+                    if let Some(adv) = consume_line_break(data, i) {
                         self.line_num += 1;
+                        i += adv;
+                        continue;
                     }
                     i += 1;
                 }
@@ -400,9 +402,9 @@ impl<'a> GerberParser<'a> {
                 let start = i;
                 let mut hit_comment = false;
                 while i < len && data[i] != b'*' && data[i] != b'%' {
-                    if data[i] == b'\n' {
+                    if let Some(adv) = consume_line_break(data, i) {
                         self.line_num += 1;
-                        i += 1;
+                        i += adv;
                         continue;
                     }
                     if let Some(after_g04) = match_g04_at(data, i) {
@@ -414,8 +416,10 @@ impl<'a> GerberParser<'a> {
                         *self.stats.g_codes.entry(4).or_insert(0) += 1;
                         i = after_g04;
                         while i < len && data[i] != b'*' {
-                            if data[i] == b'\n' {
+                            if let Some(adv) = consume_line_break(data, i) {
                                 self.line_num += 1;
+                                i += adv;
+                                continue;
                             }
                             i += 1;
                         }
@@ -654,6 +658,24 @@ impl<'a> GerberParser<'a> {
             / divisor;
         let signed = if neg { nm.saturating_neg() } else { nm };
         signed.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+    }
+}
+
+/// If `data[pos]` begins a physical line break (`\r\n`, `\n\r`, `\r`, or `\n`), return
+/// the number of bytes to advance (`1` or `2`).
+fn consume_line_break(data: &[u8], pos: usize) -> Option<usize> {
+    match *data.get(pos)? {
+        b'\r' => Some(if data.get(pos + 1) == Some(&b'\n') {
+            2
+        } else {
+            1
+        }),
+        b'\n' => Some(if data.get(pos + 1) == Some(&b'\r') {
+            2
+        } else {
+            1
+        }),
+        _ => None,
     }
 }
 

@@ -15,8 +15,8 @@ Developed by **Anders Brandt** and released as open source under the **GNU Affer
 - **Multi-Format CAM & Netlist Import** — Drag-and-drop `.zip` archives, folders, or individual files across Gerber RS-274X/X2/X3, Cadence Allegro `.art` + sidecar parameter files, `.gbrjob` stackups, Excellon/XNC/`.rou` drill & rout files (with automatic Mixed PTH/NPTH splitting), Pick-and-Place centroids, and IPC-D-356 / 356A / 356B bare-board test netlists.
 - **Native GPU Vector Renderer (`wgpu`)** — Single-pass reverse-order `Stencil8` renderer (`1×` interactive / `4×` MSAA settled) combining analytic SDFs, tessellated `G36/G37` regions, and Morton spatial chunking for responsive 60–120 FPS pan/zoom on dense HDI boards.
 - **CAM X-Ray & Realistic 2D PCB Preview** — Switch instantly (`R`) between classic multi-layer CAM X-Ray view and a Realistic 2D PCB Preview with selectable solder mask color, surface finish (ENIG, HASL, Immersion Silver/Tin, Bare Copper), silkscreen color, and punched drills.
-- **Engineering Inspection & Measurement** — Polarity-aware hit-testing, overlapping hit cycling (`Tab` / `Shift+Tab`), magnetic snapping, dual measurement ruler (point-to-point + exact feature-to-feature minimum edge-to-edge gap), Drills & Apertures histograms, IPC-D-356 Nets & Test Points with ratsnest MST overlay, Search (`Ctrl+F`), and Command Palette (`Ctrl+K`).
-- **Persistent User Configuration** — Customizable keyboard shortcuts, units (`mm`/`mil`), grid/viewport preferences, and layer color palette persisted in `config.toml`.
+- **Engineering Inspection, Transforms & Reports** — Polarity-aware hit-testing, overlapping hit cycling (`Tab` / `Shift+Tab`), marquee multi-select with aggregate metrics, center-to-center distance, magnetic snapping, dual measurement ruler (point-to-point + exact feature-to-feature minimum edge-to-edge gap), per-layer transforms (translate/rotate/mirror/scale/invert & two-object alignment), single-layer reload/unload, Gerber & Drill code statistics reports, Drills & Apertures histograms, IPC-D-356 Nets & Test Points with ratsnest MST overlay, Search (`Ctrl+F`), and Command Palette (`Ctrl+K`).
+- **Native Projects & Persistent Configuration** — Save and reopen native TOML `.gkproj` project files (preserving stackup order, colors, visibility, format overrides, origin datum, and per-layer transforms), alongside customizable keyboard shortcuts, display units (`mm`/`mil`/`in`), theme-following canvas presets, and layer color palettes persisted in `config.toml`.
 
 ---
 
@@ -93,6 +93,8 @@ cargo build --release --bin gerberkit
 - **[User Settings Specification](docs/SETTINGS_SPEC.md)** *(Implemented)* — Persistent `config.toml` preferences, appearance, viewport/grid defaults, layer palette, and customizable keyboard shortcuts.
 - **[Gerber Revision Diff Specification](docs/DIFF_SPEC.md)** *(Implemented — Milestone 1.5)* — Single-pass GPU Overlay & A/B Blink diffing, board alignment, `i_overlay` vector XOR change detection (`N`/`P` navigation), and drill/layer summary diff.
 - **[CAM Intake Pre-Flight Audit Specification](docs/PREFLIGHT_SPEC.md)** *(Implemented — Milestone 1.5)* — Load-time structural, registration, stackup, and CAM hygiene audit (`PF001`–`PF020`) in `crates/pcb-drc` with live UI banner, status pill, and quick actions.
+- **[Format Parity & Workbench UX Specification](docs/PARITY_AND_UX_SPEC.md)** *(Implemented)* — Real-world Gerber/Excellon CAM parser parity, native `.gkproj` project files, per-layer transforms, code statistics reports, `Inch` display units, and desktop UX upgrades.
+- **[Pick & Place (PnP) & Component Overlay Specification](docs/PNP_SPEC.md)** *(Planned)* — Multi-EDA centroid parser (Altium, KiCad, gEDA, Eagle, Allegro) and world-space component body/refdes overlay.
 - **[Codebase Module Map](docs/CODEBASE_MAP.md)** — Quick index of workspace crates, source files, and responsibilities.
 
 ### Test Corpus & Sample Catalogs

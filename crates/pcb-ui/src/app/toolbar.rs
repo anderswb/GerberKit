@@ -30,7 +30,31 @@ impl GerberKitApp {
                     .map_or("No board loaded", |b| b.name.as_str());
                 ui.strong(title);
                 if let Some(board) = &self.board {
-                    ui.colored_label(sec_col, format!("({} layers)", board.layers.len()));
+                    let dims = self.board_dimensions_nm().map(|(w_nm, h_nm)| {
+                        let u = &self.config.units;
+                        format!(
+                            "W {} × H {} {}",
+                            u.format_val(w_nm),
+                            u.format_val(h_nm),
+                            u.suffix()
+                        )
+                    });
+                    if let Some(dims_str) = dims {
+                        ui.colored_label(
+                            sec_col,
+                            format!("{dims_str} · {} layers", board.layers.len()),
+                        )
+                        .on_hover_text("Board dimensions (from outline profile or layer bounds)");
+                    } else {
+                        ui.colored_label(sec_col, format!("({} layers)", board.layers.len()));
+                    }
+                    if ui
+                        .small_button("Compare")
+                        .on_hover_text("Compare this board against another revision (File → Compare Revisions...)")
+                        .clicked()
+                    {
+                        self.open_diff_import_dialog();
+                    }
                 }
                 if let Some(loading_name) = &self.pending_import_name {
                     ui.separator();
@@ -92,7 +116,7 @@ impl GerberKitApp {
                 ui.separator();
                 let is_realistic = self.render_mode == RenderMode::Realistic2D;
                 ui.add_enabled_ui(has_board && !in_diff_mode, |ui| {
-                    if toolbar_toggle_button(
+                    let resp = toolbar_toggle_button(
                         ui,
                         Icon::CircuitBoard,
                         14.0,
@@ -100,8 +124,12 @@ impl GerberKitApp {
                         has_board && !in_diff_mode && is_realistic,
                     )
                     .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
-                    .clicked()
-                    {
+                    .on_disabled_hover_text(if in_diff_mode {
+                        "Realistic 2D is unavailable during Revision Diff"
+                    } else {
+                        "Load a board to enable Realistic 2D Preview"
+                    });
+                    if resp.clicked() {
                         self.render_mode = if is_realistic {
                             RenderMode::CamXRay
                         } else {

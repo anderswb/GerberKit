@@ -45,6 +45,7 @@ pub fn show_diff_layers_panel(
         if ui
             .add_enabled(has_linked, egui::Button::new("Linked").small())
             .on_hover_text("Show linked layer pairs only")
+            .on_disabled_hover_text("No linked layer pairs in this diff")
             .clicked()
         {
             session.solo_pair = None;
@@ -55,6 +56,7 @@ pub fn show_diff_layers_panel(
         if ui
             .add_enabled(has_changed, egui::Button::new("Changed").small())
             .on_hover_text("Show only layer pairs with detected changes")
+            .on_disabled_hover_text("No layer pairs have detected changes")
             .clicked()
         {
             session.solo_pair = None;
@@ -68,6 +70,7 @@ pub fn show_diff_layers_panel(
         }
         if ui
             .add_enabled(has_any_hidden, egui::Button::new("All").small())
+            .on_disabled_hover_text("All layer pairs are already visible")
             .clicked()
         {
             session.solo_pair = None;
@@ -77,6 +80,7 @@ pub fn show_diff_layers_panel(
         }
         if ui
             .add_enabled(has_any_visible, egui::Button::new("Off").small())
+            .on_disabled_hover_text("All layer pairs are already hidden")
             .clicked()
         {
             session.solo_pair = None;
@@ -87,6 +91,7 @@ pub fn show_diff_layers_panel(
         if ui
             .add_enabled(has_any_override, egui::Button::new("Reset Modes").small())
             .on_hover_text("Clear per-layer Old/New/Diff Only overrides")
+            .on_disabled_hover_text("No per-layer display overrides to reset")
             .clicked()
         {
             for st in &mut session.pair_states {
@@ -134,15 +139,48 @@ pub fn show_diff_layers_panel(
                         session.pair_states[idx].visible = !vis;
                     }
 
-                    // Solo toggle
-                    if ui
-                        .add_enabled(
-                            pair_count > 1 || is_solo,
-                            egui::Button::selectable(is_solo, "S"),
-                        )
-                        .on_hover_text("Solo this layer pair")
-                        .clicked()
-                    {
+                    // Solo toggle (crosshair icon matching Layers panel, JR-04)
+                    let solo_enabled = pair_count > 1 || is_solo;
+                    let solo_resp = ui
+                        .add_enabled_ui(solo_enabled, |ui| {
+                            let (srect, sresp) = ui
+                                .allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::click());
+                            if ui.is_rect_visible(srect) {
+                                if is_solo {
+                                    ui.painter().rect_filled(
+                                        srect,
+                                        egui::CornerRadius::same(3),
+                                        ui.visuals().selection.bg_fill,
+                                    );
+                                } else if sresp.hovered() {
+                                    ui.painter().rect_filled(
+                                        srect,
+                                        egui::CornerRadius::same(3),
+                                        ui.visuals().widgets.hovered.weak_bg_fill,
+                                    );
+                                }
+                                let col = if !solo_enabled {
+                                    ui.visuals().weak_text_color().gamma_multiply(0.5)
+                                } else if is_solo {
+                                    ui.visuals().selection.stroke.color
+                                } else if sresp.hovered() {
+                                    ui.visuals().strong_text_color()
+                                } else {
+                                    ui.visuals().text_color().gamma_multiply(0.82)
+                                };
+                                crate::widgets::paint_crosshair_icon(
+                                    ui.painter(),
+                                    srect.center(),
+                                    5.0,
+                                    col,
+                                );
+                            }
+                            sresp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Solo this layer pair")
+                        })
+                        .inner;
+                    if solo_resp.clicked() {
                         session.toggle_solo(idx);
                     }
 
@@ -245,8 +283,8 @@ pub fn show_diff_layers_panel(
                             ui.small(format!("New: {}", basename(&lb.source_filename)));
                             if pair.polarity_changed {
                                 ui.colored_label(
-                                    Color32::from_rgb(245, 158, 11),
-                                    "⚠ Polarity differs between Old and New",
+                                    crate::widgets::warning_amber(ui.visuals().dark_mode),
+                                    "[!] Polarity differs between Old and New",
                                 );
                             }
                             show_relink_combo(

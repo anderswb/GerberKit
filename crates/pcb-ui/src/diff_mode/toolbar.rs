@@ -8,23 +8,31 @@ use pcb_ir::Board;
 use pcb_render::{DiffPalette, DiffViewMode};
 
 use crate::config::{DisplayUnit, UnitsConfig};
-use crate::widgets::wheel_cycle_slice;
+use crate::widgets::{secondary_text_color, wheel_cycle_slice};
 
 use super::state::{DiffSessionState, DiffUiAction, SnapAlignState};
 
-/// Slim contextual Diff Controls bar rendered directly above the viewport.
+/// Slim contextual Diff Controls bar rendered in place of the standard top toolbar while Diff Mode is active.
 pub fn show_diff_controls_bar(
     ui: &mut egui::Ui,
     session: &mut DiffSessionState,
     board_old: &Board,
     units: &UnitsConfig,
+    seen_coach_mark: &mut bool,
+    coach_mark_dismissed: &mut bool,
 ) -> Vec<DiffUiAction> {
     let mut actions = Vec::new();
+    let dark = ui.visuals().dark_mode;
+    let sec_col = secondary_text_color(dark);
 
     ui.horizontal_wrapped(|ui| {
-        ui.strong("DIFF:");
+        // Boards: Old: <old_name> <> New: <new_name>
+        ui.strong(format!("Old: {}", board_old.name));
+        ui.colored_label(sec_col, "<>");
+        ui.strong(format!("New: {}", session.board_new.name));
+        ui.separator();
 
-        // Global view mode segmented selector: Old | New | Overlay | Diff Only
+        // View: Old | New | Overlay | Diff Only | Blink
         for &mode in DiffViewMode::ALL {
             let active = session.style.blink_override.is_none() && session.global_mode == mode;
             if ui
@@ -94,7 +102,6 @@ pub fn show_diff_controls_bar(
         ui.separator();
 
         // Visibility channel chips (colored swatch dot + crisp foreground text so active blue fill stays legible)
-        let dark = ui.visuals().dark_mode;
         let add_col = match session.style.palette {
             DiffPalette::ClassicRedGreen => Color32::from_rgb(0x22, 0xC5, 0x5E),
             DiffPalette::ColorblindBlueOrange => Color32::from_rgb(0x00, 0x72, 0xB2),
@@ -140,6 +147,7 @@ pub fn show_diff_controls_bar(
                 ),
             )
             .on_hover_text("Toggle Unchanged overlap in Overlay mode (Key 3)")
+            .on_disabled_hover_text("Switch to Overlay mode to toggle Unchanged overlap")
             .clicked()
         {
             session.style.show_unchanged = !session.style.show_unchanged;
@@ -159,6 +167,7 @@ pub fn show_diff_controls_bar(
         if ui
             .add_enabled(any_diff_view, egui::Button::selectable(cb, "Colorblind"))
             .on_hover_text("Toggle Colorblind-safe Blue/Orange palette")
+            .on_disabled_hover_text("Switch to Overlay or Diff Only to use diff color palettes")
             .clicked()
         {
             session.style.palette = if cb {
@@ -167,7 +176,6 @@ pub fn show_diff_controls_bar(
                 DiffPalette::ColorblindBlueOrange
             };
         }
-        let _ = dark;
 
         ui.separator();
 
@@ -276,6 +284,7 @@ pub fn show_diff_controls_bar(
         if ui
             .add_enabled(has_filtered_regions, egui::Button::new("< P").small())
             .on_hover_text("Previous change (P)")
+            .on_disabled_hover_text("No change regions match the current filter")
             .clicked()
         {
             actions.push(DiffUiAction::StepRegion(-1));
@@ -305,6 +314,7 @@ pub fn show_diff_controls_bar(
         if ui
             .add_enabled(has_filtered_regions, egui::Button::new("N >").small())
             .on_hover_text("Next change (N)")
+            .on_disabled_hover_text("No change regions match the current filter")
             .clicked()
         {
             actions.push(DiffUiAction::StepRegion(1));
@@ -328,6 +338,38 @@ pub fn show_diff_controls_bar(
         }
     });
 
+    if !*seen_coach_mark {
+        let tip_bg = if dark {
+            Color32::from_rgb(24, 34, 48)
+        } else {
+            Color32::from_rgb(235, 243, 252)
+        };
+        let tip_fg = if dark {
+            Color32::from_rgb(165, 215, 255)
+        } else {
+            Color32::from_rgb(16, 76, 145)
+        };
+        egui::Frame::NONE
+            .fill(tip_bg)
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(egui::CornerRadius::same(4))
+            .inner_margin(egui::Margin::symmetric(8, 3))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.colored_label(tip_fg, egui::RichText::new("Diff Tip:").strong());
+                    ui.label(
+                        "Overlay superimposes Old and New revisions; Diff Only isolates exact vector XOR changes. Press N / P to step through change regions.",
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add(egui::Button::new("Got it").small()).clicked() {
+                            *seen_coach_mark = true;
+                            *coach_mark_dismissed = true;
+                        }
+                    });
+                });
+            });
+    }
+
     if session.snap_align != SnapAlignState::Off {
         ui.horizontal(|ui| {
             let prompt = match session.snap_align {
@@ -339,7 +381,7 @@ pub fn show_diff_controls_bar(
                 }
                 SnapAlignState::Off => "",
             };
-            ui.colored_label(Color32::from_rgb(245, 190, 60), prompt);
+            ui.colored_label(crate::widgets::warning_amber(ui.visuals().dark_mode), prompt);
         });
     }
 
@@ -398,7 +440,9 @@ fn diff_channel_chip(
             );
             ui.painter().galley(text_pos, galley, text_col);
         }
-        resp.on_hover_text(tooltip)
+        resp.on_hover_text(tooltip).on_disabled_hover_text(
+            "Switch to Overlay or Diff Only to filter Added/Removed channels",
+        )
     })
     .inner
 }

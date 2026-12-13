@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use egui::{Color32, CornerRadius, Margin, RichText};
 use pcb_ir::{
     Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, FormatOrigin, Layer,
-    LayerDisplay, LayerId, LayerRole, Side,
+    LayerDisplay, LayerId, LayerRole, LayerSpan, Side,
 };
 
 use crate::config::UnitsConfig;
@@ -20,6 +20,7 @@ pub enum LayerGroup {
     TopSide,
     Copper,
     BottomSide,
+    OverlaysCompanions,
     Documentation,
 }
 
@@ -30,10 +31,7 @@ impl LayerGroup {
             | LayerRole::Outline { .. }
             | LayerRole::Cutout
             | LayerRole::VScore { .. } => Self::DrillsProfile,
-            LayerRole::Component {
-                side: Side::Top, ..
-            }
-            | LayerRole::Silkscreen {
+            LayerRole::Silkscreen {
                 side: Side::Top, ..
             }
             | LayerRole::Paste { side: Side::Top }
@@ -47,10 +45,8 @@ impl LayerGroup {
             | LayerRole::Paste { side: Side::Bottom }
             | LayerRole::Silkscreen {
                 side: Side::Bottom, ..
-            }
-            | LayerRole::Component {
-                side: Side::Bottom, ..
             } => Self::BottomSide,
+            LayerRole::Component { .. } => Self::OverlaysCompanions,
             LayerRole::Drawing(_) | LayerRole::KeepOut | LayerRole::Unknown => Self::Documentation,
         }
     }
@@ -61,6 +57,7 @@ impl LayerGroup {
             Self::TopSide => "TOP SIDE",
             Self::Copper => "COPPER",
             Self::BottomSide => "BOTTOM SIDE",
+            Self::OverlaysCompanions => "OVERLAYS & COMPANIONS",
             Self::Documentation => "DOCUMENTATION",
         }
     }
@@ -70,6 +67,7 @@ impl LayerGroup {
 #[derive(Debug)]
 pub enum LayerPanelAction {
     Solo(usize),
+    SoloAdjacent(usize),
     Preset(LayerPreset),
     OpenStackupEditor,
     Transform(usize),
@@ -90,6 +88,17 @@ pub enum LayerPreset {
     Off,
 }
 
+/// Format a drill [`LayerSpan`] for human-readable display (e.g. `L1–L8`, `L1–L2 Blind`).
+pub fn format_drill_span_label(span: LayerSpan, copper_count: usize) -> String {
+    let max_l = copper_count.max(2);
+    match span {
+        LayerSpan::ThroughHole => format!("L1–L{max_l}"),
+        LayerSpan::Blind { from, to } => format!("L{from}–L{to} Blind"),
+        LayerSpan::Buried { from, to } => format!("L{from}–L{to} Buried"),
+        LayerSpan::Backdrill { from, to } => format!("Backdrill L{from}–L{to}"),
+    }
+}
+
 /// Draw the pure-view collapsible Layers panel with quick presets, solo, color swatch,
 /// `NEG` / `Film` badges, `Edit Stackup…` shortcut, and click-to-expand read-only details.
 #[allow(clippy::too_many_arguments)]
@@ -100,15 +109,63 @@ pub fn show_layers_panel(
     expanded_layers: &mut Vec<bool>,
     collapsed_groups: &mut HashSet<LayerGroup>,
     solo_layer: Option<usize>,
+    compact_badges: &mut bool,
     component_refdes_visible: &mut HashSet<LayerId>,
     units: &UnitsConfig,
 ) -> Vec<LayerPanelAction> {
     let mut actions = Vec::new();
     expanded_layers.resize(board.layers.len(), false);
+    let copper_count = board
+        .layers
+        .iter()
+        .filter(|l| matches!(l.role, LayerRole::Copper { .. }))
+        .count()
+        .max(2);
 
     ui.horizontal(|ui| {
         ui.strong("Layers");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.menu_button("?", |ui| {
+                ui.set_min_width(240.0);
+                ui.strong("Layers Legend");
+                ui.separator();
+                egui::Grid::new("layers_legend_grid")
+                    .num_columns(2)
+                    .spacing([10.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.strong("Crosshair");
+                        ui.label("Solo layer (Alt+Click). Shift+Click for Solo + Adjacent.");
+                        ui.end_row();
+                        ui.strong("Film");
+                        ui.label("Invert negative solder mask to show resist film.");
+                        ui.end_row();
+                        ui.strong("INV");
+                        ui.label("Display polarity inverted (negative view).");
+                        ui.end_row();
+                        ui.strong("NEG");
+                        ui.label("Semantic negative copper plane.");
+                        ui.end_row();
+                        ui.strong("TF");
+                        ui.label("Per-layer offset/rotation/mirror transform applied.");
+                        ui.end_row();
+                        ui.strong("GBR / NC");
+                        ui.label(
+                            "Compact codes: Gerber (CU/SM/SS/SP/OL) & NC Drill (PTH/NPTH/ROU).",
+                        );
+                        ui.end_row();
+                    });
+            })
+            .response
+            .on_hover_text("Layers legend (Solo, Film, Invert & badge codes)");
+            if ui
+                .selectable_label(*compact_badges, "Badges")
+                .on_hover_text(
+                    "Toggle between human-readable role labels and compact GBR/NC badges",
+                )
+                .clicked()
+            {
+                *compact_badges = !*compact_badges;
+            }
             if icon_text_button(ui, Icon::SlidersHorizontal, 12.0, "Edit Stackup...", false)
                 .on_hover_text("Edit stackup order, layer roles, polarity & formats (Ctrl+Shift+I)")
                 .clicked()
@@ -222,6 +279,7 @@ pub fn show_layers_panel(
                             for disp in &mut layer_displays[start..end] {
                                 disp.visible = target;
                             }
+                            actions.push(LayerPanelAction::DisplayChanged);
                         }
                     });
                 });
@@ -283,25 +341,57 @@ pub fn show_layers_panel(
                             actions.push(LayerPanelAction::DisplayChanged);
                         }
 
-                        // Calmer Solo toggle ('S' button or Alt+Click on row)
-                        let solo_text = if is_solo {
-                            RichText::new("S")
-                                .size(11.0)
-                                .strong()
-                                .color(ui.visuals().selection.stroke.color)
-                        } else {
-                            RichText::new("S")
-                                .size(11.0)
-                                .color(ui.visuals().weak_text_color())
-                        };
-                        let solo_btn = ui
-                            .add_enabled(
-                                layer_count > 1 || is_solo,
-                                egui::Button::selectable(is_solo, solo_text),
-                            )
-                            .on_hover_text("Solo layer (Alt+Click)");
-                        if solo_btn.clicked() {
-                            actions.push(LayerPanelAction::Solo(idx));
+                        // Crisp high-contrast target/crosshair Solo button (Alt+Click / Shift+Click)
+                        let solo_enabled = layer_count > 1 || is_solo;
+                        let solo_resp = ui
+                            .add_enabled_ui(solo_enabled, |ui| {
+                                let (srect, sresp) = ui.allocate_exact_size(
+                                    egui::vec2(18.0, 18.0),
+                                    egui::Sense::click(),
+                                );
+                                if ui.is_rect_visible(srect) {
+                                    if is_solo {
+                                        ui.painter().rect_filled(
+                                            srect,
+                                            CornerRadius::same(4),
+                                            ui.visuals().selection.bg_fill.gamma_multiply(0.45),
+                                        );
+                                    } else if sresp.hovered() {
+                                        ui.painter().rect_filled(
+                                            srect,
+                                            CornerRadius::same(4),
+                                            ui.visuals().widgets.hovered.weak_bg_fill,
+                                        );
+                                    }
+                                    let col = if !solo_enabled {
+                                        ui.visuals().text_color().gamma_multiply(0.35)
+                                    } else if is_solo {
+                                        ui.visuals().selection.stroke.color
+                                    } else if sresp.hovered() {
+                                        ui.visuals().strong_text_color()
+                                    } else {
+                                        ui.visuals().text_color().gamma_multiply(0.82)
+                                    };
+                                    crate::widgets::paint_crosshair_icon(
+                                        ui.painter(),
+                                        srect.center(),
+                                        5.0,
+                                        col,
+                                    );
+                                }
+                                sresp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(
+                                        "Solo layer (Alt+Click) · Shift+Click for adjacent",
+                                    )
+                            })
+                            .inner;
+                        if solo_resp.clicked() {
+                            if ui.input(|i| i.modifiers.shift) {
+                                actions.push(LayerPanelAction::SoloAdjacent(idx));
+                            } else {
+                                actions.push(LayerPanelAction::Solo(idx));
+                            }
                         }
 
                         // Square 14x14 color picker swatch
@@ -329,16 +419,30 @@ pub fn show_layers_panel(
                             }
                         });
 
-                        // Fixed-width layer type indicator badge (e.g. `GBR CU L1`, `NC PTH`, `GBR DRL`)
-                        let type_badge = layer_type_badge(layer);
-                        ui.label(
-                            RichText::new(format!("{type_badge:<9}"))
-                                .monospace()
-                                .color(ui.visuals().strong_text_color()),
-                        )
-                        .on_hover_text(role_short_label(layer.role));
+                        // Human-readable role label by default, or compact GBR/NC badge when toggled
+                        if *compact_badges {
+                            let type_badge = layer_type_badge(layer);
+                            ui.label(
+                                RichText::new(format!("{type_badge:<9}"))
+                                    .monospace()
+                                    .color(ui.visuals().strong_text_color()),
+                            )
+                            .on_hover_text(human_role_label(layer, copper_count));
+                        } else {
+                            let role_lbl = human_role_label(layer, copper_count);
+                            ui.label(
+                                RichText::new(role_lbl)
+                                    .size(11.5)
+                                    .color(ui.visuals().strong_text_color()),
+                            )
+                            .on_hover_text(format!(
+                                "{} · {}",
+                                layer_type_badge(layer),
+                                layer.source_filename
+                            ));
+                        }
 
-                        // Layer name (click expands, Alt+Click solos, right-click opens layer menu)
+                        // Layer name (click expands, Alt+Click solos, Shift+Click solo+adjacent, right-click opens layer menu)
                         let name_resp = ui
                             .add(
                                 egui::Label::new(RichText::new(&layer.name).strong())
@@ -348,7 +452,10 @@ pub fn show_layers_panel(
                             .on_hover_text(&layer.source_filename);
                         if name_resp.clicked() {
                             actions.push(LayerPanelAction::SetActive(idx));
-                            if ui.input(|i| i.modifiers.alt) {
+                            let mods = ui.input(|i| i.modifiers);
+                            if mods.shift {
+                                actions.push(LayerPanelAction::SoloAdjacent(idx));
+                            } else if mods.alt {
                                 actions.push(LayerPanelAction::Solo(idx));
                             } else {
                                 expanded_layers[idx] = !expanded_layers[idx];
@@ -361,7 +468,7 @@ pub fn show_layers_panel(
                                 ui.close();
                             }
                             let inv_label = if disp.inverted {
-                                "✓ Invert Display (Negative)"
+                                "[x] Invert Display (Negative)"
                             } else {
                                 "Invert Display (Negative)"
                             };
@@ -415,6 +522,7 @@ pub fn show_layers_panel(
                                 .clicked()
                         {
                             disp.render_mask_film = !disp.render_mask_film;
+                            actions.push(LayerPanelAction::DisplayChanged);
                         }
                         if is_component {
                             let refdes_on = component_refdes_visible.contains(&layer.id);
@@ -464,10 +572,17 @@ pub fn show_layers_panel(
                                             ui.label(
                                                 RichText::new("Format").size(11.5).color(muted),
                                             );
+                                            let dialect = match layer.role {
+                                                LayerRole::Drill { .. } => {
+                                                    pcb_ir::FormatDialect::Excellon
+                                                }
+                                                _ => pcb_ir::FormatDialect::Gerber,
+                                            };
+                                            let fmt_label = fmt.unambiguous_label(dialect);
                                             let fmt_text = if origin == FormatOrigin::UserOverride {
-                                                format!("{} (Override)", fmt.short_label())
+                                                format!("{fmt_label} (Override)")
                                             } else {
-                                                fmt.short_label()
+                                                fmt_label
                                             };
                                             ui.label(
                                                 RichText::new(fmt_text)
@@ -499,10 +614,15 @@ pub fn show_layers_panel(
                                     ui.label(RichText::new("Opacity").size(11.5).color(muted));
                                     let slider_w = (card_inner_w - 118.0).clamp(60.0, 180.0);
                                     ui.spacing_mut().slider_width = slider_w;
-                                    ui.add(
-                                        egui::Slider::new(&mut disp.opacity, 0.0..=1.0)
-                                            .show_value(true),
-                                    );
+                                    if ui
+                                        .add(
+                                            egui::Slider::new(&mut disp.opacity, 0.0..=1.0)
+                                                .show_value(true),
+                                        )
+                                        .changed()
+                                    {
+                                        actions.push(LayerPanelAction::DisplayChanged);
+                                    }
                                 });
                             });
                     }
@@ -597,6 +717,7 @@ pub fn apply_layer_preset(board: &Board, layer_displays: &mut [LayerDisplay], pr
                         ..
                     }
                     | LayerRole::Outline { .. }
+                    | LayerRole::Cutout
                     | LayerRole::Drill { .. }
             ),
             LayerPreset::Bottom => matches!(
@@ -616,6 +737,7 @@ pub fn apply_layer_preset(board: &Board, layer_displays: &mut [LayerDisplay], pr
                         ..
                     }
                     | LayerRole::Outline { .. }
+                    | LayerRole::Cutout
                     | LayerRole::Drill { .. }
             ),
             LayerPreset::Copper => matches!(
@@ -685,5 +807,57 @@ fn layer_type_badge(layer: &Layer) -> String {
         LayerRole::Cutout => "CUT".into(),
         LayerRole::KeepOut => "KO".into(),
         LayerRole::Unknown => "?".into(),
+    }
+}
+
+fn human_role_label(layer: &Layer, copper_count: usize) -> String {
+    match layer.role {
+        LayerRole::Copper { index, .. } => format!("Copper · L{index}"),
+        LayerRole::Outline { .. } => "Outline".into(),
+        LayerRole::Cutout => "Cutout".into(),
+        LayerRole::KeepOut => "Keep-Out".into(),
+        LayerRole::Silkscreen {
+            side: Side::Top, ..
+        } => "Silkscreen · Top".into(),
+        LayerRole::Silkscreen {
+            side: Side::Bottom, ..
+        } => "Silkscreen · Bot".into(),
+        LayerRole::SolderMask {
+            side: Side::Top, ..
+        } => "Solder Mask · Top".into(),
+        LayerRole::SolderMask {
+            side: Side::Bottom, ..
+        } => "Solder Mask · Bot".into(),
+        LayerRole::Paste { side: Side::Top } => "Paste · Top".into(),
+        LayerRole::Paste { side: Side::Bottom } => "Paste · Bot".into(),
+        LayerRole::VScore { .. } => "V-Score".into(),
+        LayerRole::Drawing(DrawingKind::DrillMap) => "Drill Map".into(),
+        LayerRole::Drawing(DrawingKind::Assembly) => "Assembly".into(),
+        LayerRole::Drawing(DrawingKind::Fabrication) => "Fabrication".into(),
+        LayerRole::Drawing(DrawingKind::Mechanical) => "Mechanical".into(),
+        LayerRole::Drawing(_) => "Drawing".into(),
+        LayerRole::Component {
+            side: Side::Top, ..
+        } => "Components · Top".into(),
+        LayerRole::Component {
+            side: Side::Bottom, ..
+        } => "Components · Bot".into(),
+        LayerRole::Drill {
+            plated,
+            mixed_plating,
+            span,
+            kind,
+            ..
+        } => {
+            let span_str = format_drill_span_label(span, copper_count);
+            let kind_str = match kind {
+                DrillLayerKind::Rout => "Rout",
+                _ if mixed_plating => "Drill · Mixed",
+                _ if plated => "Drill · PTH",
+                _ => "Drill · NPTH",
+            };
+            format!("{kind_str} ({span_str})")
+        }
+        LayerRole::Unknown => "Other".into(),
     }
 }

@@ -65,6 +65,13 @@ pub(super) fn show_review_table(
         .map(|(i, _)| i)
         .collect();
 
+    let copper_count = plan
+        .files
+        .iter()
+        .filter(|f| f.include && matches!(f.role, LayerRole::Copper { .. }))
+        .count()
+        .max(2);
+
     let dark = ui.visuals().dark_mode;
     let amber = warning_amber(dark);
     let panel_bg = ui.visuals().panel_fill;
@@ -103,6 +110,9 @@ pub(super) fn show_review_table(
                         .on_hover_text("Detected CAM file format (Gerber, NC Drill, NC Rout).");
                     ui.strong("Layer Role").on_hover_text(
                         "Physical PCB layer role used for stackup, colors, and Realistic 2D.",
+                    );
+                    ui.strong("Span").on_hover_text(
+                        "Drill layer span (e.g. L1–L8 Through-Hole, Blind, Buried, or Backdrill).",
                     );
                     if is_diff_mode {
                         ui.strong("Compare With (Old Layer)").on_hover_text(
@@ -214,6 +224,15 @@ pub(super) fn show_review_table(
                         );
                         if file.role != prev_role {
                             file.detection_source = DetectionSource::UserOverride;
+                        }
+
+                        // Drill Span column (CAM-05)
+                        if let LayerRole::Drill { span, .. } = file.role {
+                            let span_lbl =
+                                crate::panels::format_drill_span_label(span, copper_count);
+                            ui.label(span_lbl);
+                        } else {
+                            secondary_label(ui, "—");
                         }
 
                         // Compare With (Old Layer) dropdown when in Diff mode

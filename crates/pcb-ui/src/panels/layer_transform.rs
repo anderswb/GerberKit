@@ -62,223 +62,207 @@ pub fn show_layer_transform_dialog(
         .map(|l| l.name.as_str())
         .unwrap_or("Layer");
 
-    let modal = egui::Modal::new(egui::Id::unique("layer_transform_modal")).show(ctx, |ui| {
-        ui.set_min_width(380.0);
-        ui.set_max_width(440.0);
+    let modal =
+        crate::widgets::app_modal(egui::Id::unique("layer_transform_modal")).show(ctx, |ui| {
+            ui.set_min_width(380.0);
+            ui.set_max_width(440.0);
 
-        ui.horizontal(|ui| {
-            ui.strong(RichText::new("Layer Transform").size(15.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new("×").frame(false)).clicked() {
-                    action = Some(LayerTransformAction::Cancel);
-                }
+            ui.horizontal(|ui| {
+                ui.strong(RichText::new("Layer Transform").size(15.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new("×").frame(false)).clicked() {
+                        action = Some(LayerTransformAction::Cancel);
+                    }
+                });
             });
-        });
-        let secondary = if ui.visuals().dark_mode {
-            Color32::from_rgb(195, 200, 210)
-        } else {
-            Color32::from_rgb(65, 70, 80)
-        };
-        ui.label(RichText::new(format!("Target: {layer_name}")).color(secondary));
-        ui.separator();
+            let secondary = if ui.visuals().dark_mode {
+                Color32::from_rgb(195, 200, 210)
+            } else {
+                Color32::from_rgb(65, 70, 80)
+            };
+            ui.label(RichText::new(format!("Target: {layer_name}")).color(secondary));
+            ui.separator();
 
-        let prev_draft = state.draft;
-        let prev_scope = state.scope;
+            let prev_draft = state.draft;
+            let prev_scope = state.scope;
 
-        let u_suffix = units.suffix();
-        let u_decimals = units.decimals();
-        let step_speed = match units.primary {
-            DisplayUnit::Mm => 0.05,
-            DisplayUnit::Mil => 1.0,
-            DisplayUnit::Inch => 0.002,
-        };
+            let u_suffix = units.suffix();
+            let u_decimals = units.decimals();
+            let step_speed = match units.primary {
+                DisplayUnit::Mm => 0.05,
+                DisplayUnit::Mil => 1.0,
+                DisplayUnit::Inch => 0.002,
+            };
 
-        egui::Grid::new("layer_transform_grid")
-            .num_columns(2)
-            .min_col_width(115.0)
-            .spacing([12.0, 8.0])
-            .show(ui, |ui| {
-                // Scope
-                ui.label("Scope:");
-                ui.horizontal(|ui| {
-                    ui.radio_value(
-                        &mut state.scope,
-                        TransformScope::ActiveLayer,
-                        "Active Layer",
-                    );
-                    ui.radio_value(
-                        &mut state.scope,
-                        TransformScope::AllVisibleLayers,
-                        "All Visible Layers",
-                    );
-                });
-                ui.end_row();
-
-                // Translate X / Y
-                ui.label(format!("Translate ({u_suffix}):"));
-                ui.horizontal(|ui| {
-                    let mut tx = units.nm_to_display(state.draft.translate_nm.x);
-                    let mut ty = units.nm_to_display(state.draft.translate_nm.y);
-                    ui.label("X");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut tx)
-                                .speed(step_speed)
-                                .fixed_decimals(u_decimals),
-                        )
-                        .changed()
-                    {
-                        state.draft.translate_nm.x = units.display_to_nm(tx);
-                    }
-                    ui.label("Y");
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut ty)
-                                .speed(step_speed)
-                                .fixed_decimals(u_decimals),
-                        )
-                        .changed()
-                    {
-                        state.draft.translate_nm.y = units.display_to_nm(ty);
-                    }
-                });
-                ui.end_row();
-
-                // Rotate presets + free angle
-                ui.label("Rotate (CCW):");
-                ui.vertical(|ui| {
+            egui::Grid::new("layer_transform_grid")
+                .num_columns(2)
+                .min_col_width(115.0)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    // Scope
+                    ui.label("Scope:");
                     ui.horizontal(|ui| {
-                        for (lbl, udeg) in [
-                            ("0°", 0),
-                            ("90°", 90_000_000),
-                            ("180°", 180_000_000),
-                            ("270°", 270_000_000),
-                        ] {
-                            let selected =
-                                state.draft.rotation_udeg.rem_euclid(360_000_000) == udeg;
-                            if ui
-                                .add(egui::Button::new(lbl).selected(selected).small())
-                                .clicked()
-                            {
-                                state.draft.rotation_udeg = udeg;
-                            }
-                        }
+                        ui.radio_value(
+                            &mut state.scope,
+                            TransformScope::ActiveLayer,
+                            "Active Layer",
+                        );
+                        ui.radio_value(
+                            &mut state.scope,
+                            TransformScope::AllVisibleLayers,
+                            "All Visible Layers",
+                        );
                     });
-                    ui.horizontal(|ui| {
-                        let mut deg = (state.draft.rotation_udeg as f64) / 1_000_000.0;
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut deg)
-                                    .speed(0.5)
-                                    .range(-360.0..=360.0)
-                                    .suffix("°")
-                                    .fixed_decimals(2),
-                            )
-                            .changed()
-                        {
-                            state.draft.rotation_udeg = (deg * 1_000_000.0).round() as i32;
-                        }
-                    });
-                });
-                ui.end_row();
+                    ui.end_row();
 
-                // Mirror toggles
-                ui.label("Mirror:");
-                ui.horizontal(|ui| {
-                    let mut mx = matches!(state.draft.mirror, MirrorMode::X | MirrorMode::XY);
-                    let mut my = matches!(state.draft.mirror, MirrorMode::Y | MirrorMode::XY);
-                    if ui.checkbox(&mut mx, "Mirror X").changed()
-                        | ui.checkbox(&mut my, "Mirror Y").changed()
-                    {
-                        state.draft.mirror = match (mx, my) {
-                            (false, false) => MirrorMode::None,
-                            (true, false) => MirrorMode::X,
-                            (false, true) => MirrorMode::Y,
-                            (true, true) => MirrorMode::XY,
-                        };
-                    }
-                });
-                ui.end_row();
-
-                // Scale X / Y + Lock X/Y
-                ui.label("Scale:");
-                ui.vertical(|ui| {
+                    // Translate X / Y
+                    ui.label(format!("Translate ({u_suffix}):"));
                     ui.horizontal(|ui| {
+                        let mut tx = units.nm_to_display(state.draft.translate_nm.x);
+                        let mut ty = units.nm_to_display(state.draft.translate_nm.y);
                         ui.label("X");
                         if ui
                             .add(
-                                egui::DragValue::new(&mut state.draft.scale_x)
-                                    .speed(0.01)
-                                    .range(0.001..=1000.0)
-                                    .fixed_decimals(4),
+                                egui::DragValue::new(&mut tx)
+                                    .speed(step_speed)
+                                    .fixed_decimals(u_decimals),
                             )
                             .changed()
-                            && state.lock_xy_scale
                         {
-                            state.draft.scale_y = state.draft.scale_x;
+                            state.draft.translate_nm.x = units.display_to_nm(tx);
                         }
                         ui.label("Y");
                         if ui
                             .add(
-                                egui::DragValue::new(&mut state.draft.scale_y)
-                                    .speed(0.01)
-                                    .range(0.001..=1000.0)
-                                    .fixed_decimals(4),
+                                egui::DragValue::new(&mut ty)
+                                    .speed(step_speed)
+                                    .fixed_decimals(u_decimals),
                             )
                             .changed()
-                            && state.lock_xy_scale
                         {
-                            state.draft.scale_x = state.draft.scale_y;
+                            state.draft.translate_nm.y = units.display_to_nm(ty);
                         }
                     });
-                    if ui.checkbox(&mut state.lock_xy_scale, "Lock X/Y").changed()
-                        && state.lock_xy_scale
-                    {
-                        state.draft.scale_y = state.draft.scale_x;
+                    ui.end_row();
+
+                    // Rotate presets + free angle
+                    ui.label("Rotate (CCW):");
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            for (lbl, udeg) in [
+                                ("0°", 0),
+                                ("90°", 90_000_000),
+                                ("180°", 180_000_000),
+                                ("270°", 270_000_000),
+                            ] {
+                                let selected =
+                                    state.draft.rotation_udeg.rem_euclid(360_000_000) == udeg;
+                                if ui
+                                    .add(egui::Button::new(lbl).selected(selected).small())
+                                    .clicked()
+                                {
+                                    state.draft.rotation_udeg = udeg;
+                                }
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            let mut deg = (state.draft.rotation_udeg as f64) / 1_000_000.0;
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut deg)
+                                        .speed(0.5)
+                                        .range(-360.0..=360.0)
+                                        .suffix("°")
+                                        .fixed_decimals(2),
+                                )
+                                .changed()
+                            {
+                                state.draft.rotation_udeg = (deg * 1_000_000.0).round() as i32;
+                            }
+                        });
+                    });
+                    ui.end_row();
+
+                    // Mirror toggles
+                    ui.label("Mirror:");
+                    ui.horizontal(|ui| {
+                        let mut mx = matches!(state.draft.mirror, MirrorMode::X | MirrorMode::XY);
+                        let mut my = matches!(state.draft.mirror, MirrorMode::Y | MirrorMode::XY);
+                        if ui.checkbox(&mut mx, "Mirror X").changed()
+                            | ui.checkbox(&mut my, "Mirror Y").changed()
+                        {
+                            state.draft.mirror = match (mx, my) {
+                                (false, false) => MirrorMode::None,
+                                (true, false) => MirrorMode::X,
+                                (false, true) => MirrorMode::Y,
+                                (true, true) => MirrorMode::XY,
+                            };
+                        }
+                    });
+                    ui.end_row();
+
+                    // Scale X / Y + Lock X/Y
+                    ui.label("Scale:");
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("X");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut state.draft.scale_x)
+                                        .speed(0.01)
+                                        .range(0.001..=1000.0)
+                                        .fixed_decimals(4),
+                                )
+                                .changed()
+                                && state.lock_xy_scale
+                            {
+                                state.draft.scale_y = state.draft.scale_x;
+                            }
+                            ui.label("Y");
+                            if ui
+                                .add(
+                                    egui::DragValue::new(&mut state.draft.scale_y)
+                                        .speed(0.01)
+                                        .range(0.001..=1000.0)
+                                        .fixed_decimals(4),
+                                )
+                                .changed()
+                                && state.lock_xy_scale
+                            {
+                                state.draft.scale_x = state.draft.scale_y;
+                            }
+                        });
+                        if ui.checkbox(&mut state.lock_xy_scale, "Lock X/Y").changed()
+                            && state.lock_xy_scale
+                        {
+                            state.draft.scale_y = state.draft.scale_x;
+                        }
+                    });
+                    ui.end_row();
+                });
+
+            if (state.draft != prev_draft || state.scope != prev_scope) && action.is_none() {
+                action = Some(LayerTransformAction::LivePreview);
+            }
+
+            ui.add_space(6.0);
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui.button("Reset").clicked() {
+                    state.draft = LayerTransform::default();
+                    action = Some(LayerTransformAction::Reset);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let apply_clicked = crate::widgets::primary_button(ui, "Apply").clicked();
+                    if apply_clicked {
+                        action = Some(LayerTransformAction::Apply);
+                    }
+                    if ui.button("Cancel").clicked() {
+                        action = Some(LayerTransformAction::Cancel);
                     }
                 });
-                ui.end_row();
-            });
-
-        if (state.draft != prev_draft || state.scope != prev_scope) && action.is_none() {
-            action = Some(LayerTransformAction::LivePreview);
-        }
-
-        ui.add_space(6.0);
-        ui.separator();
-        ui.horizontal(|ui| {
-            if ui.button("Reset").clicked() {
-                state.draft = LayerTransform::default();
-                action = Some(LayerTransformAction::Reset);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Primary CTA without hover size jump
-                let apply_clicked = ui
-                    .scope(|ui| {
-                        let vis = ui.visuals_mut();
-                        vis.widgets.hovered.expansion = 0.0;
-                        vis.widgets.active.expansion = 0.0;
-                        let fill = vis.selection.bg_fill;
-                        let stroke = vis.selection.stroke;
-                        ui.add(
-                            egui::Button::new(
-                                RichText::new("Apply").strong().color(Color32::WHITE),
-                            )
-                            .fill(fill)
-                            .stroke(stroke),
-                        )
-                        .clicked()
-                    })
-                    .inner;
-                if apply_clicked {
-                    action = Some(LayerTransformAction::Apply);
-                }
-                if ui.button("Cancel").clicked() {
-                    action = Some(LayerTransformAction::Cancel);
-                }
             });
         });
-    });
 
     if modal.should_close() && action.is_none() {
         action = Some(LayerTransformAction::Cancel);

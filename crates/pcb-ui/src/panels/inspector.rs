@@ -2,22 +2,36 @@
 //! X2/X3 metadata, and spatial IPC-D-356 netlist cross-referencing.
 
 use egui::{Color32, CornerRadius, Margin, RichText};
+use pcb_drc::{PreflightReport, PreflightSeverity};
 use pcb_geom::{NetlistSpatialIndex, center_to_center_distance, compute_primitive_bbox};
 use pcb_ir::{
-    ApertureShape, BBoxNm, Board, CapStyle, LayerDisplay, LayerSpan, MountType, NetKind, NetRef,
-    PointNm, Polarity, PrimitiveKind, ResolvedLayer,
+    ApertureShape, BBoxNm, Board, CapStyle, ContourSegment, LayerDisplay, LayerSpan, MountType,
+    NetKind, NetRef, PointNm, Polarity, PrimitiveKind, ResolvedLayer,
 };
 
 use crate::component::resolve_component_selection;
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
+use crate::widgets::secondary_text_color;
+
+/// Unified selection state synced across Canvas, Nets panel, Pre-Flight drawer, and Inspector (`CAM-11`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ActiveSelection {
+    #[default]
+    None,
+    Primitive(usize, usize),
+    Multi(Vec<(usize, usize)>),
+    Net(u32),
+    PreflightFinding(usize),
+}
 
 /// Action returned by [`show_inspector_panel`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InspectorAction {
     CycleOverlap(isize),
     SelectNet(u32),
+    JumpToPoint(PointNm),
     CopyAll,
     CopyValue { text: String, label: String },
     AlignToSelection,
@@ -25,7 +39,7 @@ pub enum InspectorAction {
 
 /// Draw the right-hand Feature Inspector dock with `1 / N` overlap pager, `Copy All`,
 /// aligned property cards, right-click copy menus, X2/X3 metadata, multi-selection aggregate view,
-/// center-to-center distance card, and IPC-D-356 netlist lookup.
+/// center-to-center distance card, unified Net / Pre-Flight selection views, and IPC-D-356 netlist lookup.
 #[allow(clippy::too_many_arguments)]
 pub fn show_inspector_panel(
     ui: &mut egui::Ui,
@@ -34,6 +48,8 @@ pub fn show_inspector_panel(
     overlap_stack: &[(usize, usize)],
     overlap_index: usize,
     multi_selection: &[(usize, usize)],
+    active_selection: &ActiveSelection,
+    preflight_report: Option<&PreflightReport>,
     netlist_index: Option<&NetlistSpatialIndex>,
     units: &UnitsConfig,
 ) -> Option<InspectorAction> {
@@ -83,15 +99,38 @@ pub fn show_inspector_panel(
     });
     ui.separator();
 
-    if let Some(board) = board
-        && multi_selection.len() > 1
-    {
+    let Some(board) = board else {
+        ui.add_space(6.0);
+        ui.colored_label(
+            secondary_text_color(ui.visuals().dark_mode),
+            "No board loaded.",
+        );
+        return action;
+    };
+
+    if multi_selection.len() > 1 {
         show_multi_selection_inspector(ui, board, multi_selection, units, &mut action);
         return action;
     }
 
-    let (Some(board), Some(&(layer_idx, prim_idx))) = (board, overlap_stack.get(overlap_index))
-    else {
+    // Unified Net or Pre-Flight Finding inspector views when no primitive is overriding
+    match *active_selection {
+        ActiveSelection::Net(net_idx) if overlap_stack.is_empty() => {
+            show_net_selection_inspector(ui, board, net_idx, units, &mut action);
+            return action;
+        }
+        ActiveSelection::PreflightFinding(row_idx) if overlap_stack.is_empty() => {
+            if let Some(report) = preflight_report
+                && let Some(finding) = report.findings.get(row_idx)
+            {
+                show_preflight_finding_inspector(ui, finding, units, &mut action);
+                return action;
+            }
+        }
+        _ => {}
+    }
+
+    let Some(&(layer_idx, prim_idx)) = overlap_stack.get(overlap_index) else {
         ui.add_space(6.0);
         ui.label(
             "Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata. Hold Shift+Drag to box-select multiple objects.",
@@ -215,18 +254,26 @@ pub fn show_inspector_panel(
             // ── IPC-D-356 Logical Netlist Cross-Reference ─────────────────────────
             show_ipc356_section(ui, board, layer, prim, netlist_index, units, &mut action);
 
-            // ── Footer (Polarity & Draw Order) ────────────────────────────────────
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.label(format!(
-                    "Polarity: {} · Draw #{}",
-                    match prim.polarity {
-                        Polarity::Dark => "Dark",
-                        Polarity::Clear => "Clear",
-                    },
-                    prim.draw_order
-                ));
-            });
+            // ── Collapsible Advanced Row (Draw order, Layer ID, Legacy %LN) ───────
+            ui.add_space(8.0);
+            egui::CollapsingHeader::new("Advanced")
+                .default_open(false)
+                .show(ui, |ui| {
+                    kv_grid(ui, "inspector_advanced_grid", |ui| {
+                        kv_text_row(
+                            ui,
+                            "Draw Order",
+                            &format!("#{}", prim.draw_order),
+                            &mut action,
+                        );
+                        if let Some(leg) = &layer.legacy_meta
+                            && !leg.level_names.is_empty()
+                        {
+                            let joined = leg.level_names.join(", ");
+                            kv_text_row(ui, "Level (%LN)", &joined, &mut action);
+                        }
+                    });
+                });
             ui.add_space(4.0);
         });
 
@@ -345,6 +392,11 @@ fn show_raw_primitive_sections(
                     kv_text_row(ui, "Aperture", &d_code, action);
                     let shape_s = aperture_summary(&ap.shape, units);
                     kv_text_row(ui, "Shape", &shape_s, action);
+                    if let ApertureShape::Macro(mac) = &ap.shape {
+                        let tpl_name = board.interner.resolve(mac.template_name).unwrap_or("Macro");
+                        kv_text_row(ui, "Template", tpl_name, action);
+                        kv_text_row(ui, "Macro Polys", &mac.polygons.len().to_string(), action);
+                    }
                 }
                 if !transform.is_identity() {
                     let t_str = format!(
@@ -373,19 +425,51 @@ fn show_raw_primitive_sections(
                 start,
                 end,
                 center,
+                clockwise,
+                full_circle,
                 width_nm,
-                ..
             } => {
                 kv_dim_row(ui, "Width", *width_nm, units, action);
                 let r = (((start.x - center.x) as f64).hypot((start.y - center.y) as f64)).round()
                     as i64;
                 kv_dim_row(ui, "Radius", r, units, action);
+                let a0 = ((start.y - center.y) as f64)
+                    .atan2((start.x - center.x) as f64)
+                    .to_degrees();
+                let a1 = ((end.y - center.y) as f64)
+                    .atan2((end.x - center.x) as f64)
+                    .to_degrees();
+                let norm = |deg: f64| deg.rem_euclid(360.0);
+                let start_deg = norm(a0);
+                let end_deg = norm(a1);
+                let sweep_deg = if *full_circle {
+                    360.0
+                } else {
+                    let raw = if *clockwise {
+                        start_deg - end_deg
+                    } else {
+                        end_deg - start_deg
+                    };
+                    let s = raw.rem_euclid(360.0);
+                    if s < 1e-6 { 360.0 } else { s }
+                };
+                kv_text_row(
+                    ui,
+                    "Direction",
+                    if *clockwise { "CW" } else { "CCW" },
+                    action,
+                );
+                kv_text_row(ui, "Start Angle", &format!("{start_deg:.2}°"), action);
+                kv_text_row(ui, "End Angle", &format!("{end_deg:.2}°"), action);
+                kv_text_row(ui, "Sweep Angle", &format!("{sweep_deg:.2}°"), action);
                 kv_point_row(ui, "Center", *center, units, action);
                 kv_point_row(ui, "Start", *start, units, action);
                 kv_point_row(ui, "End", *end, units, action);
             }
             PrimitiveKind::Region { contours } => {
+                let total_verts: usize = contours.iter().map(|c| c.segments.len()).sum();
                 kv_text_row(ui, "Contours", &contours.len().to_string(), action);
+                kv_text_row(ui, "Vertices", &total_verts.to_string(), action);
                 if let Some(bb) = pcb_geom::compute_primitive_bbox(prim, layer) {
                     kv_dim_row(ui, "Width", bb.width() as i64, units, action);
                     kv_dim_row(ui, "Height", bb.height() as i64, units, action);
@@ -430,6 +514,10 @@ fn show_raw_primitive_sections(
                 ..
             } => {
                 kv_dim_row(ui, "Slot Width", *width_nm, units, action);
+                let c2c_nm = slot_path_length_nm(path);
+                let overall_nm = c2c_nm.saturating_add(*width_nm);
+                kv_dim_row(ui, "Length (C-to-C)", c2c_nm, units, action);
+                kv_dim_row(ui, "Length (Overall)", overall_nm, units, action);
                 kv_text_row(ui, "Segments", &path.len().to_string(), action);
                 if let Some(t) = tool_number {
                     let tool = format!("T{t:02}");
@@ -471,6 +559,88 @@ fn show_raw_primitive_sections(
                 kv_text_row(ui, "Transform", &t_str, action);
             }
         });
+
+        // Polarity row inside Geometry card (UX-11) with explanatory tooltip
+        kv_grid(ui, "inspector_geom_polarity_grid", |ui| {
+            ui.label("Polarity")
+                .on_hover_text("Dark adds material; Clear erases underlying material in the layer");
+            let pol_str = match prim.polarity {
+                Polarity::Dark => "Dark",
+                Polarity::Clear => "Clear",
+            };
+            ui.label(pol_str)
+                .on_hover_text("Dark adds material; Clear erases underlying material in the layer");
+            ui.end_row();
+            if let Some(leg) = &layer.legacy_meta
+                && let Some(first_ln) = leg.level_names.first()
+            {
+                kv_text_row(ui, "Level (%LN)", first_ln, action);
+            }
+        });
+
+        // Expandable Region vertex list (#100)
+        if let PrimitiveKind::Region { contours } = &prim.kind {
+            let verts: Vec<PointNm> = contours
+                .iter()
+                .flat_map(|c| {
+                    c.segments.iter().map(|s| match *s {
+                        ContourSegment::Line { start, .. } | ContourSegment::Arc { start, .. } => {
+                            start
+                        }
+                    })
+                })
+                .collect();
+            if !verts.is_empty() {
+                ui.add_space(4.0);
+                egui::CollapsingHeader::new(format!("Vertex Coordinates ({})", verts.len()))
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(140.0)
+                            .scroll_bar_visibility(
+                                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                            )
+                            .show(ui, |ui| {
+                                for (i, &pt) in verts.iter().take(128).enumerate() {
+                                    ui.monospace(format!("#{i}: {}", units.format_point(pt)));
+                                }
+                                if verts.len() > 128 {
+                                    ui.colored_label(
+                                        secondary_text_color(ui.visuals().dark_mode),
+                                        format!("... +{} more vertices", verts.len() - 128),
+                                    );
+                                }
+                            });
+                    });
+            }
+        }
+
+        // Expandable Macro primitive breakdown (#100)
+        if let PrimitiveKind::Flash { aperture_id, .. } = &prim.kind
+            && let Some(ap) = layer.apertures.get(aperture_id.0 as usize)
+            && let ApertureShape::Macro(mac) = &ap.shape
+            && !mac.polygons.is_empty()
+        {
+            ui.add_space(4.0);
+            egui::CollapsingHeader::new(format!("Macro Primitives ({})", mac.polygons.len()))
+                .default_open(false)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(120.0)
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        )
+                        .show(ui, |ui| {
+                            for (i, poly) in mac.polygons.iter().take(64).enumerate() {
+                                ui.monospace(format!(
+                                    "Poly #{i}: {} outer pts, {} hole(s)",
+                                    poly.outer.len(),
+                                    poly.holes.len()
+                                ));
+                            }
+                        });
+                });
+        }
     });
 
     // ── Gerber X2 / X3 Metadata Card ──────────────────────────────────────────
@@ -658,19 +828,25 @@ fn show_ipc356_section(
 
             if let Some(first_pt) = ps.points.first() {
                 let access = format_resolved_layer(first_pt.resolved_layer);
-                kv_text_row(ui, "Access", &access, action);
+                ui.label("Access")
+                    .on_hover_text("Which side a bed-of-nails test probe can contact");
+                ui.label(&access)
+                    .on_hover_text("Which side a bed-of-nails test probe can contact");
+                ui.end_row();
 
-                let mask_base = match first_pt.solder_mask_open {
-                    Some(true) => "Mask Open",
-                    Some(false) => "Tented / Masked",
-                    None => "Unknown",
+                let (mask_base, mask_tip) = match first_pt.solder_mask_open {
+                    Some(true) => ("Mask Open", "Solder mask opening exposes copper/pad"),
+                    Some(false) => ("Tented / Masked", "Via covered by solder mask"),
+                    None => ("Unknown", "Solder mask state not specified in IPC-356"),
                 };
                 let mask_text = if ps.is_midpoint {
                     format!("{mask_base} · Midpoint")
                 } else {
                     mask_base.to_owned()
                 };
-                kv_text_row(ui, "Mask", &mask_text, action);
+                ui.label("Mask").on_hover_text(mask_tip);
+                ui.label(&mask_text).on_hover_text(mask_tip);
+                ui.end_row();
             }
 
             if let Some(h) = ps.hole {
@@ -704,11 +880,7 @@ fn show_ipc356_section(
             })
         {
             ui.add_space(6.0);
-            let warn_col = if ui.visuals().dark_mode {
-                Color32::from_rgb(255, 190, 70)
-            } else {
-                Color32::from_rgb(185, 95, 0)
-            };
+            let warn_col = crate::widgets::warning_amber(ui.visuals().dark_mode);
             ui.colored_label(warn_col, "Warning: Gerber X2 net differs from IPC-356");
         }
     });
@@ -1369,6 +1541,193 @@ fn show_multi_selection_inspector(
                     };
                     kv_text_row(ui, "Distinct Nets", &nets_str, action);
                 });
+            });
+        });
+}
+
+fn slot_path_length_nm(path: &[ContourSegment]) -> i64 {
+    let mut total = 0.0f64;
+    for seg in path {
+        match *seg {
+            ContourSegment::Line { start, end } => {
+                total += ((end.x - start.x) as f64).hypot((end.y - start.y) as f64);
+            }
+            ContourSegment::Arc {
+                start,
+                end,
+                center,
+                clockwise,
+                full_circle,
+            } => {
+                let r = ((start.x - center.x) as f64).hypot((start.y - center.y) as f64);
+                if full_circle {
+                    total += std::f64::consts::TAU * r;
+                } else {
+                    let a0 = ((start.y - center.y) as f64).atan2((start.x - center.x) as f64);
+                    let a1 = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
+                    let mut sweep = if clockwise { a0 - a1 } else { a1 - a0 };
+                    if sweep <= 0.0 {
+                        sweep += std::f64::consts::TAU;
+                    }
+                    total += sweep * r;
+                }
+            }
+        }
+    }
+    total.round() as i64
+}
+
+fn show_net_selection_inspector(
+    ui: &mut egui::Ui,
+    board: &Board,
+    net_idx: u32,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let Some(nl) = &board.netlist else {
+        return;
+    };
+    let Some(net) = nl.nets.get(net_idx as usize) else {
+        return;
+    };
+    let net_name = board.interner.resolve(net.name).unwrap_or("?");
+    let vias = net
+        .padstack_indices
+        .iter()
+        .filter(|&&pi| nl.padstacks.get(pi as usize).is_some_and(|p| p.is_via))
+        .count();
+    let pins = net.padstack_indices.len().saturating_sub(vias);
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            inspector_card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(net_name).size(15.0).strong());
+                    badge_pill(ui, "Net");
+                });
+                ui.add_space(2.0);
+                ui.label(format!("{pins} pins · {vias} vias"));
+            });
+
+            section_eyebrow(ui, "NET SUMMARY");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_net_summary_grid", |ui| {
+                    kv_text_row(ui, "Name", net_name, action);
+                    kv_text_row(ui, "Pins", &pins.to_string(), action);
+                    kv_text_row(ui, "Vias", &vias.to_string(), action);
+                    kv_text_row(
+                        ui,
+                        "Total Nodes",
+                        &net.padstack_indices.len().to_string(),
+                        action,
+                    );
+                });
+            });
+
+            if !net.padstack_indices.is_empty() {
+                section_eyebrow(ui, "CONNECTED NODES");
+                inspector_card(ui, |ui| {
+                    for &pi in net.padstack_indices.iter().take(40) {
+                        let Some(ps) = nl.padstacks.get(pi as usize) else {
+                            continue;
+                        };
+                        let node_lbl = if ps.is_via {
+                            "VIA".to_owned()
+                        } else if let Some(cs) = ps.component {
+                            let c = board.interner.resolve(cs).unwrap_or("?");
+                            let p = ps
+                                .pin
+                                .and_then(|s| board.interner.resolve(s))
+                                .unwrap_or("—");
+                            format!("{c}.{p}")
+                        } else {
+                            "Node".to_owned()
+                        };
+                        let pos = nl.registered_position(ps);
+                        if ui
+                            .link(format!("{node_lbl}  {}", units.format_point(pos)))
+                            .on_hover_text("Click to jump to node")
+                            .clicked()
+                        {
+                            *action = Some(InspectorAction::JumpToPoint(pos));
+                        }
+                    }
+                    if net.padstack_indices.len() > 40 {
+                        ui.colored_label(
+                            secondary_text_color(ui.visuals().dark_mode),
+                            format!("... +{} more nodes", net.padstack_indices.len() - 40),
+                        );
+                    }
+                });
+            }
+        });
+}
+
+fn show_preflight_finding_inspector(
+    ui: &mut egui::Ui,
+    finding: &pcb_drc::PreflightFinding,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let sev_label = match finding.severity {
+        PreflightSeverity::Error => "Error",
+        PreflightSeverity::Warning => "Warning",
+        PreflightSeverity::Info => "Info",
+    };
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            inspector_card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(finding.rule_id.code()).size(15.0).strong());
+                    badge_pill(ui, sev_label);
+                });
+                ui.add_space(4.0);
+                ui.label(RichText::new(&finding.title).strong());
+            });
+
+            section_eyebrow(ui, "PRE-FLIGHT FINDING");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_pf_finding_grid", |ui| {
+                    kv_text_row(ui, "Rule", finding.rule_id.code(), action);
+                    kv_text_row(ui, "Severity", sev_label, action);
+                    if let Some(file) = &finding.file {
+                        kv_text_row(ui, "File", file, action);
+                    }
+                    if let Some(loc) = finding.location_nm {
+                        kv_point_row(ui, "Location", loc, units, action);
+                    }
+                });
+                ui.add_space(6.0);
+                ui.label(RichText::new(finding.plain_summary()).strong());
+                if finding.detail != finding.plain_summary() {
+                    ui.add_space(2.0);
+                    ui.label(&finding.detail);
+                }
+                ui.add_space(4.0);
+                let muted = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new("Why it matters:")
+                            .size(11.5)
+                            .strong()
+                            .color(muted),
+                    );
+                    ui.label(
+                        RichText::new(finding.why_it_matters())
+                            .size(11.5)
+                            .color(muted),
+                    );
+                });
+                if let Some(loc) = finding.location_nm {
+                    ui.add_space(6.0);
+                    if ui.small_button("Jump to Location").clicked() {
+                        *action = Some(InspectorAction::JumpToPoint(loc));
+                    }
+                }
             });
         });
 }

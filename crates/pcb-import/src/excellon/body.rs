@@ -742,11 +742,17 @@ impl ExcellonState {
             return false;
         }
 
-        // `G05` (Drill mode)
-        if starts_with_control_token(&upper, "G05") {
+        // `G05` (Drill mode) — may have coordinates on the same line (e.g. `G05X100Y200`)
+        if let Some(rest) = upper.strip_prefix("G05")
+            && (rest.is_empty() || rest.as_bytes().first().is_some_and(|b| !b.is_ascii_digit()))
+        {
             self.inc_g(5);
             self.flush_slot(meta, layer);
             self.rout_mode = false;
+            let rest = rest.trim();
+            if !rest.is_empty() {
+                self.execute_body_command(rest, code, line_num, meta, layer, warnings);
+            }
             return false;
         }
 

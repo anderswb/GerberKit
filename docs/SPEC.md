@@ -37,7 +37,8 @@ Build a fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verifi
   - **Drill & Aperture Histogram**: Inspect tool diameters, hit/slot counts, and spans; click any row to highlight all instances on canvas.
   - **Dual Measurement Ruler**: Point-to-point snapping plus **feature-to-feature minimum edge-to-edge gap** measurement.
   - **Overlapping Feature Disambiguation**: Single-click selects the topmost visible feature; `Tab` / `Shift+Tab` cycles through overlapping features beneath the click point, and double-click opens a cursor-anchored hit-stack picker popup.
-  - **User Configuration (`config.toml`)**: Persistent user settings for customizable keyboard shortcuts, default units (`mm`/`mil`), layer color palette, viewport/grid preferences, and (later) default DRC rule decks.
+  - **Project Persistence & Per-Layer Transforms**: Save and reopen native TOML `.gkproj` project files (preserving layer order, visibility, colors, format overrides, origin datum, and baked per-layer translate/rotate/mirror/scale/invert transforms), single-layer reload/unload, two-object per-layer alignment, marquee multi-select with aggregate metrics, center-to-center distance, and Gerber/Drill code statistics reports (*detailed in [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md)*).
+  - **User Configuration (`config.toml`)**: Persistent user settings for customizable keyboard shortcuts, default units (`mm`/`mil`/`in`), theme-following canvas presets, layer color palette, viewport/grid preferences, and (later) default DRC rule decks.
   - Configurable fab-house rule decks (TOML / YAML) and version-controlled DRC waiver files (`pcb-drc-waivers.toml`).
 - **Headless CLI Mode (`pcb-cli`)**:
   - Run DRC rule decks (`pcb-cli check`) and revision diffs (`pcb-cli diff`) in CI/CD pipelines; emit deterministic exit codes, JSON, SARIF, Markdown PR summaries, and headless cropped PNG violation/diff thumbnails.
@@ -63,13 +64,18 @@ gerberkit/
 ├── README.md
 ├── AGENTS.md            # Project conventions & agent learnings
 ├── docs/
-│   ├── SPEC.md          # Overall architecture & roadmap (this document)
-│   ├── MILESTONE_1.md   # Detailed v0.1 Importer + GPU Viewer specification
-│   ├── IPC356_SPEC.md   # IPC-D-356 / 356A / 356B netlist importer & toolset integration specification
-│   ├── PREFLIGHT_SPEC.md # Milestone 1.5 CAM Intake Pre-Flight Audit specification
-│   ├── DIFF_SPEC.md     # Milestone 1.5 Gerber Revision Diff specification
-│   ├── SETTINGS_SPEC.md # Persistent config.toml settings & customizable keybindings specification
-│   └── CODEBASE_MAP.md  # Quick index of workspace crates, source files, and responsibilities
+│   ├── SPEC.md               # Overall architecture & roadmap (this document)
+│   ├── MILESTONE_1.md        # Detailed v0.1 Importer + GPU Viewer specification (Implemented)
+│   ├── IPC356_SPEC.md        # IPC-D-356 / 356A / 356B netlist importer & toolset integration (Implemented)
+│   ├── PREFLIGHT_SPEC.md     # Milestone 1.5 CAM Intake Pre-Flight Audit specification (Implemented)
+│   ├── DIFF_SPEC.md          # Milestone 1.5 Gerber Revision Diff specification (Implemented)
+│   ├── SETTINGS_SPEC.md      # Persistent config.toml settings & keybindings specification (Implemented)
+│   ├── PARITY_AND_UX_SPEC.md # CAM parser parity, .gkproj, per-layer transforms & UX specification (Implemented)
+│   ├── PNP_SPEC.md           # Pick & Place (PnP) parser & component overlay specification (Planned)
+│   ├── CORPUS_TEST_SPEC.md   # Importer & Pre-Flight corpus test harness specification (Implemented)
+│   ├── GUI_STYLE_GUIDE.md    # Authoritative desktop UI & theme conventions for pcb-ui
+│   ├── CODEBASE_MAP.md       # Quick index of workspace crates, source files, and responsibilities
+│   └── agent-notes/          # On-demand subsystem implementation notes
 ├── reference/           # [Local-only, gitignored] Ucamco specs/golden suites & private EDA test packages
 └── crates/
     ├── pcb-ir/          # Unified Board IR (i64 nm coords, interned symbols, lossless contours, stackup, primitives, format-agnostic LogicalNetlist)
@@ -144,7 +150,8 @@ gerberkit/
 ### Milestone 1.5 (v0.2) — CAM Pre-Flight, Realistic Preview & Visual Gerber Diff
 - **CAM Intake Pre-Flight Banner** (*detailed in [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md)*): Automated load-time checks for unclosed board outlines, layer alignment/scale errors, missing `M02*`, painted pads, zero-size apertures, and invalid plane cut-ins.
 - **Realistic 2D PCB Preview Mode**: WGSL composite shader rendering FR4 substrate, `.gbrjob` solder mask colors, ENIG/HASL pad finishes, clipped silkscreen, and through-board drill holes.
-- **Gerber X3 Component Overlay**: Render component courtyards, centroids, reference designators, and pin-1 orientation markers for assembly verification.
+- **Gerber X3 & PnP Component Overlay**: Render Gerber X3 component courtyards, centroids, reference designators, and pin-1 orientation markers for assembly verification (full multi-EDA Pick & Place parser and world-space overlay planned in [PNP_SPEC.md](./PNP_SPEC.md)).
+- **CAM Parser Parity, `.gkproj` Projects & Workbench UX** (*detailed in [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md)*): Real-world Gerber RS-274X/RS-274D and Excellon/XNC parser parity, native TOML `.gkproj` project persistence, per-layer transforms & negative inversion, single-layer reload/unload, two-object alignment, marquee multi-select, Gerber/Drill code statistics reports, `Inch` display units, and Import live mini-preview.
 - **GPU + Vector Gerber Diff** (*detailed in [DIFF_SPEC.md](./DIFF_SPEC.md)*): Single-pass channel-packed `Rgba8Unorm` Overlay & A/B Blink diffing, board alignment (origin, profile-bbox, manual / 2-point snap), `pcb-diff` `i_overlay` boolean XOR change list with keyboard `N`/`P` navigation, and drill/layer summary diff.
 
 ### Milestone 2 — Rich Formats & Physical Net Extraction

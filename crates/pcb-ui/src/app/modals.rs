@@ -128,18 +128,22 @@ impl GerberKitApp {
             return;
         }
         let mut ok_clicked = false;
+        let mut open_sample_clicked = false;
 
         app_modal(egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
-            ui.set_width(460.0);
+            ui.set_width(480.0);
             let sec_col = secondary_text_color(ui.visuals().dark_mode);
 
             ui.horizontal(|ui| {
-                ui.add(app_logo(64.0));
+                ui.add(app_logo(58.0));
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("GerberKit").size(22.0).strong());
                     ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
-                    ui.colored_label(sec_col, "Developed by Anders Brandt");
+                    ui.colored_label(
+                        sec_col,
+                        "High-speed CAM Viewer & Revision Diff · Anders Brandt",
+                    );
                 });
             });
 
@@ -147,15 +151,27 @@ impl GerberKitApp {
             ui.separator();
             ui.add_space(8.0);
 
+            // Compact 3-step quick start (JR-01)
             egui::Frame::group(ui.style())
-                .inner_margin(egui::Margin::same(12))
+                .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
+                    ui.label(egui::RichText::new("Quick Start").size(14.0).strong());
+                    ui.add_space(4.0);
+                    ui.label("1. Import Gerbers & Drills — drag a .zip/folder or press Ctrl+O");
                     ui.label(
-                        egui::RichText::new("Notice & Disclaimer")
-                            .size(15.0)
-                            .strong(),
+                        "2. Check Pre-Flight — verify stackup, drill spans, and board outline",
                     );
-                    ui.add_space(5.0);
+                    ui.label(
+                        "3. Compare Revisions — click Compare to inspect exact vector XOR diffs",
+                    );
+                });
+
+            ui.add_space(8.0);
+
+            // Collapsible legal notice (JR-01)
+            egui::CollapsingHeader::new("Notice & Disclaimer")
+                .default_open(false)
+                .show(ui, |ui| {
                     ui.label(
                         egui::RichText::new(
                             "This software is provided free of charge as open-source software \
@@ -165,7 +181,7 @@ impl GerberKitApp {
                              or non-infringement. Always verify critical manufacturing files \
                              against your PCB fabricator's final engineering review.",
                         )
-                        .size(14.0),
+                        .size(12.5),
                     );
                 });
 
@@ -182,14 +198,24 @@ impl GerberKitApp {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if primary_button(ui, "OK").clicked() {
+                    if primary_button(ui, "Get Started").clicked() {
                         ok_clicked = true;
+                    }
+                    if ui
+                        .button("Open Sample Board")
+                        .on_hover_text("Load a built-in minimal 2-layer demo board")
+                        .clicked()
+                    {
+                        open_sample_clicked = true;
                     }
                 });
             });
         });
 
-        if ok_clicked {
+        if open_sample_clicked {
+            self.welcome_modal_open = false;
+            self.open_sample_board(ctx.clone());
+        } else if ok_clicked {
             self.welcome_modal_open = false;
         }
     }

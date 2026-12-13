@@ -5,6 +5,7 @@ mod layout;
 mod menu;
 mod modals;
 mod project_ops;
+mod sample_board;
 mod shortcuts;
 mod status_bar;
 mod toolbar;
@@ -22,13 +23,13 @@ use pcb_import::{ImportMode, ImportPlan};
 use pcb_ir::{Board, Layer, LayerDisplay, LayerId, ParseWarning, PointNm};
 use pcb_render::{Camera2D, RealisticStyle, RenderMode};
 
-use crate::config::{FitMode, InputDeviceMode, ThemeMode, UserConfig};
+use crate::config::{FitMode, InputDeviceMode, LoadLayerPreset, ThemeMode, UserConfig};
 use crate::diff_mode::{DiffSessionState, DiffUiAction, SnapAlignState};
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    CodeReportState, DiagnosticsTab, DrillsAndAperturesStats, InlineDrillFixState, LayerGroup,
-    LayerTransformDialogState, NetsPanelFilter, PreflightUiAction, ToolHighlight,
-    TwoObjectAlignState, format_selected_feature_summary,
+    ActiveSelection, ApertureSortColumn, CodeReportState, DiagnosticsTab, DrillsAndAperturesStats,
+    InlineDrillFixState, LayerGroup, LayerTransformDialogState, NetsPanelFilter, PreflightUiAction,
+    ToolHighlight, TwoObjectAlignState, format_selected_feature_summary,
 };
 use crate::project::{MissingProjectFile, ProjectOriginMode};
 use crate::settings_dialog::SettingsDialogState;
@@ -198,6 +199,15 @@ pub struct GerberKitApp {
     marquee_drag_start: Option<Pos2>,
     marquee_drag_current: Option<Pos2>,
     last_window_title: String,
+
+    // Phase 5 UX & CAM workbench state (§7.7–7.10)
+    picking_custom_datum: bool,
+    layers_compact_badges: bool,
+    dim_non_drill_on_highlight: bool,
+    apertures_group_by_layer: bool,
+    apertures_sort_col: ApertureSortColumn,
+    apertures_sort_asc: bool,
+    active_selection: ActiveSelection,
 }
 
 impl GerberKitApp {
@@ -338,6 +348,145 @@ impl GerberKitApp {
             marquee_drag_start: None,
             marquee_drag_current: None,
             last_window_title: String::new(),
+            picking_custom_datum: false,
+            layers_compact_badges: false,
+            dim_non_drill_on_highlight: true,
+            apertures_group_by_layer: false,
+            apertures_sort_col: ApertureSortColumn::default(),
+            apertures_sort_asc: true,
+            active_selection: ActiveSelection::None,
+        }
+    }
+
+    /// Resolve the board envelope from `BoardProfile::outer` when present, falling back to `Board::bbox`.
+    fn profile_or_board_bbox(board: &Board) -> Option<pcb_ir::BBoxNm> {
+        if let Some(prof) = &board.profile
+            && !prof.outer.segments.is_empty()
+        {
+            let mut bb: Option<pcb_ir::BBoxNm> = None;
+            for seg in &prof.outer.segments {
+                let (a, b) = match *seg {
+                    pcb_ir::ContourSegment::Line { start, end }
+                    | pcb_ir::ContourSegment::Arc { start, end, .. } => (start, end),
+                };
+                match &mut bb {
+                    Some(box_nm) => {
+                        *box_nm = box_nm.expand_point(a).expand_point(b);
+                    }
+                    None => {
+                        bb = Some(pcb_ir::BBoxNm::from_point(a).expand_point(b));
+                    }
+                }
+            }
+            if bb.is_some() {
+                return bb;
+            }
+        }
+        board.bbox
+    }
+
+    /// Resolve the currently active coordinate origin datum (`CAM-04`).
+    pub(super) fn active_origin_nm(&self) -> PointNm {
+        match self.project_origin_mode {
+            ProjectOriginMode::GerberZero => PointNm::ZERO,
+            ProjectOriginMode::BoardLowerLeft => self
+                .board
+                .as_deref()
+                .and_then(Self::profile_or_board_bbox)
+                .map_or(PointNm::ZERO, |bb| bb.min),
+            ProjectOriginMode::UserDatum => self.user_datum_nm,
+        }
+    }
+
+    /// Compute board `(width_nm, height_nm)` from `BoardProfile` or `Board::bbox` (`CAM-04`).
+    pub(super) fn board_dimensions_nm(&self) -> Option<(i64, i64)> {
+        let bb = Self::profile_or_board_bbox(self.board.as_deref()?)?;
+        Some((bb.width() as i64, bb.height() as i64))
+    }
+
+    /// Compute effective per-layer display state for GPU rendering, applying:
+    /// - Subtle 35% opacity on unselected solder mask layers in CAM X-Ray (`CAM-10`).
+    /// - Temporary 25% dimming on non-drill layers when inspecting a highlighted drill tool (`CAM-06`).
+    pub(super) fn effective_layer_displays(&self) -> Vec<LayerDisplay> {
+        let Some(board) = &self.board else {
+            return self.layer_displays.clone();
+        };
+        let dim_masks =
+            self.config.appearance.dim_unselected_masks && self.render_mode == RenderMode::CamXRay;
+        let dim_non_drills = self.dim_non_drill_on_highlight
+            && matches!(self.tool_highlight, ToolHighlight::DrillDiameter { .. });
+        self.layer_displays
+            .iter()
+            .enumerate()
+            .map(|(i, &d)| {
+                let mut eff = d;
+                if let Some(layer) = board.layers.get(i) {
+                    if dim_masks
+                        && matches!(layer.role, pcb_ir::LayerRole::SolderMask { .. })
+                        && self.solo_layer != Some(i)
+                        && !self.expanded_layers.get(i).copied().unwrap_or(false)
+                    {
+                        eff.opacity = eff.opacity.min(0.35);
+                    }
+                    if dim_non_drills && !matches!(layer.role, pcb_ir::LayerRole::Drill { .. }) {
+                        eff.opacity = eff.opacity.min(0.25);
+                    }
+                }
+                eff
+            })
+            .collect()
+    }
+
+    /// Apply configured post-import visibility preset (`TopSide` vs `AllLayers`, `CAM-10`).
+    pub(super) fn apply_default_load_preset(
+        board: &Board,
+        layer_displays: &mut [LayerDisplay],
+        preset: LoadLayerPreset,
+    ) {
+        if preset == LoadLayerPreset::AllLayers {
+            for d in layer_displays.iter_mut() {
+                d.visible = true;
+            }
+            return;
+        }
+        let mut any_visible = false;
+        for (layer, disp) in board.layers.iter().zip(layer_displays.iter_mut()) {
+            let vis = matches!(
+                layer.role,
+                pcb_ir::LayerRole::Copper {
+                    side: pcb_ir::CopperSide::Top,
+                    ..
+                } | pcb_ir::LayerRole::SolderMask {
+                    side: pcb_ir::Side::Top,
+                    ..
+                } | pcb_ir::LayerRole::Silkscreen {
+                    side: pcb_ir::Side::Top,
+                    ..
+                } | pcb_ir::LayerRole::Outline { .. }
+                    | pcb_ir::LayerRole::Cutout
+                    | pcb_ir::LayerRole::Drill { .. }
+            );
+            disp.visible = vis;
+            any_visible |= vis;
+        }
+        // Fallback: if no top/outline/drill layer matched (e.g. single bottom/inner file), show all
+        if !any_visible {
+            for d in layer_displays.iter_mut() {
+                d.visible = true;
+            }
+        }
+    }
+
+    /// Load the built-in minimal synthetic 2-layer demo board (`JR-01`, `JR-02`).
+    pub(super) fn open_sample_board(&mut self, ctx: egui::Context) {
+        match sample_board::build_sample_board_plan() {
+            Ok(plan) => {
+                self.start_background_import(plan, ImportMode::Replace, Vec::new(), false, ctx);
+                self.show_toast("Loading built-in sample board...");
+            }
+            Err(err) => {
+                self.show_toast(format!("Failed to build sample board: {err}"));
+            }
         }
     }
 
@@ -388,15 +537,15 @@ impl GerberKitApp {
                     .as_ref()
                     .and_then(|b| b.layers.get(layer_idx))
                     .map(|l| {
-                        let fmt = self
-                            .active_plan
-                            .as_ref()
-                            .and_then(|plan| {
-                                plan.files
-                                    .iter()
-                                    .find(|sf| sf.relative_path == l.source_filename)
-                                    .and_then(|sf| sf.effective_format())
-                            })
+                        let plan_sf = self.active_plan.as_ref().and_then(|plan| {
+                            plan.files
+                                .iter()
+                                .find(|sf| sf.relative_path == l.source_filename)
+                        });
+                        let fmt = plan_sf
+                            .and_then(|sf| sf.format_override)
+                            .or_else(|| l.source_format.map(|(f, _)| f))
+                            .or_else(|| plan_sf.and_then(|sf| sf.effective_format()))
                             .unwrap_or(pcb_ir::CoordinateFormat {
                                 units: pcb_ir::CoordUnits::Millimeters,
                                 integer_digits: 3,
@@ -470,6 +619,7 @@ impl GerberKitApp {
         self.overlap_index = 0;
         self.overlap_popup_pos = None;
         self.multi_selection.clear();
+        self.active_selection = ActiveSelection::None;
         self.marquee_drag_start = None;
         self.marquee_drag_current = None;
         self.tool_highlight = ToolHighlight::None;
@@ -631,7 +781,7 @@ impl GerberKitApp {
         swapped.global_mode = session.global_mode;
         swapped.style = session.style;
         self.diff_session = Some(swapped);
-        self.show_toast("Swapped Old ↔ New revisions");
+        self.show_toast("Swapped Old <-> New revisions");
     }
 
     pub(super) fn fit_bbox_to_view(&mut self, bbox: pcb_ir::BBoxNm) {
@@ -797,7 +947,7 @@ impl GerberKitApp {
         self.show_toast(msg);
     }
 
-    fn apply_theme(&mut self, ctx: &egui::Context, theme: ThemeMode) {
+    fn apply_theme_visuals(&mut self, ctx: &egui::Context, theme: ThemeMode) {
         self.config.appearance.theme = theme;
         match theme {
             ThemeMode::Dark => ctx.set_visuals(egui::Visuals::dark()),
@@ -811,6 +961,10 @@ impl GerberKitApp {
             }
         }
         crate::widgets::configure_scroll_style(ctx);
+    }
+
+    fn apply_theme(&mut self, ctx: &egui::Context, theme: ThemeMode) {
+        self.apply_theme_visuals(ctx, theme);
         let _ = self.config.save();
     }
 
@@ -879,17 +1033,19 @@ impl GerberKitApp {
         }
     }
 
-    fn apply_layer_colors_to_loaded_board(&mut self) {
+    fn apply_layer_colors_to_loaded_board(&mut self, show_toast: bool) {
         let Some(board) = &self.board else {
             return;
         };
         for (layer, disp) in board.layers.iter().zip(self.layer_displays.iter_mut()) {
             disp.color_rgb = self.config.layer_colors.color_for_role(layer.role);
         }
-        self.show_toast("Applied layer color palette to loaded board");
+        if show_toast {
+            self.show_toast("Applied layer color palette to loaded board");
+        }
     }
 
-    fn apply_opacity_to_loaded_board(&mut self) {
+    fn apply_opacity_to_loaded_board(&mut self, show_toast: bool) {
         let opacity = self
             .config
             .appearance
@@ -898,10 +1054,12 @@ impl GerberKitApp {
         for disp in &mut self.layer_displays {
             disp.opacity = opacity;
         }
-        self.show_toast(format!(
-            "Applied {:.0}% opacity to loaded board",
-            opacity * 100.0
-        ));
+        if show_toast {
+            self.show_toast(format!(
+                "Applied {:.0}% opacity to loaded board",
+                opacity * 100.0
+            ));
+        }
     }
 
     fn any_modal_open(&self) -> bool {
@@ -1008,7 +1166,13 @@ impl GerberKitApp {
             .as_ref()
             .map(NetlistSpatialIndex::from_netlist);
         let preflight_report = pcb_drc::run_preflight(&board, &spatial_indices);
-        let layer_displays: Vec<LayerDisplay> = board.layers.iter().map(|l| l.display).collect();
+        let mut layer_displays: Vec<LayerDisplay> =
+            board.layers.iter().map(|l| l.display).collect();
+        Self::apply_default_load_preset(
+            &board,
+            &mut layer_displays,
+            self.config.appearance.default_load_preset,
+        );
         let n = board.layers.len();
 
         self.board = Some(Arc::new(board));
@@ -1202,6 +1366,7 @@ impl GerberKitApp {
         if let Some((li, pi)) = pick {
             self.overlap_stack = vec![(li, pi)];
             self.overlap_index = 0;
+            self.active_selection = ActiveSelection::Primitive(li, pi);
         }
     }
 
@@ -1215,6 +1380,7 @@ impl GerberKitApp {
         for (ni, net) in nl.nets.iter().enumerate() {
             if net.kind != pcb_ir::NetKind::Unconnected && !net.padstack_indices.is_empty() {
                 self.selected_net = Some(ni as u32);
+                self.active_selection = ActiveSelection::Net(ni as u32);
                 break;
             }
         }
@@ -1267,8 +1433,8 @@ impl GerberKitApp {
                 pcb_drc::PreflightFinding {
                     rule_id: pcb_drc::PreflightRuleId::PF003DrillRegistrationMismatch,
                     severity: PreflightSeverity::Error,
-                    title: format!("Drill registration mismatch ({drill_name})"),
-                    detail: "Drill extents exceed 2.5x the board envelope (likely mm/inch or missing-decimal scale mismatch).".into(),
+                    title: format!("[QA Demo] Drill registration mismatch ({drill_name})"),
+                    detail: "[Synthetic QA Fixture] Drill extents exceed 2.5x the board envelope (likely mm/inch or missing-decimal scale mismatch).".into(),
                     layer_idx: Some(nc_drill_idx),
                     file: drill_file,
                     location_nm: Some(center),

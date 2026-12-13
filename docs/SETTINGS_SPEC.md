@@ -97,6 +97,16 @@ All customizable bindings in `KeybindingsConfig`:
   - Pressing any non-modifier key records `[Ctrl+][Shift+][Alt+]<Key>` in canonical format (compatible with `shortcut_pressed()`), exits capture mode, and saves.
   - Duplicate bindings across actions show a subtle amber conflict warning badge next to both rows.
 
+#### 6. Sessions (`[sessions]`)
+**Status:** Planned (see `ROADMAP_PROPOSAL.md` §4.1)
+
+| Control | Field | Default | Range / Options |
+| --- | --- | --- | --- |
+| Auto-save sessions | `autosave` | `true` | Checkbox. When on, each board's session is saved automatically to the per-user app data folder (`%APPDATA%\GerberKit\sessions\`, absolute paths) until the user saves it with Save Session As…. Turning it off stops new writes; existing auto-saves are kept until Clear Recent. |
+
+- `save_session` (`Ctrl+S`) is added to `[keybindings]`.
+- The `recent_imports` list is replaced by session-based Recent entries (max 20) and is not migrated.
+
 ---
 
 ## 3. Mouse, Trackpad & Keyboard Navigation Specification
@@ -244,6 +254,10 @@ cycle_overlap_prev = "Shift+Tab"
 command_palette = "Ctrl+K"
 search = "Ctrl+F"
 cancel = "Escape"
+save_session = "Ctrl+S"       # Planned
+
+[sessions]                    # Planned
+autosave = true
 ```
 
 ---

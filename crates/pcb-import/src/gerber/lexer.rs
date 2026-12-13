@@ -1,6 +1,6 @@
 //! Gerber header scanning (`%MO`/`%FS`, EDA signatures) and byte-level lexing helpers.
 
-use pcb_ir::{CoordinateFormat, FormatOrigin};
+use pcb_ir::{CoordinateFormat, FormatDialect, FormatOrigin};
 
 use crate::allegro::AllegroArtParam;
 use crate::{FormatSource, Units, ZeroSuppression};
@@ -153,14 +153,17 @@ pub fn detect_gerber_format_detailed(
             if art_param.is_some() {
                 (
                     FormatSource::AllegroArtParam,
-                    format!("Allegro art_param.txt ({})", fmt.short_label()),
+                    format!(
+                        "Allegro art_param.txt ({})",
+                        fmt.unambiguous_label(FormatDialect::Gerber)
+                    ),
                 )
             } else {
                 (
                     FormatSource::DefaultFallback,
                     format!(
                         "Parser default (no %MO/%FS found; using {})",
-                        fmt.short_label()
+                        fmt.unambiguous_label(FormatDialect::Gerber)
                     ),
                 )
             }

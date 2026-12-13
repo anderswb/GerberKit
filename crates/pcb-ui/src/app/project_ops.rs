@@ -40,6 +40,7 @@ pub(super) struct CompletedLayerReload {
     pub base_snapshot: Option<Layer>,
     pub spatial_index: LayerSpatialIndex,
     pub source_path: PathBuf,
+    pub warnings: Vec<ParseWarning>,
 }
 
 impl GerberKitApp {
@@ -174,7 +175,10 @@ impl GerberKitApp {
                 self.netlist_index = done.netlist_index;
                 self.preflight_report = Some(done.preflight_report);
                 self.preflight_banner_dismissed_gen = None;
+                self.preflight_banner_elapsed_secs = 0.0;
                 self.preflight_selected_row = None;
+                self.last_import_paths =
+                    self.layer_source_paths.iter().flatten().cloned().collect();
                 self.selected_net = None;
                 self.expanded_layers = vec![false; n];
                 self.collapsed_layer_groups.clear();
@@ -495,16 +499,41 @@ impl GerberKitApp {
                 let board = Arc::make_mut(board_arc);
                 if done.layer_index < board.layers.len() {
                     let prev_id = board.layers[done.layer_index].id;
+                    let prev_source_filename =
+                        board.layers[done.layer_index].source_filename.clone();
+                    let prev_role = board.layers[done.layer_index].role;
                     let mut new_layer = done.layer;
                     new_layer.id = prev_id;
+                    let parsed_filename = new_layer.source_filename.clone();
+                    new_layer.source_filename = prev_source_filename.clone();
+                    let new_role = new_layer.role;
                     let name = new_layer.name.clone();
                     if let Some(mut base) = done.base_snapshot {
                         base.id = prev_id;
+                        base.source_filename = prev_source_filename.clone();
                         self.base_layer_snapshots.insert(prev_id, base);
                     } else {
                         self.base_layer_snapshots.remove(&prev_id);
                     }
                     board.layers[done.layer_index] = new_layer;
+
+                    // Purge stale warnings for this layer's file and append newly parsed warnings
+                    board
+                        .warnings
+                        .retain(|w| w.file != prev_source_filename && w.file != parsed_filename);
+                    for mut w in done.warnings {
+                        if w.file == parsed_filename {
+                            w.file = prev_source_filename.clone();
+                        }
+                        board.warnings.push(w);
+                    }
+
+                    if matches!(prev_role, LayerRole::Outline { .. } | LayerRole::Cutout)
+                        || matches!(new_role, LayerRole::Outline { .. } | LayerRole::Cutout)
+                    {
+                        rebuild_board_profile_from_layers(board);
+                    }
+
                     // Recompute bbox without shifting board_origin_nm so single-layer GPU upload stays aligned
                     let prev_origin = board.board_origin_nm;
                     board.recompute_bounds();
@@ -522,8 +551,24 @@ impl GerberKitApp {
                     }
                     self.cached_stats_key = None;
                     if let Some(board_ref) = self.board.as_deref() {
-                        self.preflight_report =
-                            Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
+                        let report = pcb_drc::run_preflight(board_ref, &self.spatial_indices);
+                        // Close inline drill fix if its target layer no longer has format/truncation findings
+                        if let Some(fix) = &self.inline_drill_fix
+                            && fix.layer_idx == done.layer_index
+                        {
+                            let still_flagged = report.findings.iter().any(|f| {
+                                f.layer_idx == Some(done.layer_index)
+                                    && matches!(
+                                        f.rule_id,
+                                        pcb_drc::PreflightRuleId::PF017InferredExcellonFormat
+                                            | pcb_drc::PreflightRuleId::PF009TruncatedFile
+                                    )
+                            });
+                            if !still_flagged {
+                                self.inline_drill_fix = None;
+                            }
+                        }
+                        self.preflight_report = Some(report);
                     }
                     self.show_toast(format!("Reloaded '{name}' and re-ran Pre-Flight"));
                 } else {
@@ -571,6 +616,21 @@ impl GerberKitApp {
             return;
         }
         let removed = board.layers.remove(layer_idx);
+        let still_uses_file = board
+            .layers
+            .iter()
+            .any(|l| l.source_filename == removed.source_filename);
+        if !still_uses_file {
+            board.warnings.retain(|w| w.file != removed.source_filename);
+            if let Some(plan_arc) = &mut self.active_plan {
+                Arc::make_mut(plan_arc)
+                    .files
+                    .retain(|sf| sf.relative_path != removed.source_filename);
+            }
+        }
+        if matches!(removed.role, LayerRole::Outline { .. } | LayerRole::Cutout) {
+            rebuild_board_profile_from_layers(board);
+        }
         board.recompute_bounds();
         self.base_layer_snapshots.remove(&removed.id);
 
@@ -599,10 +659,25 @@ impl GerberKitApp {
         }
         if self.active_layer_idx == Some(layer_idx) {
             self.active_layer_idx = None;
+        } else if let Some(a) = self.active_layer_idx
+            && a > layer_idx
+        {
+            self.active_layer_idx = Some(a - 1);
+        }
+        if let Some(fix) = &mut self.inline_drill_fix {
+            if fix.layer_idx == layer_idx {
+                self.inline_drill_fix = None;
+            } else if fix.layer_idx > layer_idx {
+                fix.layer_idx -= 1;
+            }
         }
         self.clear_selection_and_tools();
         self.board_gen = self.board_gen.wrapping_add(1);
         self.cached_stats_key = None;
+        if let Some(board_ref) = self.board.as_deref() {
+            self.preflight_report = Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
+            self.preflight_selected_row = None;
+        }
         self.mark_project_dirty();
         self.show_toast(format!("Unloaded layer '{}'", removed.name));
     }
@@ -657,9 +732,16 @@ impl GerberKitApp {
         let mut rebuilt = base;
         rebuilt.display = layer.display;
         new_tf.bake_into_layer(&mut rebuilt);
+        rebuilt.bbox = pcb_geom::compute_layer_bbox(&rebuilt);
 
+        let is_profile_layer =
+            matches!(rebuilt.role, LayerRole::Outline { .. } | LayerRole::Cutout);
         let new_spatial = LayerSpatialIndex::from_layer(&rebuilt);
         *layer = rebuilt;
+
+        if is_profile_layer {
+            rebuild_board_profile_from_layers(board);
+        }
 
         // Recompute board.bbox while keeping board_origin_nm stable for single-layer GPU upload
         let prev_origin = board.board_origin_nm;
@@ -717,6 +799,10 @@ impl GerberKitApp {
                     self.bake_transform_for_layer(idx, draft);
                 }
                 self.layer_transform_dialog.open = false;
+                if let Some(board_ref) = self.board.as_deref() {
+                    self.preflight_report =
+                        Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
+                }
                 self.mark_project_dirty();
                 self.show_toast("Applied layer transform");
             }
@@ -756,6 +842,10 @@ impl GerberKitApp {
                 } else {
                     for idx in target_indices {
                         self.bake_transform_for_layer(idx, LayerTransform::default());
+                    }
+                    if let Some(board_ref) = self.board.as_deref() {
+                        self.preflight_report =
+                            Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
                     }
                 }
                 self.mark_project_dirty();
@@ -841,6 +931,10 @@ impl GerberKitApp {
             TwoObjectAlignAction::ApplyToSourceLayer => {
                 // Already baked as live preview on source layer!
                 self.two_object_align = TwoObjectAlignState::default();
+                if let Some(board_ref) = self.board.as_deref() {
+                    self.preflight_report =
+                        Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
+                }
                 self.mark_project_dirty();
                 self.show_toast("Aligned layer by two objects");
             }
@@ -849,11 +943,14 @@ impl GerberKitApp {
                     self.two_object_align.source,
                     self.two_object_align.preview_delta,
                 ) {
+                    let tgt_li = self.two_object_align.target.map(|(t, _, _)| t);
                     let visible_others: Vec<usize> = self
                         .layer_displays
                         .iter()
                         .enumerate()
-                        .filter_map(|(i, d)| (d.visible && i != src_li).then_some(i))
+                        .filter_map(|(i, d)| {
+                            (d.visible && i != src_li && Some(i) != tgt_li).then_some(i)
+                        })
                         .collect();
                     for idx in visible_others {
                         let mut tf = self
@@ -867,6 +964,10 @@ impl GerberKitApp {
                             tf.translate_nm.y.saturating_add(delta.y),
                         );
                         self.bake_transform_for_layer(idx, tf);
+                    }
+                    if let Some(board_ref) = self.board.as_deref() {
+                        self.preflight_report =
+                            Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
                     }
                     self.mark_project_dirty();
                     self.show_toast("Aligned all visible layers");
@@ -942,26 +1043,77 @@ fn load_project_worker(
     board.name = project.board_name.clone();
 
     // Apply saved display settings & bake non-identity transforms, matching layers back to entries
-    let mut resolved_paths: Vec<Option<PathBuf>> = vec![None; board.layers.len()];
-    for (li, layer) in board.layers.iter_mut().enumerate() {
-        if let Some((entry_idx, abs_path)) = found_entries.iter().find(|(ei, p)| {
-            let fname = p
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            layer.source_filename == fname
-                || layer.source_filename == project.layers[*ei].path
-                || layer.source_filename.ends_with(&fname)
-        }) {
+    // while preserving split mixed-plating drill layers and saved .gkproj layer order.
+    let mut used_entries = vec![false; found_entries.len()];
+    let mut paired_layers: Vec<(usize, Layer, Option<PathBuf>)> =
+        Vec::with_capacity(board.layers.len());
+    let mut any_profile_transformed = false;
+
+    for mut layer in board.layers.drain(..) {
+        let match_pos = found_entries
+            .iter()
+            .enumerate()
+            .find(|(fi, (ei, p))| {
+                if used_entries[*fi] {
+                    return false;
+                }
+                let entry = &project.layers[*ei];
+                let fname = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let path_ok = layer.source_filename == fname
+                    || layer.source_filename == entry.path
+                    || layer.source_filename.ends_with(&fname);
+                path_ok && layer.role == entry.role
+            })
+            .or_else(|| {
+                found_entries.iter().enumerate().find(|(fi, (ei, p))| {
+                    if used_entries[*fi] {
+                        return false;
+                    }
+                    let entry = &project.layers[*ei];
+                    let fname = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    layer.source_filename == fname
+                        || layer.source_filename == entry.path
+                        || layer.source_filename.ends_with(&fname)
+                })
+            })
+            .map(|(fi, _)| fi);
+
+        if let Some(fi) = match_pos {
+            used_entries[fi] = true;
+            let (entry_idx, abs_path) = &found_entries[fi];
             let entry = &project.layers[*entry_idx];
             layer.display = entry.layer_display();
             layer.file_polarity = entry.file_polarity;
             let tf = entry.layer_transform();
             if !tf.is_identity() {
-                tf.bake_into_layer(layer);
+                tf.bake_into_layer(&mut layer);
+                layer.bbox = pcb_geom::compute_layer_bbox(&layer);
+                if matches!(layer.role, LayerRole::Outline { .. } | LayerRole::Cutout) {
+                    any_profile_transformed = true;
+                }
             }
-            resolved_paths[li] = Some(abs_path.clone());
+            paired_layers.push((*entry_idx, layer, Some(abs_path.clone())));
+        } else {
+            paired_layers.push((usize::MAX, layer, None));
         }
+    }
+
+    paired_layers.sort_by_key(|(ei, _, _)| *ei);
+    let mut resolved_paths: Vec<Option<PathBuf>> = Vec::with_capacity(paired_layers.len());
+    for (idx, (_, mut layer, abs_path)) in paired_layers.into_iter().enumerate() {
+        layer.id = pcb_ir::LayerId(idx as u32);
+        board.layers.push(layer);
+        resolved_paths.push(abs_path);
+    }
+
+    if any_profile_transformed {
+        rebuild_board_profile_from_layers(&mut board);
     }
 
     for missing in &missing_files {
@@ -1023,11 +1175,15 @@ fn parse_single_layer_from_disk(
         sf.format_override = format_override;
     }
     let mut temp_board = import_plan(&plan).map_err(|e| e.to_string())?;
-    let mut layer = temp_board
-        .layers
-        .drain(..)
-        .next()
-        .ok_or_else(|| format!("No layer parsed from {}", source_path.display()))?;
+    let mut layer = if let Some(pos) = temp_board.layers.iter().position(|l| l.role == role) {
+        temp_board.layers.remove(pos)
+    } else {
+        temp_board
+            .layers
+            .drain(..)
+            .next()
+            .ok_or_else(|| format!("No layer parsed from {}", source_path.display()))?
+    };
     layer.role = role;
     layer.file_polarity = file_polarity;
     layer.display = display;
@@ -1036,6 +1192,7 @@ fn parse_single_layer_from_disk(
         let mut snap = layer.clone();
         snap.transform = LayerTransform::default();
         transform.bake_into_layer(&mut layer);
+        layer.bbox = pcb_geom::compute_layer_bbox(&layer);
         Some(snap)
     } else {
         None
@@ -1048,5 +1205,37 @@ fn parse_single_layer_from_disk(
         base_snapshot,
         spatial_index,
         source_path: source_path.to_path_buf(),
+        warnings: temp_board.warnings,
     })
+}
+
+/// Rebuild `board.profile` from current `Outline` (and `Cutout`) layers in `board.layers`.
+fn rebuild_board_profile_from_layers(board: &mut Board) {
+    let mut scratch_warnings = Vec::new();
+    let mut profile: Option<pcb_ir::BoardProfile> = None;
+    for layer in &board.layers {
+        if matches!(layer.role, LayerRole::Outline { .. })
+            && let Some(p) =
+                pcb_import::profile::reconstruct_board_profile(layer, &mut scratch_warnings)
+        {
+            match &mut profile {
+                None => profile = Some(p),
+                Some(existing) => {
+                    existing.cutouts.extend(p.cutouts);
+                }
+            }
+        }
+    }
+    if let Some(ref mut p) = profile {
+        for layer in &board.layers {
+            if layer.role == LayerRole::Cutout
+                && let Some(cp) =
+                    pcb_import::profile::reconstruct_board_profile(layer, &mut scratch_warnings)
+            {
+                p.cutouts.push(cp.outer);
+                p.cutouts.extend(cp.cutouts);
+            }
+        }
+    }
+    board.profile = profile;
 }

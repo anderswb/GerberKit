@@ -384,7 +384,6 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
 
         let mut cfg = UserConfig::default();
         cfg.appearance.theme = theme;
-        cfg.show_welcome_on_startup = false;
         let mut app = GerberKitApp::new_headless(&ctx.egui_ctx, Some(ctx.gpu_info.clone()), cfg);
         app.set_capture_theme(&ctx.egui_ctx, theme);
 
@@ -599,6 +598,16 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
 
             // Load board synchronously
             app.load_board_sync(std::slice::from_ref(bp))?;
+            // Warm up one frame so camera fits board, then move pointer over canvas so status bar
+            // displays real world coordinates instead of X 0.000 Y 0.000 (§8.3).
+            ctx.step_frame(&mut app, Vec::new());
+            ctx.step_frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(egui::pos2(
+                    LOGICAL_W * 0.52,
+                    LOGICAL_H * 0.48,
+                ))],
+            );
 
             // Edit Stackup & Formats (re-opened on loaded board)
             app.capture_open_edit_stackup();
@@ -807,6 +816,12 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                     ctx.press_escape(&mut app);
                 }
             }
+            // Move simulated pointer off the menu bar so "Help" is never stuck highlighted in
+            // subsequent captures or the next theme pass (§8.3).
+            ctx.step_frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(egui::pos2(0.0, 0.0))],
+            );
 
             // Revision Diff Mode (if New revision path exists)
             if let Some(np) = &diff_new_path {

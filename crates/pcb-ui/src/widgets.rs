@@ -292,6 +292,42 @@ pub fn menu_checkbox_with_shortcut(
     resp
 }
 
+/// Paint a crisp vector crosshair icon used for Solo buttons in Layers and Diff drawers.
+pub fn paint_crosshair_icon(painter: &egui::Painter, center: egui::Pos2, r: f32, color: Color32) {
+    let stroke = Stroke::new(1.25, color);
+    painter.circle_stroke(center, r * 0.72, stroke);
+    let inner = r * 0.4;
+    let outer = r + 1.5;
+    painter.line_segment(
+        [
+            egui::pos2(center.x - outer, center.y),
+            egui::pos2(center.x - inner, center.y),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(center.x + inner, center.y),
+            egui::pos2(center.x + outer, center.y),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(center.x, center.y - outer),
+            egui::pos2(center.x, center.y - inner),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(center.x, center.y + inner),
+            egui::pos2(center.x, center.y + outer),
+        ],
+        stroke,
+    );
+}
+
 /// Menu radio item with right-aligned grey shortcut text matching `Button::shortcut_text` (`UX-08`).
 pub fn menu_radio_with_shortcut(
     ui: &mut Ui,

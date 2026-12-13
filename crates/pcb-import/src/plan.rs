@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use pcb_ir::{
     AperFunction, ApertureShape, BBoxNm, Board, BoardProfile, BoardSpecs, ComponentMeta, Contour,
-    ContourSegment, CopperSide, FeatureMeta, FilePolarity, Layer, LayerId, LayerRole,
-    LogicalNetlist, MetaId, MetaTable, NetRef, NetlistExtras, NetlistPadShape, ParseWarning,
-    PinRef, SymbolId, SymbolInterner, WarningCategory, WarningSeverity,
+    ContourSegment, CopperSide, FeatureMeta, FilePolarity, FormatDialect, Layer, LayerId,
+    LayerRole, LogicalNetlist, MetaId, MetaTable, NetRef, NetlistExtras, NetlistPadShape,
+    ParseWarning, PinRef, SymbolId, SymbolInterner, WarningCategory, WarningSeverity,
 };
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -212,15 +212,29 @@ impl StagedFile {
         }
     }
 
+    /// Returns the coordinate format dialect for this staged file.
+    pub fn format_dialect(&self) -> FormatDialect {
+        match self.kind {
+            DetectedFileKind::NcDrill | DetectedFileKind::NcRout => FormatDialect::Excellon,
+            _ => FormatDialect::Gerber,
+        }
+    }
+
     /// Returns a human-readable explanation of the active coordinate format origin.
     pub fn effective_format_detail(&self) -> Option<String> {
+        let dialect = self.format_dialect();
         if let Some(ovr) = self.format_override {
             let det = match (self.detected_format, self.detected_format_detail.as_deref()) {
-                (Some(f), Some(detail)) => format!("; detected {} ({detail})", f.short_label()),
-                (Some(f), None) => format!("; detected {}", f.short_label()),
+                (Some(f), Some(detail)) => {
+                    format!("; detected {} ({detail})", f.unambiguous_label(dialect))
+                }
+                (Some(f), None) => format!("; detected {}", f.unambiguous_label(dialect)),
                 _ => String::new(),
             };
-            Some(format!("User override: {}{det}", ovr.short_label()))
+            Some(format!(
+                "User override: {}{det}",
+                ovr.unambiguous_label(dialect)
+            ))
         } else {
             self.detected_format_detail.clone()
         }
@@ -301,7 +315,7 @@ impl ImportPlan {
             let inc = if f.include { "ON " } else { "OFF" };
             let fmt = f
                 .effective_format()
-                .map(|c| c.short_label())
+                .map(|c| c.unambiguous_label(f.format_dialect()))
                 .unwrap_or_else(|| "—".into());
             let fmt_src = f
                 .effective_format_source()

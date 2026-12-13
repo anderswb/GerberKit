@@ -94,7 +94,7 @@ impl GerberKitApp {
                         if origin == FormatOrigin::AutoBBox {
                             let detail = format!(
                                 "No format header in file — auto-matched coordinate scale ({}) against Gerber board size",
-                                fmt.short_label()
+                                fmt.unambiguous_label(pcb_ir::FormatDialect::Excellon)
                             );
                             sf.detected_format_source = Some(FormatSource::AutoBBox);
                             sf.detected_format_detail = Some(detail.clone());
@@ -316,8 +316,15 @@ impl GerberKitApp {
                     if self.render_mode == pcb_render::RenderMode::Diff {
                         self.render_mode = pcb_render::RenderMode::CamXRay;
                     }
-                    let layer_displays: Vec<LayerDisplay> =
+                    let mut layer_displays: Vec<LayerDisplay> =
                         done.board.layers.iter().map(|l| l.display).collect();
+                    if !done.is_edit_loaded {
+                        Self::apply_default_load_preset(
+                            &done.board,
+                            &mut layer_displays,
+                            self.config.appearance.default_load_preset,
+                        );
+                    }
                     let n = done.board.layers.len();
                     self.board = Some(Arc::new(done.board));
                     self.active_plan = Some(Arc::new(done.plan));
@@ -329,6 +336,7 @@ impl GerberKitApp {
                     self.netlist_index = done.netlist_index;
                     self.preflight_report = Some(done.preflight_report);
                     self.preflight_banner_dismissed_gen = None;
+                    self.preflight_banner_elapsed_secs = 0.0;
                     self.preflight_selected_row = None;
                     self.selected_net = None;
                     self.expanded_layers = vec![false; n];
@@ -342,6 +350,7 @@ impl GerberKitApp {
                         if !imported_paths.is_empty() {
                             self.last_import_paths = imported_paths;
                         }
+                        self.mark_project_dirty();
                         self.show_toast("Applied stackup & format changes");
                     } else {
                         self.needs_fit_on_next_frame = true;
@@ -419,6 +428,7 @@ impl GerberKitApp {
                     self.preflight_report =
                         Some(pcb_drc::run_preflight(board, &self.spatial_indices));
                     self.preflight_banner_dismissed_gen = None;
+                    self.preflight_banner_elapsed_secs = 0.0;
                     self.preflight_selected_row = None;
                     if !report.overwritten_indices.is_empty() {
                         self.clear_selection_and_tools();
@@ -547,6 +557,23 @@ impl GerberKitApp {
                         }
                         self.solo_layer = Some(idx);
                     }
+                    self.mark_project_dirty();
+                }
+                LayerPanelAction::SoloAdjacent(idx) => {
+                    self.active_layer_idx = Some(idx);
+                    if self.solo_layer.is_none() {
+                        self.pre_solo_visibility =
+                            self.layer_displays.iter().map(|d| d.visible).collect();
+                    }
+                    let layers_ref = self.board.as_deref().map(|b| b.layers.as_slice());
+                    for (i, disp) in self.layer_displays.iter_mut().enumerate() {
+                        let is_neighbor = i == idx || (idx > 0 && i == idx - 1) || i == idx + 1;
+                        let is_drill = layers_ref
+                            .and_then(|ls| ls.get(i))
+                            .is_some_and(|l| matches!(l.role, LayerRole::Drill { .. }));
+                        disp.visible = is_neighbor || is_drill;
+                    }
+                    self.solo_layer = Some(idx);
                     self.mark_project_dirty();
                 }
                 LayerPanelAction::Preset(preset) => {

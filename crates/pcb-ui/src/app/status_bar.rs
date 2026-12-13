@@ -8,6 +8,7 @@ use pcb_render::RenderMode;
 use crate::config::{DisplayUnit, InputDeviceMode};
 use crate::icons::{Icon, icon_text_button};
 use crate::panels::{DiagnosticsTab, show_preflight_status_pill};
+use crate::project::ProjectOriginMode;
 
 use super::GerberKitApp;
 
@@ -15,7 +16,86 @@ impl GerberKitApp {
     pub(super) fn show_status_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.monospace(self.config.units.format_xy(self.cursor_world_nm));
+                let origin = self.active_origin_nm();
+                let rel_pt = pcb_ir::PointNm::new(
+                    self.cursor_world_nm.x.saturating_sub(origin.x),
+                    self.cursor_world_nm.y.saturating_sub(origin.y),
+                );
+                ui.monospace(self.config.units.format_xy(rel_pt));
+
+                let origin_label = if self.picking_custom_datum {
+                    "Origin: Click canvas..."
+                } else {
+                    match self.project_origin_mode {
+                        ProjectOriginMode::GerberZero => "Origin: Gerber (0,0)",
+                        ProjectOriginMode::BoardLowerLeft => "Origin: Board LL",
+                        ProjectOriginMode::UserDatum => "Origin: Custom Datum",
+                    }
+                };
+                ui.menu_button(origin_label, |ui| {
+                    if ui
+                        .selectable_label(
+                            self.project_origin_mode == ProjectOriginMode::GerberZero
+                                && !self.picking_custom_datum,
+                            "Origin: Gerber (0,0)",
+                        )
+                        .clicked()
+                    {
+                        self.project_origin_mode = ProjectOriginMode::GerberZero;
+                        self.picking_custom_datum = false;
+                        self.mark_project_dirty();
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.board.is_some(),
+                            egui::Button::selectable(
+                                self.project_origin_mode == ProjectOriginMode::BoardLowerLeft
+                                    && !self.picking_custom_datum,
+                                "Board Lower-Left",
+                            ),
+                        )
+                        .on_disabled_hover_text("Load a board to use Board Lower-Left origin")
+                        .clicked()
+                    {
+                        self.project_origin_mode = ProjectOriginMode::BoardLowerLeft;
+                        self.picking_custom_datum = false;
+                        self.mark_project_dirty();
+                        ui.close();
+                    }
+                    if ui
+                        .selectable_label(
+                            self.project_origin_mode == ProjectOriginMode::UserDatum
+                                && !self.picking_custom_datum,
+                            format!(
+                                "Custom Datum ({})",
+                                self.config.units.format_point(self.user_datum_nm)
+                            ),
+                        )
+                        .clicked()
+                    {
+                        self.project_origin_mode = ProjectOriginMode::UserDatum;
+                        self.picking_custom_datum = false;
+                        self.mark_project_dirty();
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .add_enabled(
+                            self.board.is_some(),
+                            egui::Button::new("Set Datum on Canvas..."),
+                        )
+                        .on_disabled_hover_text("Load a board to pick a custom datum")
+                        .clicked()
+                    {
+                        self.picking_custom_datum = true;
+                        self.show_toast("Click anywhere on the canvas to set Custom Datum (Esc to cancel)");
+                        ui.close();
+                    }
+                })
+                .response
+                .on_hover_text("Coordinate origin datum for status-bar readout");
+
                 ui.separator();
                 if ui
                     .button(match self.config.units.primary {
@@ -102,9 +182,11 @@ impl GerberKitApp {
                             }
                         }
                     }
-                    ui.separator();
-                    let fps = (1000.0 / self.smoothed_frame_ms.max(0.1)).min(999.0);
-                    ui.weak(format!("{fps:.0} FPS ({:.1} ms)", self.smoothed_frame_ms));
+                    if self.config.viewport.show_fps {
+                        ui.separator();
+                        let fps = (1000.0 / self.smoothed_frame_ms.max(0.1)).min(999.0);
+                        ui.weak(format!("{fps:.0} FPS ({:.1} ms)", self.smoothed_frame_ms));
+                    }
                 });
             });
         });

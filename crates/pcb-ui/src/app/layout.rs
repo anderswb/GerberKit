@@ -16,12 +16,13 @@ use crate::diff_mode::{
 };
 use crate::icons::{Icon, app_logo, icon_button, tinted_icon_button};
 use crate::panels::{
-    CodeReportTab, DiagnosticsTab, DrillsAndAperturesStats, InlineDrillFixOutcome, InspectorAction,
-    NetsPanelAction, PaletteAction, PreflightUiAction, collect_highlighted_features,
-    primitive_kind_title, show_apertures_panel, show_code_report_window, show_command_palette,
-    show_drills_panel, show_inline_drill_format_card, show_inspector_panel,
-    show_layer_transform_dialog, show_layers_panel, show_nets_panel, show_preflight_banner,
-    show_preflight_drawer_tab, show_preflight_header_filters, show_two_object_align_bar,
+    ActiveSelection, CodeReportTab, DiagnosticsTab, DrillsAndAperturesStats, InlineDrillFixOutcome,
+    InspectorAction, NetsPanelAction, PaletteAction, PreflightUiAction,
+    collect_highlighted_features, primitive_kind_title, show_apertures_panel,
+    show_code_report_window, show_command_palette, show_drills_panel,
+    show_inline_drill_format_card, show_inspector_panel, show_layer_transform_dialog,
+    show_layers_panel, show_nets_panel, show_preflight_banner, show_preflight_drawer_tab,
+    show_preflight_header_filters, show_two_object_align_bar,
 };
 use crate::settings_dialog::show_settings_dialog;
 use crate::viewport::{
@@ -84,17 +85,28 @@ impl GerberKitApp {
             self.show_menu_bar(ui, &ctx);
         });
 
-        // Contextual Diff Controls bar (shown directly below menu bar / toolbar while Diff Mode is active)
+        // Swap top toolbar in Diff Mode (§7.9 / UX-12): no double stacked toolbars
         let mut pending_diff_actions: Vec<DiffUiAction> = Vec::new();
+        let mut coach_mark_dismissed = false;
         if let (Some(board_old), Some(session)) = (&self.board, &mut self.diff_session) {
             let units = self.config.units.clone();
             egui::Panel::top("diff_controls_bar").show(ui, |ui| {
-                pending_diff_actions.extend(show_diff_controls_bar(ui, session, board_old, &units));
+                pending_diff_actions.extend(show_diff_controls_bar(
+                    ui,
+                    session,
+                    board_old,
+                    &units,
+                    &mut self.config.seen_diff_coach_mark,
+                    &mut coach_mark_dismissed,
+                ));
             });
+        } else {
+            // Compact action toolbar (toggleable via View -> Toolbar)
+            self.show_top_toolbar(ui);
         }
-
-        // Compact action toolbar (toggleable via View -> Toolbar)
-        self.show_top_toolbar(ui);
+        if coach_mark_dismissed {
+            let _ = self.config.save();
+        }
 
         // Two-Object Per-Layer Alignment contextual bar (§6.4)
         if self.two_object_align.active
@@ -277,27 +289,32 @@ impl GerberKitApp {
 
                     match self.diagnostics_tab {
                         DiagnosticsTab::PreFlight => {
+                            let prev_pf_row = self.preflight_selected_row;
                             drawer_preflight_action = show_preflight_drawer_tab(
                                 ui,
                                 self.preflight_report.as_ref(),
                                 self.preflight_severity_filter,
                                 &mut self.preflight_selected_row,
                                 &self.config.units,
-                                has_board,
+                                self.board.as_deref(),
                                 self.solo_layer,
                                 self.preflight_checklist_open,
                             );
+                            if self.preflight_selected_row != prev_pf_row
+                                && let Some(row_idx) = self.preflight_selected_row
+                            {
+                                self.overlap_stack.clear();
+                                self.multi_selection.clear();
+                                self.active_selection = ActiveSelection::PreflightFinding(row_idx);
+                            }
                         }
                         DiagnosticsTab::ParseWarnings => {
                             let mut locate_missing_idx: Option<usize> = None;
                             if !self.missing_project_files.is_empty() {
                                 for (mi, missing) in self.missing_project_files.iter().enumerate() {
                                     ui.horizontal(|ui| {
-                                        let warn_col = if ui.visuals().dark_mode {
-                                            Color32::from_rgb(255, 195, 80)
-                                        } else {
-                                            Color32::from_rgb(175, 90, 0)
-                                        };
+                                        let warn_col =
+                                            crate::widgets::warning_amber(ui.visuals().dark_mode);
                                         ui.colored_label(warn_col, "[Missing]");
                                         ui.monospace(&missing.recorded_path);
                                         if ui.small_button("Locate Missing File...").clicked() {
@@ -313,6 +330,9 @@ impl GerberKitApp {
                             let filter_low = self.diagnostics_file_filter.to_ascii_lowercase();
                             egui::ScrollArea::vertical()
                                 .id_salt(egui::IdSalt::new("parse_warnings_scroll"))
+                                .scroll_bar_visibility(
+                                    egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                                )
                                 .show(ui, |ui| {
                                     let all_warnings = self
                                         .startup_warnings
@@ -335,11 +355,8 @@ impl GerberKitApp {
                                                 WarningSeverity::Error => {
                                                     Color32::from_rgb(185, 28, 28)
                                                 }
-                                                WarningSeverity::Warning if dark => {
-                                                    Color32::from_rgb(255, 200, 80)
-                                                }
                                                 WarningSeverity::Warning => {
-                                                    Color32::from_rgb(161, 98, 7)
+                                                    crate::widgets::warning_amber(dark)
                                                 }
                                                 WarningSeverity::Info if dark => {
                                                     Color32::from_rgb(130, 190, 255)
@@ -390,68 +407,27 @@ impl GerberKitApp {
             }
         }
 
-        // Slim left activity rail
+        // Left activity rail with icon + compact label tabs (§7.8 / JR-03)
         egui::Panel::left("activity_rail")
             .resizable(false)
-            .exact_size(52.0)
+            .exact_size(62.0)
             .frame(
-                egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(4, 6)),
+                egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(3, 6)),
             )
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
-                    let rail_tab = |ui: &mut egui::Ui, active: bool, text: &str, tip: &str| {
-                        ui.add(
-                            egui::Button::selectable(
-                                active,
-                                egui::RichText::new(text).strong().small(),
-                            )
-                            .wrap_mode(egui::TextWrapMode::Extend),
-                        )
-                        .on_hover_text(tip)
-                    };
-                    if rail_tab(
-                        ui,
-                        self.left_drawer_open && self.left_tab == LeftTab::Layers,
-                        "LAY",
-                        "Layers",
-                    )
-                    .clicked()
-                    {
-                        self.left_tab = LeftTab::Layers;
-                        self.left_drawer_open = true;
-                    }
-                    if rail_tab(
-                        ui,
-                        self.left_drawer_open && self.left_tab == LeftTab::Drills,
-                        "DRL",
-                        "Drills",
-                    )
-                    .clicked()
-                    {
-                        self.left_tab = LeftTab::Drills;
-                        self.left_drawer_open = true;
-                    }
-                    if rail_tab(
-                        ui,
-                        self.left_drawer_open && self.left_tab == LeftTab::Apertures,
-                        "APR",
-                        "Apertures",
-                    )
-                    .clicked()
-                    {
-                        self.left_tab = LeftTab::Apertures;
-                        self.left_drawer_open = true;
-                    }
-                    if rail_tab(
-                        ui,
-                        self.left_drawer_open && self.left_tab == LeftTab::Nets,
-                        "NET",
-                        "Nets & Test Points (IPC-356)",
-                    )
-                    .clicked()
-                    {
-                        self.left_tab = LeftTab::Nets;
-                        self.left_drawer_open = true;
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for (tab, label, tip) in [
+                        (LeftTab::Layers, "Layers", "Layers"),
+                        (LeftTab::Drills, "Drills", "Drills & Spans"),
+                        (LeftTab::Apertures, "Apts", "Gerber Apertures"),
+                        (LeftTab::Nets, "Nets", "Nets & Test Points (IPC-356)"),
+                    ] {
+                        let active = self.left_drawer_open && self.left_tab == tab;
+                        if left_rail_icon_tab(ui, tab, label, tip, active).clicked() {
+                            self.left_tab = tab;
+                            self.left_drawer_open = true;
+                        }
                     }
                     ui.separator();
                     let drawer_icon = if self.left_drawer_open {
@@ -509,6 +485,7 @@ impl GerberKitApp {
                                 &mut self.expanded_layers,
                                 &mut self.collapsed_layer_groups,
                                 self.solo_layer,
+                                &mut self.layers_compact_badges,
                                 &mut self.component_refdes_visible,
                                 &self.config.units,
                             );
@@ -542,6 +519,7 @@ impl GerberKitApp {
                                     &mut self.tool_highlight,
                                     &self.highlighted_features,
                                     &mut self.highlight_zoom_cursor,
+                                    &mut self.dim_non_drill_on_highlight,
                                     &self.config.units,
                                 )
                             } else {
@@ -552,6 +530,9 @@ impl GerberKitApp {
                                     &mut self.tool_highlight,
                                     &self.highlighted_features,
                                     &mut self.highlight_zoom_cursor,
+                                    &mut self.apertures_group_by_layer,
+                                    &mut self.apertures_sort_col,
+                                    &mut self.apertures_sort_asc,
                                     &self.config.units,
                                 )
                             };
@@ -609,12 +590,21 @@ impl GerberKitApp {
                 match act {
                     NetsPanelAction::SelectNet(ni) => {
                         self.selected_net = Some(ni);
+                        self.overlap_stack.clear();
+                        self.multi_selection.clear();
+                        self.active_selection = ActiveSelection::Net(ni);
                     }
                     NetsPanelAction::ClearNet => {
                         self.selected_net = None;
+                        if matches!(self.active_selection, ActiveSelection::Net(_)) {
+                            self.active_selection = ActiveSelection::None;
+                        }
                     }
                     NetsPanelAction::FitNet(ni) => {
                         self.selected_net = Some(ni);
+                        self.overlap_stack.clear();
+                        self.multi_selection.clear();
+                        self.active_selection = ActiveSelection::Net(ni);
                         self.fit_net_to_view(ni);
                     }
                     NetsPanelAction::JumpToPoint(pt) => {
@@ -642,6 +632,8 @@ impl GerberKitApp {
                         &self.overlap_stack,
                         self.overlap_index,
                         &self.multi_selection,
+                        &self.active_selection,
+                        self.preflight_report.as_ref(),
                         self.netlist_index.as_ref(),
                         &self.config.units,
                     );
@@ -656,6 +648,9 @@ impl GerberKitApp {
                     self.selected_net = Some(ni);
                     self.left_tab = LeftTab::Nets;
                     self.left_drawer_open = true;
+                }
+                Some(InspectorAction::JumpToPoint(pt)) => {
+                    self.jump_camera_to(pt);
                 }
                 Some(InspectorAction::CopyAll) => {
                     self.copy_selected_feature(&ctx);
@@ -736,6 +731,7 @@ impl GerberKitApp {
                     let top_pad = ((rect.height() - (210.0 + extra_h)) * 0.5).max(16.0);
                     let mut open_recent_paths: Option<Vec<PathBuf>> = None;
                     let mut open_import_clicked = false;
+                    let mut open_sample_clicked = false;
                     let canvas_dark = canvas_bg_is_dark(&self.config.appearance, ui_dark);
                     let title_col = if canvas_dark {
                         Color32::from_rgb(240, 244, 250)
@@ -774,15 +770,33 @@ impl GerberKitApp {
                             .color(sub_col),
                         );
                         ui.add_space(12.0);
-                        if ui
-                            .add(
-                                egui::Button::new("Import... (Ctrl+O)")
-                                    .min_size(egui::vec2(160.0, 30.0)),
-                            )
-                            .clicked()
-                        {
-                            open_import_clicked = true;
-                        }
+                        ui.horizontal(|ui| {
+                            let btn_w = 160.0;
+                            let gap = 10.0;
+                            let total_w = btn_w * 2.0 + gap;
+                            let left_pad = ((ui.available_width() - total_w) * 0.5).max(0.0);
+                            ui.add_space(left_pad);
+                            if ui
+                                .add(
+                                    egui::Button::new("Import... (Ctrl+O)")
+                                        .min_size(egui::vec2(btn_w, 30.0)),
+                                )
+                                .clicked()
+                            {
+                                open_import_clicked = true;
+                            }
+                            ui.add_space(gap);
+                            if ui
+                                .add(
+                                    egui::Button::new("Open Sample Board")
+                                        .min_size(egui::vec2(btn_w, 30.0)),
+                                )
+                                .on_hover_text("Load a built-in minimal 2-layer demo board")
+                                .clicked()
+                            {
+                                open_sample_clicked = true;
+                            }
+                        });
                         if !recent_preview.is_empty() {
                             ui.add_space(14.0);
                             ui.label(egui::RichText::new("Recent").strong().color(sub_col));
@@ -807,6 +821,8 @@ impl GerberKitApp {
                     }
                     if open_import_clicked {
                         self.open_import_dialog();
+                    } else if open_sample_clicked {
+                        self.open_sample_board(ctx.clone());
                     } else if let Some(paths) = open_recent_paths {
                         self.import_dialog.stage_fresh(&paths, None, None);
                     }
@@ -1056,13 +1072,21 @@ impl GerberKitApp {
                                 }
                             }
                             if selected.len() == 1 {
-                                self.overlap_stack = selected.clone();
+                                let (li, pi) = selected[0];
+                                self.overlap_stack = selected;
                                 self.overlap_index = 0;
                                 self.multi_selection.clear();
+                                self.active_selection = ActiveSelection::Primitive(li, pi);
+                            } else if selected.len() > 1 {
+                                self.overlap_stack.clear();
+                                self.overlap_index = 0;
+                                self.active_selection = ActiveSelection::Multi(selected.clone());
+                                self.multi_selection = selected;
                             } else {
                                 self.overlap_stack.clear();
                                 self.overlap_index = 0;
-                                self.multi_selection = selected;
+                                self.multi_selection.clear();
+                                self.active_selection = ActiveSelection::None;
                             }
                         }
                     }
@@ -1076,8 +1100,11 @@ impl GerberKitApp {
                     let world_pt = screen_to_world(pos, &self.camera, rect, ppp);
                     let hits = self.hit_test_all_visible(world_pt);
                     if !hits.is_empty() {
+                        let first = hits[0];
+                        self.multi_selection.clear();
                         self.overlap_stack = hits;
                         self.overlap_index = 0;
+                        self.active_selection = ActiveSelection::Primitive(first.0, first.1);
                         if self.overlap_stack.len() > 1 {
                             self.overlap_popup_pos = Some(pos);
                         }
@@ -1114,9 +1141,28 @@ impl GerberKitApp {
                     };
 
                     if !handled_snap_align {
-                        if self.two_object_align.active {
+                        if self.picking_custom_datum {
+                            let pt = self.active_snap.map_or(world_pt, |s| s.point);
+                            self.user_datum_nm = pt;
+                            self.project_origin_mode = crate::project::ProjectOriginMode::UserDatum;
+                            self.picking_custom_datum = false;
+                            self.mark_project_dirty();
+                            self.show_toast(format!(
+                                "Custom Datum set to {}",
+                                self.config.units.format_point(pt)
+                            ));
+                        } else if self.two_object_align.active {
                             let hits = self.hit_test_all_visible(world_pt);
-                            if let Some(&(li, pi)) = hits.first() {
+                            let picked = if let Some((src_li, _, _)) = self.two_object_align.source
+                            {
+                                hits.iter()
+                                    .copied()
+                                    .find(|&(li, _)| li != src_li)
+                                    .or_else(|| hits.first().copied())
+                            } else {
+                                hits.first().copied()
+                            };
+                            if let Some((li, pi)) = picked {
                                 self.handle_two_object_align_pick(li, pi);
                             }
                         } else {
@@ -1171,11 +1217,36 @@ impl GerberKitApp {
                                             } else {
                                                 self.multi_selection.push(picked);
                                             }
+                                            if self.multi_selection.len() > 1 {
+                                                self.overlap_stack.clear();
+                                                self.overlap_index = 0;
+                                                self.active_selection = ActiveSelection::Multi(
+                                                    self.multi_selection.clone(),
+                                                );
+                                            } else if let Some(&(li, pi)) =
+                                                self.multi_selection.first()
+                                            {
+                                                self.overlap_stack = vec![(li, pi)];
+                                                self.overlap_index = 0;
+                                                self.multi_selection.clear();
+                                                self.active_selection =
+                                                    ActiveSelection::Primitive(li, pi);
+                                            } else {
+                                                self.overlap_stack.clear();
+                                                self.overlap_index = 0;
+                                                self.active_selection = ActiveSelection::None;
+                                            }
                                         }
                                     } else {
                                         self.multi_selection.clear();
                                         self.overlap_stack = hits;
                                         self.overlap_index = 0;
+                                        self.active_selection = self
+                                            .overlap_stack
+                                            .first()
+                                            .map_or(ActiveSelection::None, |&(li, pi)| {
+                                                ActiveSelection::Primitive(li, pi)
+                                            });
                                     }
                                 }
                             }
@@ -1220,7 +1291,7 @@ impl GerberKitApp {
                             board: Arc::clone(board),
                             board_gen: self.board_gen,
                             layer_revs: self.layer_revs.clone(),
-                            layer_displays: self.layer_displays.clone(),
+                            layer_displays: self.effective_layer_displays(),
                             camera: self.camera,
                             viewport_px,
                             use_msaa,
@@ -1573,8 +1644,10 @@ impl GerberKitApp {
                     self.left_drawer_open = true;
                 }
                 PaletteAction::SelectFeature(li, pi, pt) => {
+                    self.multi_selection.clear();
                     self.overlap_stack = vec![(li, pi)];
                     self.overlap_index = 0;
+                    self.active_selection = ActiveSelection::Primitive(li, pi);
                     self.jump_camera_to(pt);
                 }
                 PaletteAction::OpenImport => {
@@ -1594,6 +1667,7 @@ impl GerberKitApp {
                 }
                 PaletteAction::SelectNet(ni) => {
                     self.selected_net = Some(ni);
+                    self.active_selection = ActiveSelection::Net(ni);
                     self.left_tab = LeftTab::Nets;
                     self.left_drawer_open = true;
                     self.fit_net_to_view(ni);
@@ -1609,15 +1683,16 @@ impl GerberKitApp {
             self.board.is_some(),
         );
         if let Some(theme) = settings_outcome.theme_changed {
-            self.apply_theme(&ctx, theme);
-        } else if settings_outcome.saved {
+            self.apply_theme_visuals(&ctx, theme);
+        }
+        if settings_outcome.saved {
             let _ = self.config.save();
         }
         if settings_outcome.apply_layer_colors_to_board {
-            self.apply_layer_colors_to_loaded_board();
+            self.apply_layer_colors_to_loaded_board(settings_outcome.saved);
         }
         if settings_outcome.apply_opacity_to_board {
-            self.apply_opacity_to_loaded_board();
+            self.apply_opacity_to_loaded_board(settings_outcome.saved);
         }
         if settings_outcome.realistic_defaults_changed {
             self.realistic_style = self.config.appearance.to_realistic_style();
@@ -1706,7 +1781,7 @@ impl GerberKitApp {
                         if ui.button("Cancel").clicked() {
                             cancel_unload = true;
                         }
-                        if ui.button("Unload Layer").clicked() {
+                        if crate::widgets::danger_outline_button(ui, "Unload Layer").clicked() {
                             confirm_unload = true;
                         }
                     });
@@ -1731,6 +1806,116 @@ impl GerberKitApp {
         }
         self.last_frame_was_active = active_now;
     }
+}
+
+/// Stacked icon + compact label button for the left activity rail (`JR-03`).
+fn left_rail_icon_tab(
+    ui: &mut egui::Ui,
+    tab: LeftTab,
+    label: &str,
+    tooltip: &str,
+    active: bool,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(54.0, 42.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        if active {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(5),
+                visuals.selection.bg_fill.gamma_multiply(0.38),
+            );
+            let bar = egui::Rect::from_min_size(
+                egui::pos2(rect.left() + 1.0, rect.top() + 7.0),
+                egui::vec2(3.0, rect.height() - 14.0),
+            );
+            ui.painter().rect_filled(
+                bar,
+                egui::CornerRadius::same(2),
+                visuals.selection.stroke.color,
+            );
+        } else if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(5),
+                visuals.widgets.hovered.weak_bg_fill,
+            );
+        }
+
+        let tint = if active {
+            visuals.strong_text_color()
+        } else {
+            visuals.text_color()
+        };
+        let icon_center = egui::pos2(rect.center().x, rect.top() + 15.0);
+        match tab {
+            LeftTab::Layers => {
+                let icon_rect = egui::Rect::from_center_size(icon_center, egui::vec2(15.0, 15.0));
+                Icon::Layers.image(15.0, tint).paint_at(ui, icon_rect);
+            }
+            LeftTab::Drills => {
+                let s = egui::Stroke::new(1.3, tint);
+                ui.painter().circle_stroke(icon_center, 5.5, s);
+                ui.painter().circle_filled(icon_center, 1.8, tint);
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(icon_center.x - 7.5, icon_center.y),
+                        egui::pos2(icon_center.x - 3.5, icon_center.y),
+                    ],
+                    s,
+                );
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(icon_center.x + 3.5, icon_center.y),
+                        egui::pos2(icon_center.x + 7.5, icon_center.y),
+                    ],
+                    s,
+                );
+            }
+            LeftTab::Apertures => {
+                let s = egui::Stroke::new(1.3, tint);
+                ui.painter().rect_stroke(
+                    egui::Rect::from_center_size(
+                        egui::pos2(icon_center.x - 3.0, icon_center.y - 2.0),
+                        egui::vec2(6.5, 6.5),
+                    ),
+                    1.0,
+                    s,
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().circle_stroke(
+                    egui::pos2(icon_center.x + 3.5, icon_center.y + 2.5),
+                    3.5,
+                    s,
+                );
+            }
+            LeftTab::Nets => {
+                let s = egui::Stroke::new(1.3, tint);
+                let p0 = egui::pos2(icon_center.x - 5.0, icon_center.y + 3.5);
+                let p1 = egui::pos2(icon_center.x, icon_center.y - 4.0);
+                let p2 = egui::pos2(icon_center.x + 5.0, icon_center.y + 3.5);
+                ui.painter().line_segment([p0, p1], s);
+                ui.painter().line_segment([p1, p2], s);
+                ui.painter().circle_filled(p0, 2.0, tint);
+                ui.painter().circle_filled(p1, 2.0, tint);
+                ui.painter().circle_filled(p2, 2.0, tint);
+            }
+        }
+
+        let galley =
+            ui.painter()
+                .layout_no_wrap(label.to_owned(), egui::FontId::proportional(10.0), tint);
+        ui.painter().galley(
+            egui::pos2(
+                rect.center().x - galley.size().x * 0.5,
+                rect.bottom() - galley.size().y - 3.5,
+            ),
+            galley,
+            tint,
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
 }
 
 /// Paint a translucent drop-zone cue over `rect` while OS files are hovered over the window.

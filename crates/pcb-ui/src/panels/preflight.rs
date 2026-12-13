@@ -390,14 +390,28 @@ pub(crate) fn show_preflight_header_filters(
 }
 
 /// Compact expandable pass/fail checklist of all `PF001`–`PF020` checks (`CAM-03`).
-pub(crate) fn show_preflight_checks_checklist(ui: &mut egui::Ui, report: &PreflightReport) {
+pub(crate) fn show_preflight_checks_checklist(
+    ui: &mut egui::Ui,
+    report: &PreflightReport,
+    board: Option<&pcb_ir::Board>,
+) {
     let dark = ui.visuals().dark_mode;
     let pass_col = if dark {
         Color32::from_rgb(100, 220, 140)
     } else {
         Color32::from_rgb(21, 128, 61)
     };
+    let skipped_col = crate::widgets::secondary_text_color(dark);
     let panel_bg = ui.visuals().faint_bg_color;
+
+    let single_file = board.is_some_and(|b| b.layers.len() <= 1);
+    let has_netlist = board.is_some_and(|b| b.netlist.is_some());
+    let has_drills = board.is_some_and(|b| {
+        b.layers
+            .iter()
+            .any(|l| matches!(l.role, pcb_ir::LayerRole::Drill { .. }))
+    });
+    let has_profile = board.is_some_and(|b| b.profile.is_some());
 
     egui::Frame::NONE
         .fill(panel_bg)
@@ -421,6 +435,24 @@ pub(crate) fn show_preflight_checks_checklist(ui: &mut egui::Ui, report: &Prefli
                                     .iter()
                                     .filter(|f| f.rule_id == rule)
                                     .collect();
+                                let is_skipped = matching.is_empty()
+                                    && match rule {
+                                        PreflightRuleId::PF020MisalignedNetlist => !has_netlist,
+                                        PreflightRuleId::PF001MissingOutline
+                                        | PreflightRuleId::PF007MissingSolderMask
+                                        | PreflightRuleId::PF008MissingDrillsOnMultilayer
+                                        | PreflightRuleId::PF018UnclassifiedLayer => single_file,
+                                        PreflightRuleId::PF003DrillRegistrationMismatch
+                                        | PreflightRuleId::PF015ImplicitDrillTools
+                                        | PreflightRuleId::PF016ZeroDiameterDrillTool
+                                        | PreflightRuleId::PF017InferredExcellonFormat => {
+                                            !has_drills
+                                        }
+                                        PreflightRuleId::PF004LayerExtentsOutsideProfile => {
+                                            !has_profile
+                                        }
+                                        _ => false,
+                                    };
                                 let (status_text, status_col) = if let Some(worst) =
                                     matching.iter().map(|f| f.severity).min()
                                 {
@@ -428,6 +460,8 @@ pub(crate) fn show_preflight_checks_checklist(ui: &mut egui::Ui, report: &Prefli
                                         format!("{} ({})", worst.badge(), matching.len()),
                                         severity_color(worst, dark),
                                     )
+                                } else if is_skipped {
+                                    ("SKIPPED".to_owned(), skipped_col)
                                 } else {
                                     ("PASS".to_owned(), pass_col)
                                 };
@@ -453,11 +487,12 @@ pub(crate) fn show_preflight_drawer_tab(
     severity_filter: Option<PreflightSeverity>,
     selected_row: &mut Option<usize>,
     units: &UnitsConfig,
-    has_board: bool,
+    board: Option<&pcb_ir::Board>,
     solo_layer: Option<usize>,
     show_checklist: bool,
 ) -> Option<PreflightUiAction> {
     let mut action = None;
+    let has_board = board.is_some();
 
     let Some(report) = report else {
         ui.label("Load a board to run the CAM Intake Pre-Flight Audit.");
@@ -465,7 +500,7 @@ pub(crate) fn show_preflight_drawer_tab(
     };
 
     if show_checklist {
-        show_preflight_checks_checklist(ui, report);
+        show_preflight_checks_checklist(ui, report, board);
         ui.add_space(4.0);
     }
 
@@ -776,8 +811,12 @@ fn show_finding_detail_card(
 
             ui.add_space(4.0);
 
-            // Detail body
-            ui.label(RichText::new(&finding.detail).color(strong_col));
+            // Plain-English summary + detail body (JR-08)
+            ui.label(RichText::new(finding.plain_summary()).strong().color(strong_col));
+            if finding.detail != finding.plain_summary() {
+                ui.add_space(2.0);
+                ui.label(RichText::new(&finding.detail).color(strong_col));
+            }
 
             // Plain-English "Why it matters" callout (JR-08)
             ui.add_space(4.0);

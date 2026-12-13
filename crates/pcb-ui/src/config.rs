@@ -380,6 +380,7 @@ pub struct ViewportConfig {
     pub fit_mode: FitMode,
     pub magnetic_snap: bool,
     pub snap_radius_px: f32,
+    pub show_fps: bool,
 }
 
 impl Default for ViewportConfig {
@@ -395,6 +396,7 @@ impl Default for ViewportConfig {
             fit_mode: FitMode::VisibleLayers,
             magnetic_snap: true,
             snap_radius_px: 12.0,
+            show_fps: false,
         }
     }
 }
@@ -417,12 +419,35 @@ pub enum CanvasBackgroundMode {
     VerticalGradient,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadLayerPreset {
+    /// Show Top Copper, Top Mask, Top Silkscreen, Outline/Cutout, and Drills on import.
+    #[default]
+    TopSide,
+    /// Show all imported layers immediately.
+    AllLayers,
+}
+
+impl LoadLayerPreset {
+    pub const ALL: &[Self] = &[Self::TopSide, Self::AllLayers];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::TopSide => "Top Side + Drills (Recommended)",
+            Self::AllLayers => "All Layers",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceConfig {
     pub theme: ThemeMode,
     pub default_render_mode: DefaultRenderMode,
     pub default_layer_opacity: f32,
+    pub default_load_preset: LoadLayerPreset,
+    pub dim_unselected_masks: bool,
     pub canvas_bg_preset: CanvasBgPreset,
     pub canvas_bg_mode: CanvasBackgroundMode,
     pub canvas_bg_solid: [u8; 3],
@@ -440,7 +465,9 @@ impl Default for AppearanceConfig {
         Self {
             theme: ThemeMode::Dark,
             default_render_mode: DefaultRenderMode::CamXRay,
-            default_layer_opacity: 0.85,
+            default_layer_opacity: 0.60,
+            default_load_preset: LoadLayerPreset::TopSide,
+            dim_unselected_masks: true,
             canvas_bg_preset: CanvasBgPreset::AutoTheme,
             canvas_bg_mode: CanvasBackgroundMode::VerticalGradient,
             canvas_bg_solid: [14, 17, 22],
@@ -580,6 +607,7 @@ fn default_true() -> bool {
 pub struct UserConfig {
     #[serde(default = "default_true")]
     pub show_welcome_on_startup: bool,
+    pub seen_diff_coach_mark: bool,
     pub keybindings: KeybindingsConfig,
     pub units: UnitsConfig,
     pub viewport: ViewportConfig,
@@ -592,6 +620,7 @@ impl Default for UserConfig {
     fn default() -> Self {
         Self {
             show_welcome_on_startup: true,
+            seen_diff_coach_mark: false,
             keybindings: KeybindingsConfig::default(),
             units: UnitsConfig::default(),
             viewport: ViewportConfig::default(),
@@ -729,6 +758,14 @@ mod tests {
         assert_eq!(decoded.appearance.canvas_bg_top, [8, 10, 14]);
         assert_eq!(decoded.appearance.canvas_bg_bottom, [16, 28, 48]);
         assert_eq!(decoded.appearance.canvas_bg_solid, [14, 17, 22]);
+        assert!((decoded.appearance.default_layer_opacity - 0.60).abs() < 1e-6);
+        assert_eq!(
+            decoded.appearance.default_load_preset,
+            LoadLayerPreset::TopSide
+        );
+        assert!(decoded.appearance.dim_unselected_masks);
+        assert!(!decoded.viewport.show_fps);
+        assert!(!decoded.seen_diff_coach_mark);
         assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
     }
 
@@ -773,6 +810,14 @@ default_layer_opacity = 0.75
         assert_eq!(decoded.appearance.canvas_bg_top, [8, 10, 14]);
         assert_eq!(decoded.appearance.canvas_bg_bottom, [16, 28, 48]);
         assert_eq!(decoded.appearance.canvas_bg_solid, [14, 17, 22]);
+        assert!((decoded.appearance.default_layer_opacity - 0.75).abs() < 1e-6);
+        assert_eq!(
+            decoded.appearance.default_load_preset,
+            LoadLayerPreset::TopSide
+        );
+        assert!(decoded.appearance.dim_unselected_masks);
+        assert!(!decoded.viewport.show_fps);
+        assert!(!decoded.seen_diff_coach_mark);
         assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
     }
 }
