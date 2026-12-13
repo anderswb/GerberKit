@@ -385,6 +385,8 @@ pub fn role_short_label(role: LayerRole) -> String {
             Side::Bottom => "Component Bot".into(),
         },
         LayerRole::Outline { .. } => "Board Outline".into(),
+        LayerRole::Cutout => "Board Cutout".into(),
+        LayerRole::KeepOut => "Keep-Out".into(),
         LayerRole::VScore { .. } => "V-Score".into(),
         LayerRole::Drill {
             plated,

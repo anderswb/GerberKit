@@ -117,6 +117,9 @@ pub struct FeatureMeta {
     pub component_ref: Option<SymbolId>,
     pub pin_ref: Option<PinRef>,
     pub component_meta: Option<Box<ComponentMeta>>,
+    /// Active legacy RS-274X `%LN` level name interned via [`SymbolId`].
+    #[serde(default)]
+    pub level_name: Option<SymbolId>,
 }
 
 /// Board-level deduplicated table of [`FeatureMeta`] records.

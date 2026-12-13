@@ -129,6 +129,58 @@ pub fn reconstruct_board_profile(
     })
 }
 
+/// Reconstruct a closed outer profile from `outline_layer`, then merge any closed loops
+/// from dedicated `LayerRole::Cutout` layers that lie strictly inside `outer` into
+/// `BoardProfile::cutouts`. Never allows a `Cutout` or `KeepOut` layer to overwrite `outer`.
+pub fn reconstruct_board_profile_with_cutouts(
+    outline_layer: &Layer,
+    cutout_layers: &[&Layer],
+    warnings: &mut Vec<ParseWarning>,
+) -> Option<BoardProfile> {
+    let mut profile = reconstruct_board_profile(outline_layer, warnings)?;
+    if cutout_layers.is_empty() {
+        return Some(profile);
+    }
+    let outer_ring = linearize_contour(&profile.outer, DRC_ARC_TOL_NM);
+    for cutout_layer in cutout_layers {
+        let mut region_contours = Vec::new();
+        let mut loose_segments = Vec::new();
+        collect_outline_geometry(
+            &cutout_layer.primitives,
+            cutout_layer,
+            PointNm::ZERO,
+            ApertureTransform::IDENTITY,
+            &mut region_contours,
+            &mut loose_segments,
+        );
+        let mut closed_loops: Vec<Contour> = region_contours
+            .into_iter()
+            .filter(|c| !c.segments.is_empty())
+            .collect();
+        if !loose_segments.is_empty() {
+            let (chained, _, _) =
+                chain_segments_into_loops(loose_segments.clone(), PROFILE_SNAP_TOL_NM);
+            if !chained.is_empty() {
+                closed_loops.extend(chained);
+            } else {
+                let (fallback, _, _) =
+                    chain_segments_into_loops(loose_segments, PROFILE_FALLBACK_SNAP_TOL_NM);
+                closed_loops.extend(fallback);
+            }
+        }
+        for c in closed_loops {
+            let ring = linearize_contour(&c, DRC_ARC_TOL_NM);
+            if ring
+                .first()
+                .is_some_and(|&pt| point_in_ring(pt, &outer_ring))
+            {
+                profile.cutouts.push(c);
+            }
+        }
+    }
+    Some(profile)
+}
+
 fn collect_outline_geometry(
     primitives: &[Primitive],
     layer: &Layer,

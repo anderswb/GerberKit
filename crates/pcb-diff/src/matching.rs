@@ -65,6 +65,8 @@ enum CanonicalRoleKey {
         layer_index: u16,
     },
     Outline,
+    Cutout,
+    KeepOut,
     VScore {
         side: Option<Side>,
     },
@@ -87,6 +89,8 @@ fn canonical_role_key(role: LayerRole) -> Option<CanonicalRoleKey> {
             Some(CanonicalRoleKey::Component { side, layer_index })
         }
         LayerRole::Outline { .. } => Some(CanonicalRoleKey::Outline),
+        LayerRole::Cutout => Some(CanonicalRoleKey::Cutout),
+        LayerRole::KeepOut => Some(CanonicalRoleKey::KeepOut),
         LayerRole::VScore { side } => Some(CanonicalRoleKey::VScore { side }),
         LayerRole::Drill {
             plated,
@@ -430,6 +434,8 @@ pub fn pair_display_label(old: Option<&Layer>, new: Option<&Layer>) -> String {
         LayerRole::Paste { side: Side::Top } => "Top Paste".into(),
         LayerRole::Paste { side: Side::Bottom } => "Bottom Paste".into(),
         LayerRole::Outline { .. } => "Board Outline".into(),
+        LayerRole::Cutout => "Board Cutout".into(),
+        LayerRole::KeepOut => "Keep-Out".into(),
         LayerRole::VScore { .. } => "V-Score".into(),
         LayerRole::Drill {
             plated,
@@ -505,6 +511,8 @@ pub fn stackup_sort_key(role: LayerRole) -> (u8, u16) {
         } => (8, u16::from(index)),
         LayerRole::Drill { plated, .. } => (9, if plated { 0 } else { 1 }),
         LayerRole::Outline { .. } => (10, 0),
+        LayerRole::Cutout => (10, 1),
+        LayerRole::KeepOut => (10, 2),
         LayerRole::VScore { .. } => (11, 0),
         LayerRole::Component {
             side: Side::Top,

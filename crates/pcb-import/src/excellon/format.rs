@@ -4,9 +4,13 @@ use pcb_ir::coords::{inch_to_nm, mm_to_nm};
 use pcb_ir::{BBoxNm, PointNm};
 
 use crate::allegro::AllegroCompanionData;
+use crate::lines::normalized_lines;
 use crate::{DetectionSource, ExcellonFormat, FormatSource, Units, ZeroSuppression};
 
-use super::header::{parse_tool_line, parse_unit_line_flags};
+use super::header::{
+    parse_file_format_comment, parse_tool_command, parse_tool_dia_float, parse_unit_line_flags,
+    split_inline_comment, starts_with_control_token,
+};
 
 /// Detect the best [`ExcellonFormat`] for `bytes` using priority:
 /// 1. Explicit header / XNC directives (`METRIC,TZ`, `;FILE_FORMAT=`, explicit decimal coordinates)
@@ -51,37 +55,64 @@ pub fn detect_excellon_format_detailed(
     let mut saw_file_format_comment = false;
     let mut has_decimal_coords = false;
 
-    for raw_line in text.lines() {
+    let mut in_header = false;
+    let mut saw_body_coord = false;
+
+    for raw_line in normalized_lines(&text) {
         let line = raw_line.trim();
-        let upper = line.to_ascii_uppercase();
-        if upper.starts_with("METRIC") {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(after_semi) = line.strip_prefix(';') {
+            // `;FILE_FORMAT = N:M` only honored inside header or before first body coordinate (`#57`)
+            if (in_header || !saw_body_coord)
+                && let Some((iv, dv)) = parse_file_format_comment(after_semi)
+            {
+                explicit_digits = Some((iv, dv));
+                saw_file_format_comment = true;
+            }
+            continue;
+        }
+        let (code, _) = split_inline_comment(line);
+        let upper = code.to_ascii_uppercase();
+        if starts_with_control_token(&upper, "M48") {
+            in_header = true;
+        } else if starts_with_control_token(&upper, "%") || starts_with_control_token(&upper, "M95")
+        {
+            in_header = false;
+        } else if upper.starts_with("METRIC") {
             explicit_units = Some(Units::Millimeters);
-            explicit_unit_tok = Some(line.to_owned());
+            explicit_unit_tok = Some(code.to_owned());
             parse_unit_line_flags(&upper, &mut explicit_zs, &mut explicit_digits);
         } else if upper.starts_with("INCH") {
             explicit_units = Some(Units::Inches);
-            explicit_unit_tok = Some(line.to_owned());
+            explicit_unit_tok = Some(code.to_owned());
             parse_unit_line_flags(&upper, &mut explicit_zs, &mut explicit_digits);
-        } else if upper == "M71" {
-            explicit_units = Some(Units::Millimeters);
-            explicit_unit_tok = Some("M71".into());
-        } else if upper == "M72" {
-            explicit_units = Some(Units::Inches);
-            explicit_unit_tok = Some("M72".into());
-        } else if let Some(rest) = upper.strip_prefix(";FILE_FORMAT=")
-            && let Some((i, d)) = rest.trim().split_once(':')
-            && let (Ok(iv), Ok(dv)) = (i.parse::<u8>(), d.parse::<u8>())
-            && iv <= 12
-            && dv <= 12
+        } else if starts_with_control_token(&upper, "M71") {
+            if explicit_units.is_none() {
+                explicit_units = Some(Units::Millimeters);
+                explicit_unit_tok = Some("M71".into());
+            }
+        } else if starts_with_control_token(&upper, "M72") {
+            if explicit_units.is_none() {
+                explicit_units = Some(Units::Inches);
+                explicit_unit_tok = Some("M72".into());
+            }
+        } else if !in_header
+            && !upper.starts_with('T')
+            && (upper.contains('X') || upper.contains('Y'))
         {
-            explicit_digits = Some((iv, dv));
-            saw_file_format_comment = true;
-        } else if !line.starts_with(';')
-            && !line.starts_with('T')
-            && (line.contains('X') || line.contains('Y'))
-            && line.contains('.')
-        {
-            has_decimal_coords = true;
+            saw_body_coord = true;
+            if let Some(xw) = extract_word(&upper, 'X')
+                && (xw.contains('.') || xw.contains(','))
+            {
+                has_decimal_coords = true;
+            }
+            if let Some(yw) = extract_word(&upper, 'Y')
+                && (yw.contains('.') || yw.contains(','))
+            {
+                has_decimal_coords = true;
+            }
         }
     }
 
@@ -125,6 +156,25 @@ pub fn detect_excellon_format_detailed(
             format!("File header ({})", parts.join(", "))
         };
         return (fmt, FormatSource::FileHeader, detail);
+    }
+
+    // `;FILE_FORMAT=N:M` in header disables AutoBBox override (`#57`)
+    if saw_file_format_comment && let Some((i, d)) = explicit_digits {
+        let u = explicit_units
+            .or(fallback_units)
+            .unwrap_or(Units::Millimeters);
+        let zs = explicit_zs.unwrap_or(ZeroSuppression::Leading);
+        let fmt = ExcellonFormat {
+            units: u,
+            integer_digits: i,
+            decimal_digits: d,
+            zero_suppression: zs,
+        };
+        return (
+            fmt,
+            FormatSource::FileHeader,
+            format!("File header (;FILE_FORMAT={i}:{d})"),
+        );
     }
 
     // Priority 2: Companion nc_param.txt
@@ -215,10 +265,14 @@ pub fn detect_excellon_format_detailed(
 
         // Scan explicit `TnnC<dia>` tool diameters for unit plausibility (e.g. `C.01` = 10 mil -> Inches, never 0.01 mm)
         let mut tool_dias: Vec<f64> = Vec::new();
-        for raw_line in text.lines() {
-            let u = raw_line.trim().to_ascii_uppercase();
+        for raw_line in normalized_lines(&text) {
+            let (code, _) = split_inline_comment(raw_line.trim());
+            let u = code.to_ascii_uppercase();
             if u.starts_with('T')
-                && let Some((_, Some(d))) = parse_tool_line(&u)
+                && let Some(cmd) = parse_tool_command(&u)
+                && let Some(raw_d) = cmd.raw_diameter
+                && (raw_d.contains('.') || raw_d.contains(','))
+                && let Some(d) = parse_tool_dia_float(raw_d)
                 && d > 0.0
             {
                 tool_dias.push(d);
@@ -332,20 +386,26 @@ pub fn detect_excellon_format_detailed(
 fn extract_sample_raw_coords(text: &str, limit: usize) -> Vec<(&str, &str)> {
     let mut out = Vec::new();
     let mut in_header = false;
-    for raw_line in text.lines() {
-        let line = raw_line.trim();
-        if line == "M48" {
+    for raw_line in normalized_lines(text) {
+        let (code, _) = split_inline_comment(raw_line.trim());
+        if code.is_empty() {
+            continue;
+        }
+        if starts_with_control_token(code, "M48") || starts_with_control_token(code, "m48") {
             in_header = true;
             continue;
         }
-        if line == "%" || line == "M95" {
+        if starts_with_control_token(code, "%")
+            || starts_with_control_token(code, "M95")
+            || starts_with_control_token(code, "m95")
+        {
             in_header = false;
             continue;
         }
-        if in_header || line.is_empty() || line.starts_with(';') {
+        if in_header {
             continue;
         }
-        if let (Some(xs), Some(ys)) = (extract_word(line, 'X'), extract_word(line, 'Y')) {
+        if let (Some(xs), Some(ys)) = (extract_word(code, 'X'), extract_word(code, 'Y')) {
             out.push((xs, ys));
             if out.len() >= limit {
                 break;
@@ -420,10 +480,19 @@ fn score_format_against_bbox(samples: &[(&str, &str)], fmt: ExcellonFormat, ref_
 pub(super) fn extract_word(line: &str, letter: char) -> Option<&str> {
     let pos = line.find(letter)?;
     let rest = &line[pos + 1..];
-    let len = rest
-        .bytes()
-        .take_while(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.'))
-        .count();
+    let bytes = rest.as_bytes();
+    let mut len = 0;
+    while len < bytes.len() {
+        let b = bytes[len];
+        if b.is_ascii_digit()
+            || matches!(b, b'+' | b'-' | b'.')
+            || (b == b',' && bytes.get(len + 1).is_some_and(u8::is_ascii_digit))
+        {
+            len += 1;
+        } else {
+            break;
+        }
+    }
     if len == 0 {
         return None;
     }
@@ -464,8 +533,9 @@ pub(super) fn apply_coord_words(
 }
 
 pub(super) fn parse_excellon_dim(raw: &str, fmt: ExcellonFormat) -> i64 {
-    if raw.contains('.') {
-        let v = raw.parse::<f64>().unwrap_or(0.0);
+    if raw.contains('.') || raw.contains(',') {
+        let normalized = raw.replace(',', ".");
+        let v = normalized.parse::<f64>().unwrap_or(0.0);
         to_nm(v, fmt.units)
     } else {
         parse_excellon_coord(raw, fmt)
@@ -477,8 +547,12 @@ pub fn parse_excellon_coord(raw: &str, fmt: ExcellonFormat) -> i64 {
     if s.is_empty() {
         return 0;
     }
-    if s.contains('.') {
-        return s.parse::<f64>().map(|v| to_nm(v, fmt.units)).unwrap_or(0);
+    if s.contains('.') || s.contains(',') {
+        let normalized = s.replace(',', ".");
+        return normalized
+            .parse::<f64>()
+            .map(|v| to_nm(v, fmt.units))
+            .unwrap_or(0);
     }
     let (neg, digits) = if let Some(rest) = s.strip_prefix('-') {
         (true, rest)

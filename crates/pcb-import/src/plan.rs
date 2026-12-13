@@ -552,8 +552,17 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         .iter()
         .find(|l| matches!(l.role, LayerRole::Outline { .. }))
     {
+        let cutout_layers: Vec<&Layer> = board
+            .layers
+            .iter()
+            .filter(|l| matches!(l.role, LayerRole::Cutout))
+            .collect();
         let mut prof_warnings = Vec::new();
-        board.profile = profile::reconstruct_board_profile(outline_layer, &mut prof_warnings);
+        board.profile = profile::reconstruct_board_profile_with_cutouts(
+            outline_layer,
+            &cutout_layers,
+            &mut prof_warnings,
+        );
         board.warnings.extend(prof_warnings);
     }
 
@@ -759,8 +768,17 @@ pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> Mer
             .iter()
             .find(|l| matches!(l.role, LayerRole::Outline { .. }))
     {
+        let cutout_layers: Vec<&Layer> = target
+            .layers
+            .iter()
+            .filter(|l| matches!(l.role, LayerRole::Cutout))
+            .collect();
         let mut prof_warnings = Vec::new();
-        target.profile = profile::reconstruct_board_profile(outline_layer, &mut prof_warnings);
+        target.profile = profile::reconstruct_board_profile_with_cutouts(
+            outline_layer,
+            &cutout_layers,
+            &mut prof_warnings,
+        );
         target.warnings.extend(prof_warnings);
     }
 
@@ -1075,6 +1093,7 @@ fn remap_layer_tables(
                     height_nm: cm.height_nm,
                 })
             }),
+            level_name: old.level_name.map(&mut remap_sym),
         };
         let new_id = dst_meta.insert(new_fm);
         if idx < meta_map.len() {

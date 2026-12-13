@@ -24,9 +24,10 @@ pub enum LayerGroup {
 impl LayerGroup {
     pub const fn from_role(role: LayerRole) -> Self {
         match role {
-            LayerRole::Drill { .. } | LayerRole::Outline { .. } | LayerRole::VScore { .. } => {
-                Self::DrillsProfile
-            }
+            LayerRole::Drill { .. }
+            | LayerRole::Outline { .. }
+            | LayerRole::Cutout
+            | LayerRole::VScore { .. } => Self::DrillsProfile,
             LayerRole::Component {
                 side: Side::Top, ..
             }
@@ -48,7 +49,7 @@ impl LayerGroup {
             | LayerRole::Component {
                 side: Side::Bottom, ..
             } => Self::BottomSide,
-            LayerRole::Drawing(_) | LayerRole::Unknown => Self::Documentation,
+            LayerRole::Drawing(_) | LayerRole::KeepOut | LayerRole::Unknown => Self::Documentation,
         }
     }
 
@@ -593,6 +594,8 @@ fn layer_type_badge(layer: &Layer) -> String {
                 }
             }
         }
+        LayerRole::Cutout => "CUT".into(),
+        LayerRole::KeepOut => "KO".into(),
         LayerRole::Unknown => "?".into(),
     }
 }

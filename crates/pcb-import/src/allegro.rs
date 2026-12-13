@@ -468,11 +468,15 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
             || upper.starts_with("MANUFACTURING/")
         {
             (5, LayerRole::Drawing(DrawingKind::Mechanical))
-        } else if upper.contains("DESIGN_OUTLINE")
-            || upper.contains("BOARD GEOMETRY/OUTLINE")
-            || upper.contains("BOARD GEOMETRY/CUTOUT")
-        {
+        } else if upper.contains("DESIGN_OUTLINE") || upper.contains("BOARD GEOMETRY/OUTLINE") {
             (6, LayerRole::Outline { edge_plated: false })
+        } else if upper.contains("BOARD GEOMETRY/CUTOUT") {
+            (7, LayerRole::Cutout)
+        } else if upper.contains("ROUTE KEEPOUT")
+            || upper.contains("PACKAGE KEEPOUT")
+            || upper.contains("KEEPOUT")
+        {
+            (7, LayerRole::KeepOut)
         } else {
             continue;
         };
@@ -494,6 +498,12 @@ pub fn classify_allegro_g04(hdr: &AllegroG04Header) -> Option<(LayerRole, FilePo
             best_role = Some(LayerRole::Paste { side: Side::Bottom });
         } else if u == "OUTLINE" || u == "BOARD_OUTLINE" || u == "BOARD-OUTLINE" {
             best_role = Some(LayerRole::Outline { edge_plated: false });
+        } else if best_rank >= 6 && (u.contains("CUTOUT") || u == "NCROUTE") {
+            best_role = Some(LayerRole::Cutout);
+        } else if best_rank >= 6
+            && (u.contains("KEEPOUT") || u.contains("KEEP_OUT") || u.contains("KEEP-OUT"))
+        {
+            best_role = Some(LayerRole::KeepOut);
         } else if u.contains("PANEL") {
             best_role = Some(LayerRole::Drawing(DrawingKind::Array));
         } else if u.starts_with("FAB")

@@ -9,7 +9,117 @@ use crate::allegro::{classify_allegro_g04, parse_allegro_g04_header};
 use crate::gbrjob::{
     GbrJobData, match_gbrjob_file, parse_file_function_str, parse_file_polarity_str,
 };
+use crate::lines::normalized_lines;
 use crate::{DetectedFileKind, DetectionSource};
+
+/// Returns `true` if `bytes` appears to be a binary file (contains NUL `0x00` or
+/// `> 2%` non-printable ASCII control bytes outside `\t`, `\r`, `\n`).
+pub fn is_likely_binary(bytes: &[u8]) -> bool {
+    let sample = &bytes[..bytes.len().min(65_536)];
+    if sample.is_empty() {
+        return false;
+    }
+    let mut ctrl_count = 0usize;
+    for &b in sample {
+        if b == 0x00 {
+            return true;
+        }
+        if (b < 0x20 && !matches!(b, b'\t' | b'\r' | b'\n')) || b == 0x7F {
+            ctrl_count += 1;
+        }
+    }
+    // > 2% non-printable control bytes
+    ctrl_count * 50 > sample.len()
+}
+
+/// Sniff up to 64 KB of text for Excellon / XNC drill or rout content, including
+/// files with long `;` comment banners before `M48` and header-less Excellon files
+/// (`T<digits>` + `X`/`Y` coords + `%`/`M30`/`G85` without Gerber terminators).
+fn sniff_excellon_content(text: &str) -> Option<bool> {
+    let mut has_m48_or_xnc = false;
+    let mut has_tool = false;
+    let mut has_xy = false;
+    let mut has_excellon_marker = false;
+    let mut has_rout_marker = false;
+    let mut has_gerber_marker = false;
+
+    for raw_line in normalized_lines(text) {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(stripped) = line.strip_prefix(';') {
+            let after = stripped.trim_start();
+            if after.starts_with("#@! TF.FileFunction") {
+                has_m48_or_xnc = true;
+                if after.to_ascii_uppercase().contains("ROUT") {
+                    has_rout_marker = true;
+                }
+            }
+            continue;
+        }
+        let code = line.split(';').next().unwrap_or("").trim();
+        if code.is_empty() {
+            continue;
+        }
+        let upper = code.to_ascii_uppercase();
+        if upper.contains("%FS")
+            || upper.contains("%MO")
+            || upper.contains("%AD")
+            || upper.contains("D01*")
+            || upper.contains("D02*")
+            || upper.contains("D03*")
+        {
+            has_gerber_marker = true;
+        }
+        if upper == "M48"
+            || upper
+                .strip_prefix("M48")
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_whitespace() || c == ','))
+        {
+            has_m48_or_xnc = true;
+        }
+        if upper == "%"
+            || upper == "M30"
+            || upper.starts_with("M30 ")
+            || upper.contains("G85")
+            || upper.starts_with("G87")
+        {
+            has_excellon_marker = true;
+        }
+        if upper == "M15"
+            || upper == "M14"
+            || upper.starts_with("G00X")
+            || upper.starts_with("G00Y")
+        {
+            has_rout_marker = true;
+        }
+        if upper.starts_with('T')
+            && upper.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+            && !upper.ends_with('*')
+        {
+            has_tool = true;
+        }
+        if (upper.starts_with('X') || upper.starts_with('Y'))
+            && upper
+                .as_bytes()
+                .get(1)
+                .is_some_and(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.' | b','))
+            && !upper.ends_with('*')
+        {
+            has_xy = true;
+        }
+    }
+
+    if has_gerber_marker {
+        return None;
+    }
+    if has_m48_or_xnc || (has_tool && has_xy && has_excellon_marker) {
+        Some(has_rout_marker)
+    } else {
+        None
+    }
+}
 
 /// Identify the high-level file format from filename and leading content bytes.
 pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
@@ -29,22 +139,39 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     {
         return DetectedFileKind::NetlistIpc356;
     }
+
+    // Binary guard (`#47`): reject binary files (e.g. Altium binary `.DRL`, PDFs, images)
+    // before Gerber, Excellon, and PnP auto-detection.
+    if is_likely_binary(bytes) {
+        return DetectedFileKind::Unknown;
+    }
+
+    // Whole-file (up to 64 KB) scan slice for content sniffing
+    let scan_slice = &bytes[..bytes.len().min(65_536)];
+    let scan_text = String::from_utf8_lossy(scan_slice);
+    let head_text = &scan_text[..scan_text.floor_char_boundary(4096)];
+    let looks_like_gerber_content = head_text.contains("%FSLA")
+        || head_text.contains("%FSTA")
+        || head_text.contains("%MOIN")
+        || head_text.contains("%MOMM")
+        || head_text.contains("%ADD")
+        || head_text.contains("%TF.");
+
     if basename.ends_with(".rou") {
         return DetectedFileKind::NcRout;
     }
     if basename.ends_with(".drl")
+        || basename.ends_with(".drd")
         || basename.ends_with(".xln")
         || basename.ends_with(".xnc")
+        || basename.ends_with(".exc")
+        || basename.ends_with(".nc")
+        || basename.ends_with(".cnc")
         || basename.ends_with(".tap")
     {
-        // Reject Altium binary `.DRL` drill databases (contain NUL or ASCII control bytes < 0x09 / 0x0E..=0x1F)
-        if basename.ends_with(".drl")
-            && bytes
-                .iter()
-                .take(256)
-                .any(|&b| b < 0x09 || (0x0E..=0x1F).contains(&b))
-        {
-            return DetectedFileKind::Unknown;
+        // OrCAD exports Gerber drill-drawing plots with `.drd` extension (`%FS`/`%MO`/`%AD`)
+        if basename.ends_with(".drd") && looks_like_gerber_content {
+            return DetectedFileKind::Gerber;
         }
         // Distinguish XNC/Excellon rout files from drill files when header/name says rout
         if basename.contains("rout") {
@@ -52,16 +179,12 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
         }
         return DetectedFileKind::NcDrill;
     }
-    // Sniff M48 Excellon/Rout inside .pho or .txt files before extension fallback (e.g. ROUTE_NC.PHO)
-    let head = &bytes[..bytes.len().min(4096)];
-    let text = String::from_utf8_lossy(head);
+
+    // Whole-file (up to 64 KB) Excellon/Rout sniffing inside `.pho`, `.txt`, or non-Gerber files (`#28`)
     if (basename.ends_with(".pho") || !is_gerber_extension(basename))
-        && text.lines().take(20).any(|l| {
-            let t = l.trim();
-            t == "M48" || t.starts_with("M48;") || t.starts_with("; #@! TF.FileFunction")
-        })
+        && let Some(is_rout) = sniff_excellon_content(&scan_text)
     {
-        if basename.contains("rout") || text.contains("M15") {
+        if basename.contains("rout") || is_rout {
             return DetectedFileKind::NcRout;
         }
         return DetectedFileKind::NcDrill;
@@ -72,18 +195,12 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     }
 
     // Content sniffing fallback for `.txt`, `.ger`, or extensionless files
-    if text.contains("%FSLA")
-        || text.contains("%FSTA")
-        || text.contains("%MOIN")
-        || text.contains("%MOMM")
-        || text.contains("%ADD")
-        || text.contains("%TF.")
-    {
+    if looks_like_gerber_content {
         return DetectedFileKind::Gerber;
     }
 
     // Pick-and-Place centroid tables (e.g. Allegro `pnp/*.txt`, Altium `Pick Place for *.csv/*.txt`)
-    let lower_text = text.to_ascii_lowercase();
+    let lower_text = head_text.to_ascii_lowercase();
     if basename.starts_with("pick place")
         || basename.starts_with("pick_place")
         || basename.contains("pick_and_place")
@@ -1217,6 +1334,8 @@ pub fn stackup_sort_key(role: LayerRole) -> (u8, u16, u8) {
             (0, if plated { 0 } else { 1 }, k)
         }
         LayerRole::Outline { .. } => (1, 0, 0),
+        LayerRole::Cutout => (1, 1, 0),
+        LayerRole::KeepOut => (1, 2, 0),
         LayerRole::Component {
             side: Side::Top,
             layer_index,
@@ -1308,6 +1427,8 @@ pub fn default_display_for_role(role: LayerRole) -> LayerDisplay {
         LayerRole::Paste { side: Side::Top } => ([196, 196, 204], 0.65),
         LayerRole::Paste { side: Side::Bottom } => ([152, 162, 176], 0.65),
         LayerRole::Outline { .. } => ([242, 212, 68], 1.0),
+        LayerRole::Cutout => ([230, 150, 60], 0.95),
+        LayerRole::KeepOut => ([200, 95, 160], 0.75),
         LayerRole::Drill { plated: true, .. } => ([240, 240, 244], 0.95),
         LayerRole::Drill { plated: false, .. } => ([240, 160, 68], 0.95),
         LayerRole::Component { .. } => ([116, 206, 228], 0.75),
@@ -1320,5 +1441,6 @@ pub fn default_display_for_role(role: LayerRole) -> LayerDisplay {
         opacity,
         visible: !matches!(role, LayerRole::Drawing(_)),
         render_mask_film: false,
+        inverted: false,
     }
 }

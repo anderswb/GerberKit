@@ -6,6 +6,8 @@ use crate::aperture::ApertureDef;
 use crate::coords::{BBoxNm, CoordinateFormat, FormatOrigin};
 use crate::geometry::{BlockDef, Polarity, Primitive};
 use crate::intern::SymbolId;
+use crate::stats::{LayerParseStats, LegacyGerberMeta};
+use crate::transform::LayerTransform;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct LayerId(pub u32);
@@ -82,6 +84,10 @@ pub enum LayerRole {
     Outline {
         edge_plated: bool,
     },
+    /// Internal milled cutouts, slots, or routed tabs separated from the outer board profile.
+    Cutout,
+    /// Mechanical / routing / copper keep-out boundary (non-profile).
+    KeepOut,
     VScore {
         side: Option<Side>,
     },
@@ -102,7 +108,11 @@ impl LayerRole {
     pub const fn uses_cosmetic_zero_width(self) -> bool {
         matches!(
             self,
-            Self::Outline { .. } | Self::Component { .. } | Self::VScore { .. }
+            Self::Outline { .. }
+                | Self::Cutout
+                | Self::KeepOut
+                | Self::Component { .. }
+                | Self::VScore { .. }
         )
     }
 
@@ -135,6 +145,10 @@ pub struct LayerDisplay {
     pub visible: bool,
     /// When `true` on a negative solder mask layer, display resist film (`1 - coverage`) clipped to `BoardProfile`.
     pub render_mask_film: bool,
+    /// Arbitrary per-layer visual polarity inversion (renders dark as clear and vice versa
+    /// within the board/layer bounds). Orthogonal to `file_polarity`.
+    #[serde(default)]
+    pub inverted: bool,
 }
 
 impl Default for LayerDisplay {
@@ -144,6 +158,7 @@ impl Default for LayerDisplay {
             opacity: 0.85,
             visible: true,
             render_mask_film: false,
+            inverted: false,
         }
     }
 }
@@ -167,6 +182,12 @@ pub struct Layer {
     pub same_coordinates_id: Option<SymbolId>,
     #[serde(default)]
     pub source_format: Option<(CoordinateFormat, FormatOrigin)>,
+    #[serde(default)]
+    pub transform: LayerTransform,
+    #[serde(default)]
+    pub parse_stats: Option<LayerParseStats>,
+    #[serde(default)]
+    pub legacy_meta: Option<LegacyGerberMeta>,
 }
 
 impl Layer {
@@ -185,6 +206,9 @@ impl Layer {
             bbox: None,
             same_coordinates_id: None,
             source_format: None,
+            transform: LayerTransform::default(),
+            parse_stats: None,
+            legacy_meta: None,
         }
     }
 }

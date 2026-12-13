@@ -179,6 +179,47 @@ impl ApertureTransform {
     }
 }
 
+/// Non-destructive user-applied per-layer geometric transform.
+///
+/// Applied in order: Scale -> Mirror -> Rotate (around layer origin) -> Translate.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct LayerTransform {
+    /// Translation in integer nanometers.
+    pub translate_nm: PointNm,
+    /// Rotation in microdegrees CCW (UI offers 0/90/180/270 presets + free angle).
+    pub rotation_udeg: i32,
+    /// Mirror mode (`None`, `X`, `Y`, `XY`).
+    pub mirror: MirrorMode,
+    /// Independent X scale factor (default `1.0`, range `0.001..=1000.0`).
+    pub scale_x: f64,
+    /// Independent Y scale factor (default `1.0`, range `0.001..=1000.0`).
+    pub scale_y: f64,
+}
+
+impl Default for LayerTransform {
+    fn default() -> Self {
+        Self {
+            translate_nm: PointNm::ZERO,
+            rotation_udeg: 0,
+            mirror: MirrorMode::None,
+            scale_x: 1.0,
+            scale_y: 1.0,
+        }
+    }
+}
+
+impl LayerTransform {
+    /// Returns `true` when this transform is the identity transform.
+    #[inline]
+    pub fn is_identity(&self) -> bool {
+        self.translate_nm == PointNm::ZERO
+            && self.rotation_udeg == 0
+            && self.mirror == MirrorMode::None
+            && (self.scale_x - 1.0).abs() < 1e-9
+            && (self.scale_y - 1.0).abs() < 1e-9
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

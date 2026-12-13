@@ -16,6 +16,7 @@ pub mod gbrjob;
 pub mod gerber;
 pub mod gerber_macro;
 pub mod ipc356;
+pub mod lines;
 pub mod loader;
 pub mod plan;
 pub mod pnp;

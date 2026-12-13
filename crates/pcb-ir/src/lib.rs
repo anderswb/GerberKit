@@ -11,6 +11,7 @@ pub mod intern;
 pub mod layer;
 pub mod meta;
 pub mod netlist;
+pub mod stats;
 pub mod transform;
 
 pub use aperture::{ApertureDef, ApertureId, ApertureShape, MacroGeometry, PolygonNm};
@@ -19,8 +20,8 @@ pub use board::{
     WarningCategory, WarningSeverity,
 };
 pub use coords::{
-    BBoxNm, CoordUnits, CoordinateFormat, FormatOrigin, MIL_NM, MM_NM, PointNm, UM_NM,
-    ZeroSuppression,
+    BBoxNm, CoordUnits, CoordinateFormat, FormatDialect, FormatOrigin, MIL_NM, MM_NM, PointNm,
+    UM_NM, ZeroSuppression,
 };
 pub use geometry::{
     BlockDef, BlockId, CapStyle, Contour, ContourSegment, Polarity, Primitive, PrimitiveKind,
@@ -41,4 +42,7 @@ pub use netlist::{
     NetlistRegistration, NetlistSourceKind, PanelImageTransform, RawNetlistRecord, ResolvedLayer,
     SolderMaskCode, SolderMaskConvention,
 };
-pub use transform::{ApertureTransform, MirrorMode};
+pub use stats::{
+    DrillCodeStats, DrillToolStats, GerberCodeStats, LayerParseStats, LegacyGerberMeta,
+};
+pub use transform::{ApertureTransform, LayerTransform, MirrorMode};
