@@ -34,9 +34,17 @@ Parses Gerber X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP, and IPC-D-356 
 - `src/plan.rs` (45.6 KB) — Import staging, `ImportPlan`, provenance, advisor notes, mixed PTH/NPTH split.
 - `src/loader.rs` (49.5 KB) — Parallel (`rayon`) board loading, archive extraction, copper side promotion, drill span refinement.
 - `src/classify.rs` (44.4 KB) — Multi-EDA filename/content layer classification (KiCad, Altium, Allegro, PADS, Eagle, Mentor, RF).
-- `src/gerber.rs` (83.0 KB) **`[SPLIT-ON-TOUCH]`** — Gerber RS-274X / X2 / X3 parser, `%AB%`/`%SR%`/`%LP%`/attributes.
+- `src/gerber/mod.rs` (18.2 KB) — Gerber RS-274X / X2 / X3 parser orchestration, state, coordinate decoding, legacy transforms.
+- `src/gerber/lexer.rs` (10.7 KB) — Header `%MO`/`%FS` format detection, EDA comment scanning, byte lexing helpers.
+- `src/gerber/extended.rs` (23.8 KB) — Extended `%...%` command handlers (`%AD`/`%AM`/`%AB`/`%SR`/`%LP`/`%TF`/`%TA`/`%TO`/`%TD`).
+- `src/gerber/commands.rs` (25.2 KB) — Word command (`G`/`D`/`M`/`X`/`Y`/`I`/`J`) execution, arcs, regions, flashes, strokes.
+- `src/gerber/tests.rs` (4.3 KB) — Unit tests for Gerber parser.
 - `src/gerber_macro.rs` (21.7 KB) — `%AM%` aperture macro expression evaluator & primitives.
-- `src/excellon.rs` (62.4 KB) **`[SPLIT-ON-TOUCH]`** — Excellon / XNC / `.rou` parser, `Auto-fit` (`AutoBBox`) format inference, PADS `.rep` tools.
+- `src/excellon/mod.rs` (0.4 KB) — Excellon / XNC / `.rou` parser re-export facade.
+- `src/excellon/header.rs` (6.2 KB) — Header unit flags, tool table (`TnnC...`), and Allegro comment parsing.
+- `src/excellon/format.rs` (18.4 KB) — `Auto-fit` (`AutoBBox`) format inference, bbox scoring, and coordinate decoding.
+- `src/excellon/body.rs` (27.9 KB) — Drill/rout body execution (hits, slots, arcs, repeat commands, Allegro companion tools).
+- `src/excellon/tests.rs` (8.5 KB) — Unit tests for Excellon parser.
 - `src/allegro.rs` (23.5 KB) — Cadence Allegro `.art` header/comment & `G04 Layer:` heuristics.
 - `src/gbrjob.rs` (16.6 KB) — Gerber Job (`.gbrjob`) JSON parser & partial `FilesAttributes` enrichment.
 - `src/profile.rs` (18.4 KB) — Board outline (`BoardProfile`) loop reconstruction & cutout filtering.
@@ -50,7 +58,10 @@ Parses Gerber X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP, and IPC-D-356 
 
 ## `crates/pcb-drc` — Pre-Flight Audit & DRC
 - `src/lib.rs` (0.4 KB) — Thin re-export facade.
-- `src/preflight.rs` (77.5 KB) **`[SPLIT-ON-TOUCH]`** — Load-time CAM Intake Pre-Flight Audit (`PF001`–`PF020`).
+- `src/preflight/mod.rs` (0.4 KB) — Pre-Flight Audit re-export facade.
+- `src/preflight/rules.rs` (4.5 KB) — `PreflightRuleId` (`PF001`–`PF020`), severities, quick actions, and report types.
+- `src/preflight/checks.rs` (44.2 KB) — Load-time CAM Intake Pre-Flight Audit checks (`run_preflight`) and painted-pad detection.
+- `src/preflight/tests.rs` (24.4 KB) — Unit tests for Pre-Flight Audit rules.
 - `examples/preflight_corpus.rs` (5.2 KB), `tests/reference_preflight.rs` (6.0 KB) — Pre-flight verification harness.
 
 ## `crates/pcb-diff` — Headless Revision Diff Engine
