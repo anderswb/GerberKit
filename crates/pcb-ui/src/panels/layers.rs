@@ -20,6 +20,7 @@ pub enum LayerGroup {
     TopSide,
     Copper,
     BottomSide,
+    OverlaysCompanions,
     Documentation,
 }
 
@@ -30,10 +31,7 @@ impl LayerGroup {
             | LayerRole::Outline { .. }
             | LayerRole::Cutout
             | LayerRole::VScore { .. } => Self::DrillsProfile,
-            LayerRole::Component {
-                side: Side::Top, ..
-            }
-            | LayerRole::Silkscreen {
+            LayerRole::Silkscreen {
                 side: Side::Top, ..
             }
             | LayerRole::Paste { side: Side::Top }
@@ -47,10 +45,8 @@ impl LayerGroup {
             | LayerRole::Paste { side: Side::Bottom }
             | LayerRole::Silkscreen {
                 side: Side::Bottom, ..
-            }
-            | LayerRole::Component {
-                side: Side::Bottom, ..
             } => Self::BottomSide,
+            LayerRole::Component { .. } => Self::OverlaysCompanions,
             LayerRole::Drawing(_) | LayerRole::KeepOut | LayerRole::Unknown => Self::Documentation,
         }
     }
@@ -61,6 +57,7 @@ impl LayerGroup {
             Self::TopSide => "TOP SIDE",
             Self::Copper => "COPPER",
             Self::BottomSide => "BOTTOM SIDE",
+            Self::OverlaysCompanions => "OVERLAYS & COMPANIONS",
             Self::Documentation => "DOCUMENTATION",
         }
     }
@@ -149,333 +146,368 @@ pub fn show_layers_panel(
         run_start = run_end;
     }
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for (run_idx, (group, start, end)) in runs.into_iter().enumerate() {
-            if run_idx > 0 {
-                ui.add_space(6.0);
-            }
-            let is_collapsed = collapsed_groups.contains(&group);
-            let any_visible = layer_displays[start..end].iter().any(|d| d.visible);
-            let count_in_run = end - start;
-
-            // Uppercase collapsible group header with group visibility eye toggle
-            ui.horizontal(|ui| {
-                let g_chev = if is_collapsed {
-                    Icon::ChevronRight
-                } else {
-                    Icon::ChevronDown
-                };
-                let header_col = ui.visuals().text_color().gamma_multiply(0.82);
-                let mut toggle_collapse = tinted_icon_button(ui, g_chev, 12.0, header_col, false)
-                    .on_hover_text(if is_collapsed {
-                        "Expand group"
-                    } else {
-                        "Collapse group"
-                    })
-                    .clicked();
-                let title_resp = ui
-                    .add(
-                        egui::Label::new(
-                            RichText::new(format!("{} ({count_in_run})", group.title()))
-                                .size(11.0)
-                                .strong()
-                                .color(header_col),
-                        )
-                        .sense(egui::Sense::click()),
-                    )
-                    .on_hover_text("Toggle group collapse");
-                if title_resp.clicked() {
-                    toggle_collapse = true;
+    egui::ScrollArea::vertical()
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            for (run_idx, (group, start, end)) in runs.into_iter().enumerate() {
+                if run_idx > 0 {
+                    ui.add_space(6.0);
                 }
-                if toggle_collapse {
-                    if is_collapsed {
-                        collapsed_groups.remove(&group);
-                    } else {
-                        collapsed_groups.insert(group);
-                    }
-                }
+                let is_collapsed = collapsed_groups.contains(&group);
+                let any_visible = layer_displays[start..end].iter().any(|d| d.visible);
+                let count_in_run = end - start;
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let (g_eye, g_tint) = if any_visible {
-                        (Icon::Eye, header_col)
+                // Uppercase collapsible group header with group visibility eye toggle
+                ui.horizontal(|ui| {
+                    let g_chev = if is_collapsed {
+                        Icon::ChevronRight
                     } else {
-                        (
-                            Icon::EyeOff,
-                            ui.visuals().weak_text_color().gamma_multiply(0.8),
-                        )
+                        Icon::ChevronDown
                     };
-                    if tinted_icon_button(ui, g_eye, 13.0, g_tint, false)
-                        .on_hover_text(if any_visible {
-                            "Hide all layers in group"
+                    let header_col = ui.visuals().text_color().gamma_multiply(0.82);
+                    let mut toggle_collapse =
+                        tinted_icon_button(ui, g_chev, 12.0, header_col, false)
+                            .on_hover_text(if is_collapsed {
+                                "Expand group"
+                            } else {
+                                "Collapse group"
+                            })
+                            .clicked();
+                    let title_resp = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(format!("{} ({count_in_run})", group.title()))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(header_col),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text("Toggle group collapse");
+                    if title_resp.clicked() {
+                        toggle_collapse = true;
+                    }
+                    if toggle_collapse {
+                        if is_collapsed {
+                            collapsed_groups.remove(&group);
                         } else {
-                            "Show all layers in group"
-                        })
-                        .clicked()
-                    {
-                        let target = !any_visible;
-                        for disp in &mut layer_displays[start..end] {
-                            disp.visible = target;
+                            collapsed_groups.insert(group);
                         }
                     }
-                });
-            });
 
-            if is_collapsed {
-                continue;
-            }
-
-            for idx in start..end {
-                let layer = &board.layers[idx];
-                let disp = &mut layer_displays[idx];
-                let is_solo = solo_layer == Some(idx);
-                let is_neg_copper = matches!(layer.role, LayerRole::Copper { .. })
-                    && layer.file_polarity == FilePolarity::Negative;
-                let is_neg_mask = matches!(layer.role, LayerRole::SolderMask { .. })
-                    && layer.file_polarity == FilePolarity::Negative;
-
-                ui.horizontal(|ui| {
-                    // Disclosure chevron icon
-                    let chev_icon = if expanded_layers[idx] {
-                        Icon::ChevronDown
-                    } else {
-                        Icon::ChevronRight
-                    };
-                    if tinted_icon_button(
-                        ui,
-                        chev_icon,
-                        13.0,
-                        ui.visuals().weak_text_color(),
-                        false,
-                    )
-                    .on_hover_text("Expand layer details")
-                    .clicked()
-                    {
-                        expanded_layers[idx] = !expanded_layers[idx];
-                    }
-
-                    // Visibility eye toggle
-                    let (vis_icon, vis_tint) = if disp.visible {
-                        (Icon::Eye, ui.visuals().text_color())
-                    } else {
-                        (
-                            Icon::EyeOff,
-                            ui.visuals().weak_text_color().gamma_multiply(0.85),
-                        )
-                    };
-                    if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false)
-                        .on_hover_text(if disp.visible {
-                            "Hide layer"
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let (g_eye, g_tint) = if any_visible {
+                            (Icon::Eye, header_col)
                         } else {
-                            "Show layer"
-                        })
-                        .clicked()
-                    {
-                        disp.visible = !disp.visible;
-                        actions.push(LayerPanelAction::DisplayChanged);
-                    }
-
-                    // Calmer Solo toggle ('S' button or Alt+Click on row)
-                    let solo_text = if is_solo {
-                        RichText::new("S")
-                            .size(11.0)
-                            .strong()
-                            .color(ui.visuals().selection.stroke.color)
-                    } else {
-                        RichText::new("S")
-                            .size(11.0)
-                            .color(ui.visuals().weak_text_color())
-                    };
-                    let solo_btn = ui
-                        .add_enabled(
-                            layer_count > 1 || is_solo,
-                            egui::Button::selectable(is_solo, solo_text),
-                        )
-                        .on_hover_text("Solo layer (Alt+Click)");
-                    if solo_btn.clicked() {
-                        actions.push(LayerPanelAction::Solo(idx));
-                    }
-
-                    // Square 14x14 color picker swatch
-                    let base_hsva = egui::ecolor::Hsva::from_srgb(disp.color_rgb);
-                    let mut hsva = egui::ecolor::Hsva {
-                        a: disp.opacity.clamp(0.0, 1.0),
-                        ..base_hsva
-                    };
-                    ui.scope(|ui| {
-                        ui.spacing_mut().interact_size = egui::vec2(14.0, 14.0);
-                        if egui::color_picker::color_edit_button_hsva(
-                            ui,
-                            &mut hsva,
-                            egui::color_picker::Alpha::OnlyBlend,
-                        )
-                        .changed()
+                            (
+                                Icon::EyeOff,
+                                ui.visuals().weak_text_color().gamma_multiply(0.8),
+                            )
+                        };
+                        if tinted_icon_button(ui, g_eye, 13.0, g_tint, false)
+                            .on_hover_text(if any_visible {
+                                "Hide all layers in group"
+                            } else {
+                                "Show all layers in group"
+                            })
+                            .clicked()
                         {
-                            if (hsva.h, hsva.s, hsva.v) != (base_hsva.h, base_hsva.s, base_hsva.v) {
-                                disp.color_rgb = hsva.to_srgb();
+                            let target = !any_visible;
+                            for disp in &mut layer_displays[start..end] {
+                                disp.visible = target;
                             }
-                            disp.opacity = hsva.a.clamp(0.0, 1.0);
-                            actions.push(LayerPanelAction::DisplayChanged);
+                        }
+                        if group == LayerGroup::OverlaysCompanions {
+                            let refdes_on = ui.ctx().data_mut(|d| {
+                                *d.get_temp_mut_or_insert_with(
+                                    egui::Id::unique("layers_show_refdes_toggle"),
+                                    || true,
+                                )
+                            });
+                            if ui
+                                .add(
+                                    egui::Button::selectable(
+                                        refdes_on,
+                                        RichText::new("Refdes").size(10.5),
+                                    )
+                                    .min_size(egui::vec2(44.0, 16.0)),
+                                )
+                                .on_hover_text("Toggle component reference designator labels")
+                                .clicked()
+                            {
+                                ui.ctx().data_mut(|d| {
+                                    d.insert_temp(
+                                        egui::Id::unique("layers_show_refdes_toggle"),
+                                        !refdes_on,
+                                    );
+                                });
+                            }
                         }
                     });
+                });
 
-                    // Fixed-width layer type indicator badge (e.g. `GBR CU L1`, `NC PTH`, `GBR DRL`)
-                    let type_badge = layer_type_badge(layer);
-                    ui.label(
-                        RichText::new(format!("{type_badge:<9}"))
-                            .monospace()
-                            .color(ui.visuals().strong_text_color()),
-                    )
-                    .on_hover_text(role_short_label(layer.role));
+                if is_collapsed {
+                    continue;
+                }
 
-                    // Layer name (click expands, Alt+Click solos, right-click opens layer menu)
-                    let name_resp = ui
-                        .add(
-                            egui::Label::new(RichText::new(&layer.name).strong())
-                                .truncate()
-                                .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text(&layer.source_filename);
-                    if name_resp.clicked() {
-                        actions.push(LayerPanelAction::SetActive(idx));
-                        if ui.input(|i| i.modifiers.alt) {
-                            actions.push(LayerPanelAction::Solo(idx));
+                for idx in start..end {
+                    let layer = &board.layers[idx];
+                    let disp = &mut layer_displays[idx];
+                    let is_solo = solo_layer == Some(idx);
+                    let is_neg_copper = matches!(layer.role, LayerRole::Copper { .. })
+                        && layer.file_polarity == FilePolarity::Negative;
+                    let is_neg_mask = matches!(layer.role, LayerRole::SolderMask { .. })
+                        && layer.file_polarity == FilePolarity::Negative;
+
+                    ui.horizontal(|ui| {
+                        // Disclosure chevron icon
+                        let chev_icon = if expanded_layers[idx] {
+                            Icon::ChevronDown
                         } else {
+                            Icon::ChevronRight
+                        };
+                        if tinted_icon_button(
+                            ui,
+                            chev_icon,
+                            13.0,
+                            ui.visuals().weak_text_color(),
+                            false,
+                        )
+                        .on_hover_text("Expand layer details")
+                        .clicked()
+                        {
                             expanded_layers[idx] = !expanded_layers[idx];
                         }
-                    }
-                    name_resp.context_menu(|ui| {
-                        actions.push(LayerPanelAction::SetActive(idx));
-                        if ui.button("Layer Transform...").clicked() {
-                            actions.push(LayerPanelAction::Transform(idx));
-                            ui.close();
-                        }
-                        let inv_label = if disp.inverted {
-                            "✓ Invert Display (Negative)"
+
+                        // Visibility eye toggle
+                        let (vis_icon, vis_tint) = if disp.visible {
+                            (Icon::Eye, ui.visuals().text_color())
                         } else {
-                            "Invert Display (Negative)"
+                            (
+                                Icon::EyeOff,
+                                ui.visuals().weak_text_color().gamma_multiply(0.85),
+                            )
                         };
-                        if ui.button(inv_label).clicked() {
-                            actions.push(LayerPanelAction::ToggleInvert(idx));
-                            ui.close();
+                        if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false)
+                            .on_hover_text(if disp.visible {
+                                "Hide layer"
+                            } else {
+                                "Show layer"
+                            })
+                            .clicked()
+                        {
+                            disp.visible = !disp.visible;
+                            actions.push(LayerPanelAction::DisplayChanged);
                         }
-                        ui.separator();
-                        if ui.button("Reload Layer from Disk (F5)").clicked() {
-                            actions.push(LayerPanelAction::Reload(idx));
-                            ui.close();
+
+                        // Calmer Solo toggle ('S' button or Alt+Click on row)
+                        let solo_text = if is_solo {
+                            RichText::new("S")
+                                .size(11.0)
+                                .strong()
+                                .color(ui.visuals().selection.stroke.color)
+                        } else {
+                            RichText::new("S")
+                                .size(11.0)
+                                .color(ui.visuals().weak_text_color())
+                        };
+                        let solo_btn = ui
+                            .add_enabled(
+                                layer_count > 1 || is_solo,
+                                egui::Button::selectable(is_solo, solo_text),
+                            )
+                            .on_hover_text("Solo layer (Alt+Click)");
+                        if solo_btn.clicked() {
+                            actions.push(LayerPanelAction::Solo(idx));
                         }
-                        if ui.button("Unload / Remove Layer").clicked() {
-                            actions.push(LayerPanelAction::Unload(idx));
-                            ui.close();
+
+                        // Square 14x14 color picker swatch
+                        let base_hsva = egui::ecolor::Hsva::from_srgb(disp.color_rgb);
+                        let mut hsva = egui::ecolor::Hsva {
+                            a: disp.opacity.clamp(0.0, 1.0),
+                            ..base_hsva
+                        };
+                        ui.scope(|ui| {
+                            ui.spacing_mut().interact_size = egui::vec2(14.0, 14.0);
+                            if egui::color_picker::color_edit_button_hsva(
+                                ui,
+                                &mut hsva,
+                                egui::color_picker::Alpha::OnlyBlend,
+                            )
+                            .changed()
+                            {
+                                if (hsva.h, hsva.s, hsva.v)
+                                    != (base_hsva.h, base_hsva.s, base_hsva.v)
+                                {
+                                    disp.color_rgb = hsva.to_srgb();
+                                }
+                                disp.opacity = hsva.a.clamp(0.0, 1.0);
+                                actions.push(LayerPanelAction::DisplayChanged);
+                            }
+                        });
+
+                        // Fixed-width layer type indicator badge (e.g. `GBR CU L1`, `NC PTH`, `GBR DRL`)
+                        let type_badge = layer_type_badge(layer);
+                        ui.label(
+                            RichText::new(format!("{type_badge:<9}"))
+                                .monospace()
+                                .color(ui.visuals().strong_text_color()),
+                        )
+                        .on_hover_text(role_short_label(layer.role));
+
+                        // Layer name (click expands, Alt+Click solos, right-click opens layer menu)
+                        let name_resp = ui
+                            .add(
+                                egui::Label::new(RichText::new(&layer.name).strong())
+                                    .truncate()
+                                    .sense(egui::Sense::click()),
+                            )
+                            .on_hover_text(&layer.source_filename);
+                        if name_resp.clicked() {
+                            actions.push(LayerPanelAction::SetActive(idx));
+                            if ui.input(|i| i.modifiers.alt) {
+                                actions.push(LayerPanelAction::Solo(idx));
+                            } else {
+                                expanded_layers[idx] = !expanded_layers[idx];
+                            }
+                        }
+                        name_resp.context_menu(|ui| {
+                            actions.push(LayerPanelAction::SetActive(idx));
+                            if ui.button("Layer Transform...").clicked() {
+                                actions.push(LayerPanelAction::Transform(idx));
+                                ui.close();
+                            }
+                            let inv_label = if disp.inverted {
+                                "✓ Invert Display (Negative)"
+                            } else {
+                                "Invert Display (Negative)"
+                            };
+                            if ui.button(inv_label).clicked() {
+                                actions.push(LayerPanelAction::ToggleInvert(idx));
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui.button("Reload Layer from Disk (F5)").clicked() {
+                                actions.push(LayerPanelAction::Reload(idx));
+                                ui.close();
+                            }
+                            if ui.button("Unload / Remove Layer").clicked() {
+                                actions.push(LayerPanelAction::Unload(idx));
+                                ui.close();
+                            }
+                        });
+
+                        // Compact badges
+                        if !layer.transform.is_identity() {
+                            let tf_col = if ui.visuals().dark_mode {
+                                Color32::from_rgb(120, 210, 255)
+                            } else {
+                                Color32::from_rgb(0, 102, 180)
+                            };
+                            ui.label(RichText::new("TF").small().strong().color(tf_col))
+                                .on_hover_text(format_transform_tooltip(&layer.transform, units));
+                        }
+                        if disp.inverted {
+                            let inv_col = if ui.visuals().dark_mode {
+                                Color32::from_rgb(255, 195, 80)
+                            } else {
+                                Color32::from_rgb(175, 90, 0)
+                            };
+                            ui.label(RichText::new("INV").small().strong().color(inv_col))
+                                .on_hover_text("Inverted display (negative polarity)");
+                        }
+                        if is_neg_copper {
+                            let neg_col = if ui.visuals().dark_mode {
+                                Color32::from_rgb(255, 175, 75)
+                            } else {
+                                Color32::from_rgb(185, 95, 0)
+                            };
+                            ui.label(RichText::new("NEG").strong().color(neg_col))
+                                .on_hover_text("Semantic negative copper plane");
+                        }
+                        if is_neg_mask
+                            && ui
+                                .selectable_label(disp.render_mask_film, "Film")
+                                .on_hover_text("Toggle solder mask resist film inversion")
+                                .clicked()
+                        {
+                            disp.render_mask_film = !disp.render_mask_film;
                         }
                     });
 
-                    // Compact badges
-                    if !layer.transform.is_identity() {
-                        let tf_col = if ui.visuals().dark_mode {
-                            Color32::from_rgb(120, 210, 255)
-                        } else {
-                            Color32::from_rgb(0, 102, 180)
-                        };
-                        ui.label(RichText::new("TF").small().strong().color(tf_col))
-                            .on_hover_text(format_transform_tooltip(&layer.transform, units));
-                    }
-                    if disp.inverted {
-                        let inv_col = if ui.visuals().dark_mode {
-                            Color32::from_rgb(255, 195, 80)
-                        } else {
-                            Color32::from_rgb(175, 90, 0)
-                        };
-                        ui.label(RichText::new("INV").small().strong().color(inv_col))
-                            .on_hover_text("Inverted display (negative polarity)");
-                    }
-                    if is_neg_copper {
-                        let neg_col = if ui.visuals().dark_mode {
-                            Color32::from_rgb(255, 175, 75)
-                        } else {
-                            Color32::from_rgb(185, 95, 0)
-                        };
-                        ui.label(RichText::new("NEG").strong().color(neg_col))
-                            .on_hover_text("Semantic negative copper plane");
-                    }
-                    if is_neg_mask
-                        && ui
-                            .selectable_label(disp.render_mask_film, "Film")
-                            .on_hover_text("Toggle solder mask resist film inversion")
-                            .clicked()
-                    {
-                        disp.render_mask_film = !disp.render_mask_film;
-                    }
-                });
-
-                // Full-width Inspector-style expanded layer detail card (pure view)
-                if expanded_layers[idx] {
-                    let card_inner_w = (ui.available_width() - 22.0).max(160.0);
-                    egui::Frame::NONE
-                        .fill(ui.visuals().faint_bg_color)
-                        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-                        .corner_radius(CornerRadius::same(5))
-                        .inner_margin(Margin::symmetric(10, 8))
-                        .show(ui, |ui| {
-                            ui.set_width(card_inner_w);
-                            let muted = ui.visuals().text_color().gamma_multiply(0.8);
-                            let strong = ui.visuals().strong_text_color();
-                            egui::Grid::new(("layer_detail_kv", idx))
-                                .num_columns(2)
-                                .min_col_width(66.0)
-                                .spacing([8.0, 3.0])
-                                .show(ui, |ui| {
-                                    ui.label(RichText::new("Role").size(11.5).color(muted));
-                                    ui.label(
-                                        RichText::new(role_short_label(layer.role))
-                                            .size(11.5)
-                                            .color(strong),
-                                    );
-                                    ui.end_row();
-                                    if let Some((fmt, origin)) = layer.source_format {
-                                        ui.label(RichText::new("Format").size(11.5).color(muted));
-                                        let fmt_text = if origin == FormatOrigin::UserOverride {
-                                            format!("{} (Override)", fmt.short_label())
-                                        } else {
-                                            fmt.short_label()
-                                        };
+                    // Full-width Inspector-style expanded layer detail card (pure view)
+                    if expanded_layers[idx] {
+                        let card_inner_w = (ui.available_width() - 22.0).max(160.0);
+                        egui::Frame::NONE
+                            .fill(ui.visuals().faint_bg_color)
+                            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                            .corner_radius(CornerRadius::same(5))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(card_inner_w);
+                                let muted = ui.visuals().text_color().gamma_multiply(0.8);
+                                let strong = ui.visuals().strong_text_color();
+                                egui::Grid::new(("layer_detail_kv", idx))
+                                    .num_columns(2)
+                                    .min_col_width(66.0)
+                                    .spacing([8.0, 3.0])
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new("Role").size(11.5).color(muted));
                                         ui.label(
-                                            RichText::new(fmt_text)
-                                                .monospace()
+                                            RichText::new(role_short_label(layer.role))
                                                 .size(11.5)
                                                 .color(strong),
                                         );
                                         ui.end_row();
-                                    }
-                                    ui.label(RichText::new("Primitives").size(11.5).color(muted));
-                                    ui.label(
-                                        RichText::new(format!("{}", layer.primitives.len()))
-                                            .size(11.5)
-                                            .color(strong),
+                                        if let Some((fmt, origin)) = layer.source_format {
+                                            ui.label(
+                                                RichText::new("Format").size(11.5).color(muted),
+                                            );
+                                            let fmt_text = if origin == FormatOrigin::UserOverride {
+                                                format!("{} (Override)", fmt.short_label())
+                                            } else {
+                                                fmt.short_label()
+                                            };
+                                            ui.label(
+                                                RichText::new(fmt_text)
+                                                    .monospace()
+                                                    .size(11.5)
+                                                    .color(strong),
+                                            );
+                                            ui.end_row();
+                                        }
+                                        ui.label(
+                                            RichText::new("Primitives").size(11.5).color(muted),
+                                        );
+                                        ui.label(
+                                            RichText::new(format!("{}", layer.primitives.len()))
+                                                .size(11.5)
+                                                .color(strong),
+                                        );
+                                        ui.end_row();
+                                        ui.label(RichText::new("Polarity").size(11.5).color(muted));
+                                        ui.label(
+                                            RichText::new(format!("{:?}", layer.file_polarity))
+                                                .size(11.5)
+                                                .color(strong),
+                                        );
+                                        ui.end_row();
+                                    });
+                                ui.add_space(4.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(RichText::new("Opacity").size(11.5).color(muted));
+                                    let slider_w = (card_inner_w - 118.0).clamp(60.0, 180.0);
+                                    ui.spacing_mut().slider_width = slider_w;
+                                    ui.add(
+                                        egui::Slider::new(&mut disp.opacity, 0.0..=1.0)
+                                            .show_value(true),
                                     );
-                                    ui.end_row();
-                                    ui.label(RichText::new("Polarity").size(11.5).color(muted));
-                                    ui.label(
-                                        RichText::new(format!("{:?}", layer.file_polarity))
-                                            .size(11.5)
-                                            .color(strong),
-                                    );
-                                    ui.end_row();
                                 });
-                            ui.add_space(4.0);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new("Opacity").size(11.5).color(muted));
-                                let slider_w = (card_inner_w - 118.0).clamp(60.0, 180.0);
-                                ui.spacing_mut().slider_width = slider_w;
-                                ui.add(
-                                    egui::Slider::new(&mut disp.opacity, 0.0..=1.0)
-                                        .show_value(true),
-                                );
                             });
-                        });
+                    }
                 }
             }
-        }
-    });
+        });
 
     actions
 }

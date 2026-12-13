@@ -5,15 +5,18 @@ use std::collections::HashMap;
 use egui::{Color32, CornerRadius, Key, Margin, Modifiers};
 
 use crate::config::{
-    AppearanceConfig, CanvasBackgroundMode, DefaultDiffPalette, DefaultMaskColor,
+    AppearanceConfig, CanvasBackgroundMode, CanvasBgPreset, DefaultDiffPalette, DefaultMaskColor,
     DefaultRenderMode, DefaultSilkscreenColor, DefaultSurfaceFinish, DisplayUnit, FitMode,
     InputDeviceMode, KeybindingsConfig, LayerColorsConfig, PanMode, ThemeMode, UnitsConfig,
     UserConfig, ViewportConfig,
 };
 use crate::icons::{Icon, sidebar_icon_button};
 use crate::viewport::paint_canvas_background;
+use crate::widgets::{
+    centered_tool_viewport_builder, danger_outline_button, paint_scroll_bottom_fade, primary_button,
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SettingsCategory {
     #[default]
     General,
@@ -319,7 +322,8 @@ pub fn show_settings_dialog(
                             }
                         }
                     }
-                    if ui.button("Reset All").clicked() {
+                    ui.separator();
+                    if danger_outline_button(ui, "Reset All").clicked() {
                         let recent = draft.recent_imports.clone();
                         *draft = UserConfig::default();
                         draft.recent_imports = recent;
@@ -327,7 +331,7 @@ pub fn show_settings_dialog(
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Save & Apply").clicked() {
+                        if primary_button(ui, "Save & Apply").clicked() {
                             save_clicked = true;
                         }
                         if ui.button("Cancel").clicked() {
@@ -364,8 +368,12 @@ pub fn show_settings_dialog(
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(16, 12)))
             .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("settings_content_scroll")
+                let panel_bg = ui.visuals().panel_fill;
+                let scroll_out = egui::ScrollArea::vertical()
+                    .id_salt(("settings_content_scroll", state.category))
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
                     .auto_shrink([false, false])
                     .show(ui, |ui| match state.category {
                         SettingsCategory::General => {
@@ -403,21 +411,12 @@ pub fn show_settings_dialog(
                             );
                         }
                     });
+                paint_scroll_bottom_fade(ui, &scroll_out, panel_bg);
             });
     };
 
-    let mut builder = egui::ViewportBuilder::default()
-        .with_title("Settings")
-        .with_inner_size([760.0, 560.0])
-        .with_min_inner_size([600.0, 420.0]);
-    let center = ctx
-        .input(|i| i.viewport().outer_rect)
-        .unwrap_or_else(|| ctx.content_rect())
-        .center();
-    builder = builder.with_position(egui::pos2(
-        (center.x - 380.0).max(16.0),
-        (center.y - 280.0).max(16.0),
-    ));
+    let builder =
+        centered_tool_viewport_builder(ctx, "Settings", [760.0, 660.0], Some([600.0, 420.0]), true);
 
     ctx.show_viewport_immediate(
         egui::ViewportId::from_hash_of("gerberkit_settings_viewport"),
@@ -667,41 +666,59 @@ fn show_appearance_tab(
                 ui.label("Canvas Background:");
                 ui.horizontal(|ui| {
                     ui.radio_value(
-                        &mut app.canvas_bg_mode,
-                        CanvasBackgroundMode::VerticalGradient,
-                        "Vertical Gradient",
+                        &mut app.canvas_bg_preset,
+                        CanvasBgPreset::AutoTheme,
+                        "Auto (follow theme)",
                     );
-                    ui.radio_value(
-                        &mut app.canvas_bg_mode,
-                        CanvasBackgroundMode::Solid,
-                        "Solid",
-                    );
+                    ui.radio_value(&mut app.canvas_bg_preset, CanvasBgPreset::Custom, "Custom");
                 });
                 ui.end_row();
 
-                match app.canvas_bg_mode {
-                    CanvasBackgroundMode::VerticalGradient => {
-                        ui.label("Gradient Colors:");
-                        ui.horizontal(|ui| {
-                            ui.label("Top");
-                            ui.color_edit_button_srgb(&mut app.canvas_bg_top);
-                            ui.add_space(8.0);
-                            ui.label("Bottom");
-                            ui.color_edit_button_srgb(&mut app.canvas_bg_bottom);
-                        });
-                        ui.end_row();
-                    }
-                    CanvasBackgroundMode::Solid => {
-                        ui.label("Background Color:");
-                        ui.color_edit_button_srgb(&mut app.canvas_bg_solid);
-                        ui.end_row();
+                if app.canvas_bg_preset == CanvasBgPreset::Custom {
+                    ui.label("Custom Style:");
+                    ui.horizontal(|ui| {
+                        ui.radio_value(
+                            &mut app.canvas_bg_mode,
+                            CanvasBackgroundMode::VerticalGradient,
+                            "Vertical Gradient",
+                        );
+                        ui.radio_value(
+                            &mut app.canvas_bg_mode,
+                            CanvasBackgroundMode::Solid,
+                            "Solid",
+                        );
+                    });
+                    ui.end_row();
+
+                    match app.canvas_bg_mode {
+                        CanvasBackgroundMode::VerticalGradient => {
+                            ui.label("Gradient Colors:");
+                            ui.horizontal(|ui| {
+                                ui.label("Top");
+                                ui.color_edit_button_srgb(&mut app.canvas_bg_top);
+                                ui.add_space(8.0);
+                                ui.label("Bottom");
+                                ui.color_edit_button_srgb(&mut app.canvas_bg_bottom);
+                            });
+                            ui.end_row();
+                        }
+                        CanvasBackgroundMode::Solid => {
+                            ui.label("Background Color:");
+                            ui.color_edit_button_srgb(&mut app.canvas_bg_solid);
+                            ui.end_row();
+                        }
                     }
                 }
 
                 ui.label("Preview:");
                 let (preview_rect, _) =
                     ui.allocate_exact_size(egui::vec2(180.0, 40.0), egui::Sense::hover());
-                paint_canvas_background(ui.painter(), preview_rect, app);
+                let preview_dark = match app.theme {
+                    ThemeMode::Dark => true,
+                    ThemeMode::Light => false,
+                    ThemeMode::System => ui.visuals().dark_mode,
+                };
+                paint_canvas_background(ui.painter(), preview_rect, app, preview_dark);
                 ui.painter().rect_stroke(
                     preview_rect,
                     2.0,

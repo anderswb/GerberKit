@@ -401,6 +401,16 @@ impl Default for ViewportConfig {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum CanvasBgPreset {
+    /// Automatically match the active UI theme (navy gradient in Dark, crisp drafting gradient in Light).
+    #[default]
+    AutoTheme,
+    /// Use custom solid or gradient colors configured below.
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CanvasBackgroundMode {
     Solid,
     #[default]
@@ -413,6 +423,7 @@ pub struct AppearanceConfig {
     pub theme: ThemeMode,
     pub default_render_mode: DefaultRenderMode,
     pub default_layer_opacity: f32,
+    pub canvas_bg_preset: CanvasBgPreset,
     pub canvas_bg_mode: CanvasBackgroundMode,
     pub canvas_bg_solid: [u8; 3],
     pub canvas_bg_top: [u8; 3],
@@ -430,6 +441,7 @@ impl Default for AppearanceConfig {
             theme: ThemeMode::Dark,
             default_render_mode: DefaultRenderMode::CamXRay,
             default_layer_opacity: 0.85,
+            canvas_bg_preset: CanvasBgPreset::AutoTheme,
             canvas_bg_mode: CanvasBackgroundMode::VerticalGradient,
             canvas_bg_solid: [14, 17, 22],
             canvas_bg_top: [8, 10, 14],

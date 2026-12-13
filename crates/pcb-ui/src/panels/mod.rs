@@ -29,6 +29,7 @@ pub use layers::{
 pub use nets::{NetsPanelAction, NetsPanelFilter, show_nets_panel};
 pub use palette::{PaletteAction, show_command_palette};
 pub(crate) use preflight::{
-    DiagnosticsTab, PreflightUiAction, show_preflight_banner, show_preflight_drawer_tab,
-    show_preflight_header_filters, show_preflight_status_pill,
+    DiagnosticsTab, InlineDrillFixOutcome, InlineDrillFixState, PreflightUiAction,
+    format_live_sample_coord, show_inline_drill_format_card, show_preflight_banner,
+    show_preflight_drawer_tab, show_preflight_header_filters, show_preflight_status_pill,
 };

@@ -6,6 +6,7 @@ use crate::config::{DisplayUnit, InputDeviceMode, ThemeMode};
 use crate::panels::{
     CodeReportTab, LayerPanelAction, LayerPreset, ToolHighlight, layer_preset_available,
 };
+use crate::widgets::{menu_checkbox_with_shortcut, menu_radio_with_shortcut};
 
 use super::{GerberKitApp, LeftTab, RulerMode};
 
@@ -71,6 +72,13 @@ impl GerberKitApp {
                 {
                     ui.close();
                     self.open_import_dialog();
+                }
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Compare Revisions..."))
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_diff_import_dialog();
                 }
 
                 let recent = self.config.recent_imports.clone();
@@ -236,26 +244,27 @@ impl GerberKitApp {
                 {
                     self.zoom_viewport(1.0 / 1.25);
                 }
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Checkbox::new(
-                            &mut self.camera.flipped_x,
-                            format!("Flip View (Top / Bottom)  [{}]", kb.flip_view),
-                        ),
+                ui.add_enabled_ui(has_board, |ui| {
+                    if menu_checkbox_with_shortcut(
+                        ui,
+                        &mut self.camera.flipped_x,
+                        "Flip View (Top / Bottom)",
+                        &kb.flip_view,
                     )
                     .changed()
-                {
-                    ui.close();
-                }
+                    {
+                        ui.close();
+                    }
+                });
 
                 ui.separator();
-                if ui
-                    .checkbox(
-                        &mut self.config.viewport.show_grid,
-                        format!("Show Grid  [{}]", kb.toggle_grid),
-                    )
-                    .changed()
+                if menu_checkbox_with_shortcut(
+                    ui,
+                    &mut self.config.viewport.show_grid,
+                    "Show Grid",
+                    &kb.toggle_grid,
+                )
+                .changed()
                 {
                     let _ = self.config.save();
                 }
@@ -361,7 +370,7 @@ impl GerberKitApp {
                             }
                         }
                         ui.separator();
-                        if ui.button("Swap Old ↔ New").clicked() {
+                        if ui.button("Swap Old / New").clicked() {
                             swap_revs = true;
                             ui.close();
                         }
@@ -386,12 +395,13 @@ impl GerberKitApp {
                             self.render_mode = RenderMode::CamXRay;
                             ui.close();
                         }
-                        if ui
-                            .radio(
-                                self.render_mode == RenderMode::Realistic2D,
-                                format!("Realistic 2D PCB  [{}]", kb.toggle_realistic),
-                            )
-                            .clicked()
+                        if menu_radio_with_shortcut(
+                            ui,
+                            self.render_mode == RenderMode::Realistic2D,
+                            "Realistic 2D PCB",
+                            &kb.toggle_realistic,
+                        )
+                        .clicked()
                         {
                             self.render_mode = RenderMode::Realistic2D;
                             ui.close();
@@ -473,9 +483,9 @@ impl GerberKitApp {
 
                 ui.separator();
                 ui.checkbox(&mut self.show_toolbar, "Toolbar");
-                ui.checkbox(&mut self.left_drawer_open, "Left Drawer  [Ctrl+B]");
+                menu_checkbox_with_shortcut(ui, &mut self.left_drawer_open, "Left Drawer", "Ctrl+B");
                 ui.checkbox(&mut self.inspector_open, "Inspector Panel");
-                ui.checkbox(&mut self.diagnostics_open, "Diagnostics Drawer  [Ctrl+J]");
+                menu_checkbox_with_shortcut(ui, &mut self.diagnostics_open, "Parse Log", "Ctrl+J");
             });
             self.menu_button_rects
                 .insert("View", view_menu_resp.response.rect);
@@ -618,32 +628,35 @@ impl GerberKitApp {
             // ── Tools ─────────────────────────────────────────────────────────────
             let tools_menu_resp = ui.menu_button("Tools", |ui| {
                 ui.add_enabled_ui(has_board, |ui| {
-                    if ui
-                        .radio(
-                            self.ruler_mode == RulerMode::Off,
-                            format!("Select / Inspect  [{}]", kb.cancel),
-                        )
-                        .clicked()
+                    if menu_radio_with_shortcut(
+                        ui,
+                        self.ruler_mode == RulerMode::Off,
+                        "Select / Inspect",
+                        &kb.cancel,
+                    )
+                    .clicked()
                     {
                         ui.close();
                         self.set_ruler_mode(RulerMode::Off);
                     }
-                    if ui
-                        .radio(
-                            self.ruler_mode == RulerMode::PointToPoint,
-                            format!("Measure: Point-to-Point  [{}]", kb.ruler_toggle),
-                        )
-                        .clicked()
+                    if menu_radio_with_shortcut(
+                        ui,
+                        self.ruler_mode == RulerMode::PointToPoint,
+                        "Measure: Point-to-Point",
+                        &kb.ruler_toggle,
+                    )
+                    .clicked()
                     {
                         ui.close();
                         self.set_ruler_mode(RulerMode::PointToPoint);
                     }
-                    if ui
-                        .radio(
-                            self.ruler_mode == RulerMode::MinEdgeGap,
-                            format!("Measure: Min Edge Gap  [{}]", kb.ruler_cycle_mode),
-                        )
-                        .clicked()
+                    if menu_radio_with_shortcut(
+                        ui,
+                        self.ruler_mode == RulerMode::MinEdgeGap,
+                        "Measure: Min Edge Gap",
+                        &kb.ruler_cycle_mode,
+                    )
+                    .clicked()
                     {
                         ui.close();
                         self.set_ruler_mode(RulerMode::MinEdgeGap);
@@ -704,7 +717,7 @@ impl GerberKitApp {
                     self.run_preflight_audit();
                 }
                 if ui
-                    .add_enabled(has_board, egui::Button::new("Gerber Diff..."))
+                    .add_enabled(has_board, egui::Button::new("Compare Revisions..."))
                     .clicked()
                 {
                     ui.close();
@@ -725,11 +738,8 @@ impl GerberKitApp {
                 }
                 if ui
                     .add(
-                        egui::Button::new(format!(
-                            "Parse Warnings & Diagnostics ({})",
-                            self.warning_count()
-                        ))
-                        .shortcut_text("Ctrl+J"),
+                        egui::Button::new(format!("Parse Log ({})", self.warning_count()))
+                            .shortcut_text("Ctrl+J"),
                     )
                     .clicked()
                 {

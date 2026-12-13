@@ -24,9 +24,9 @@ use pcb_render::{Camera2D, RealisticStyle, RenderMode};
 
 use crate::config::{FitMode, InputDeviceMode, ThemeMode, UserConfig};
 use crate::diff_mode::{DiffSessionState, DiffUiAction, SnapAlignState};
-use crate::import_dialog::{FormatPopoverKind, ImportDialogState};
+use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    CodeReportState, DiagnosticsTab, DrillsAndAperturesStats, LayerGroup,
+    CodeReportState, DiagnosticsTab, DrillsAndAperturesStats, InlineDrillFixState, LayerGroup,
     LayerTransformDialogState, NetsPanelFilter, PreflightUiAction, ToolHighlight,
     TwoObjectAlignState, format_selected_feature_summary,
 };
@@ -115,8 +115,11 @@ pub struct GerberKitApp {
     diagnostics_file_filter: String,
     preflight_report: Option<PreflightReport>,
     preflight_banner_dismissed_gen: Option<u64>,
+    preflight_banner_elapsed_secs: f32,
     preflight_severity_filter: Option<PreflightSeverity>,
     preflight_selected_row: Option<usize>,
+    preflight_checklist_open: bool,
+    inline_drill_fix: Option<InlineDrillFixState>,
     expanded_layers: Vec<bool>,
     collapsed_layer_groups: HashSet<LayerGroup>,
     solo_layer: Option<usize>,
@@ -227,6 +230,7 @@ impl GerberKitApp {
             ThemeMode::Light => ctx.set_visuals(egui::Visuals::light()),
             ThemeMode::System => {}
         }
+        crate::widgets::configure_scroll_style(ctx);
 
         let mut startup_warnings = Vec::new();
         if let Some(w) = config_warning {
@@ -268,8 +272,11 @@ impl GerberKitApp {
             diagnostics_file_filter: String::new(),
             preflight_report: None,
             preflight_banner_dismissed_gen: None,
+            preflight_banner_elapsed_secs: 0.0,
             preflight_severity_filter: None,
             preflight_selected_row: None,
+            preflight_checklist_open: false,
+            inline_drill_fix: None,
             expanded_layers: Vec::new(),
             collapsed_layer_groups: HashSet::new(),
             solo_layer: None,
@@ -349,6 +356,7 @@ impl GerberKitApp {
             };
             self.preflight_report = Some(report);
             self.preflight_banner_dismissed_gen = None;
+            self.preflight_banner_elapsed_secs = 0.0;
             self.preflight_selected_row = None;
             self.diagnostics_open = true;
             self.diagnostics_tab = DiagnosticsTab::PreFlight;
@@ -361,20 +369,56 @@ impl GerberKitApp {
             PreflightUiAction::Jump {
                 location_nm,
                 affected_features,
+                layer_idx,
             } => {
                 self.exit_diff_mode();
                 self.jump_camera_to(location_nm);
                 self.tool_highlight = ToolHighlight::None;
                 self.highlighted_features = affected_features;
+                if let Some(li) = layer_idx {
+                    self.solo_layer_index(li);
+                }
             }
             PreflightUiAction::OpenExcellonFormatOverride { layer_idx } => {
                 self.exit_diff_mode();
-                let focus_file = self
+                let (file_name, draft) = self
                     .board
                     .as_ref()
                     .and_then(|b| b.layers.get(layer_idx))
-                    .map(|l| l.source_filename.clone());
-                self.open_stackup_editor(focus_file.as_deref(), Some(FormatPopoverKind::Drill));
+                    .map(|l| {
+                        let fmt = self
+                            .active_plan
+                            .as_ref()
+                            .and_then(|plan| {
+                                plan.files
+                                    .iter()
+                                    .find(|sf| sf.relative_path == l.source_filename)
+                                    .and_then(|sf| sf.effective_format())
+                            })
+                            .unwrap_or(pcb_ir::CoordinateFormat {
+                                units: pcb_ir::CoordUnits::Millimeters,
+                                integer_digits: 3,
+                                decimal_digits: 3,
+                                zero_suppression: pcb_ir::ZeroSuppression::Leading,
+                            });
+                        (l.source_filename.clone(), fmt)
+                    })
+                    .unwrap_or_else(|| {
+                        (
+                            format!("Layer {layer_idx}"),
+                            pcb_ir::CoordinateFormat {
+                                units: pcb_ir::CoordUnits::Millimeters,
+                                integer_digits: 3,
+                                decimal_digits: 3,
+                                zero_suppression: pcb_ir::ZeroSuppression::Leading,
+                            },
+                        )
+                    });
+                self.inline_drill_fix = Some(InlineDrillFixState {
+                    layer_idx,
+                    file_name,
+                    draft,
+                });
             }
             PreflightUiAction::FocusLayer { layer_idx } => {
                 self.exit_diff_mode();
@@ -384,18 +428,17 @@ impl GerberKitApp {
                     self.collapsed_layer_groups
                         .remove(&LayerGroup::from_role(layer.role));
                 }
-                if layer_idx < self.layer_displays.len() {
-                    if self.solo_layer.is_none() {
-                        self.pre_solo_visibility =
-                            self.layer_displays.iter().map(|d| d.visible).collect();
-                    }
-                    for (i, disp) in self.layer_displays.iter_mut().enumerate() {
-                        disp.visible = i == layer_idx;
-                    }
-                    self.solo_layer = Some(layer_idx);
-                }
+                self.solo_layer_index(layer_idx);
                 if let Some(exp) = self.expanded_layers.get_mut(layer_idx) {
                     *exp = true;
+                }
+            }
+            PreflightUiAction::SoloLayer { layer_idx } => {
+                self.exit_diff_mode();
+                if self.solo_layer == Some(layer_idx) {
+                    self.exit_solo_mode();
+                } else {
+                    self.solo_layer_index(layer_idx);
                 }
             }
             PreflightUiAction::OpenDrawerOnPreFlight => {
@@ -405,6 +448,18 @@ impl GerberKitApp {
             PreflightUiAction::DismissBanner => {
                 self.preflight_banner_dismissed_gen = Some(self.board_gen);
             }
+        }
+    }
+
+    fn solo_layer_index(&mut self, layer_idx: usize) {
+        if layer_idx < self.layer_displays.len() {
+            if self.solo_layer.is_none() {
+                self.pre_solo_visibility = self.layer_displays.iter().map(|d| d.visible).collect();
+            }
+            for (i, disp) in self.layer_displays.iter_mut().enumerate() {
+                disp.visible = i == layer_idx;
+            }
+            self.solo_layer = Some(layer_idx);
         }
     }
 
@@ -509,7 +564,10 @@ impl GerberKitApp {
         self.netlist_index = None;
         self.preflight_report = None;
         self.preflight_banner_dismissed_gen = None;
+        self.preflight_banner_elapsed_secs = 0.0;
         self.preflight_selected_row = None;
+        self.preflight_checklist_open = false;
+        self.inline_drill_fix = None;
         self.selected_net = None;
         self.base_layer_snapshots.clear();
         self.layer_source_paths.clear();
@@ -749,6 +807,7 @@ impl GerberKitApp {
                 ctx.set_visuals(visuals);
             }
         }
+        crate::widgets::configure_scroll_style(ctx);
         let _ = self.config.save();
     }
 
@@ -959,7 +1018,9 @@ impl GerberKitApp {
         self.netlist_index = netlist_index;
         self.preflight_report = Some(preflight_report);
         self.preflight_banner_dismissed_gen = None;
+        self.preflight_banner_elapsed_secs = 0.0;
         self.preflight_selected_row = None;
+        self.inline_drill_fix = None;
         self.collapsed_layer_groups.clear();
         self.expanded_layers = vec![false; n];
         self.solo_layer = None;
@@ -1246,6 +1307,7 @@ impl GerberKitApp {
         };
         self.preflight_report = Some(report);
         self.preflight_banner_dismissed_gen = None;
+        self.preflight_banner_elapsed_secs = 0.0;
         self.preflight_severity_filter = None;
         self.preflight_selected_row = Some(0);
         self.diagnostics_open = true;

@@ -501,6 +501,7 @@ pub fn stage_raw_files(
                     detail: format!(
                         "No explicit Bottom copper layer was declared; promoted L{max_inner_idx} (of {copper_count}) from Inner to Bottom."
                     ),
+                    affected_file_indices: Vec::new(),
                 });
             }
         }
@@ -529,6 +530,7 @@ pub fn stage_raw_files(
                     detail: format!(
                         "Drill header did not declare span; inferred Blind L{from}-L{to} from filename against {copper_count}-layer stackup."
                     ),
+                    affected_file_indices: Vec::new(),
                 });
             } else {
                 *span = pcb_ir::LayerSpan::Buried { from, to };
@@ -539,6 +541,7 @@ pub fn stage_raw_files(
                     detail: format!(
                         "Drill header did not declare span; inferred Buried L{from}-L{to} from filename against {copper_count}-layer stackup."
                     ),
+                    affected_file_indices: Vec::new(),
                 });
             }
         }
@@ -556,6 +559,7 @@ pub fn stage_raw_files(
         warnings,
     };
     crate::plan::sort_plan_by_stackup(&mut plan);
+    crate::plan::refresh_advisor_file_indices(&mut plan);
     Ok(plan)
 }
 
@@ -590,6 +594,7 @@ fn collect_staging_advisor_notes(
                 "Applying {} from nc_param.txt to drill/rout files.",
                 parts.join(" and ")
             ),
+            affected_file_indices: Vec::new(),
         });
     }
 
@@ -600,6 +605,7 @@ fn collect_staging_advisor_notes(
                 title: "Loaded drill tool diameters from PADS .rep report".into(),
                 file: Some(cf.relative_path.clone()),
                 detail: "PADS drill files omit inline TnnC<dia> definitions; imported tool diameters and PTH/NPTH plating from the companion Drill Sizes Report.".into(),
+                affected_file_indices: Vec::new(),
             });
         } else if cf.kind_label == "Allegro Drill Tools" || cf.kind_label == "Allegro Rout Tools" {
             notes.push(ImportAdvisorNote {
@@ -607,6 +613,7 @@ fn collect_staging_advisor_notes(
                 title: format!("Loaded companion {}", cf.kind_label),
                 file: Some(cf.relative_path.clone()),
                 detail: "Supplemental drill/rout tool diameters, plating, and tolerances loaded from Allegro companion table.".into(),
+                affected_file_indices: Vec::new(),
             });
         }
     }
@@ -633,6 +640,7 @@ fn collect_staging_advisor_notes(
                 title: "Skipped binary .DRL database".into(),
                 file: Some(f.relative_path.clone()),
                 detail: "File contains binary control bytes (typical of Altium binary .DRL databases, not ASCII Excellon) and was excluded from import.".into(),
+                affected_file_indices: Vec::new(),
             });
             continue;
         }
@@ -646,6 +654,7 @@ fn collect_staging_advisor_notes(
                 title: "Reclassified Gerber-extension file as NC Drill/Rout".into(),
                 file: Some(f.relative_path.clone()),
                 detail: "Detected Excellon M48 header inside a .pho/.txt file and routed it to the NC Drill/Rout parser.".into(),
+                affected_file_indices: Vec::new(),
             });
         }
 
@@ -676,6 +685,7 @@ fn collect_staging_advisor_notes(
                     title: "Legacy negative image polarity (%IPNEG*)".into(),
                     file: Some(f.relative_path.clone()),
                     detail: "File uses deprecated RS-274X %IPNEG* polarity inversion instead of Gerber X2 %TF.FilePolarity,Negative*.".into(),
+                    affected_file_indices: Vec::new(),
                 });
             }
             if std::str::from_utf8(head).is_err() {
@@ -684,6 +694,7 @@ fn collect_staging_advisor_notes(
                     title: "Non-UTF-8 bytes in file header".into(),
                     file: Some(f.relative_path.clone()),
                     detail: "Decoded legacy Windows-1252 / extended ASCII bytes lossily in comments so parsing continues cleanly.".into(),
+                    affected_file_indices: Vec::new(),
                 });
             }
         }
@@ -699,6 +710,7 @@ fn collect_staging_advisor_notes(
                 title: "Mixed PTH/NPTH drill file will auto-split".into(),
                 file: Some(f.relative_path.clone()),
                 detail: "Contains both plated and non-plated holes; will split into separate (PTH) and (NPTH) layers on import.".into(),
+                affected_file_indices: Vec::new(),
             });
         }
 
@@ -740,6 +752,7 @@ fn collect_staging_advisor_notes(
             detail: detail.clone().unwrap_or_else(|| {
                 "No complete coordinate format header found; will auto-match scale against Gerber board size on import.".into()
             }),
+            affected_file_indices: Vec::new(),
         });
     } else if pending_autofit_drills.len() > 1 {
         let names: Vec<&str> = pending_autofit_drills
@@ -757,6 +770,7 @@ fn collect_staging_advisor_notes(
                 "{} lack complete digit/zero-suppression headers; GerberKit will auto-match their coordinate scale against the Gerber board size on import.",
                 names.join(", ")
             ),
+            affected_file_indices: Vec::new(),
         });
     }
     if !default_drills.is_empty() {
@@ -769,6 +783,7 @@ fn collect_staging_advisor_notes(
             ),
             file: (default_drills.len() == 1).then(|| default_drills[0].clone()),
             detail: "No format header, nc_param.txt, or Gerber reference available; using parser default format.".into(),
+            affected_file_indices: Vec::new(),
         });
     }
     if art_param_gerbers > 0 {
@@ -777,6 +792,7 @@ fn collect_staging_advisor_notes(
             title: format!("Gerber format supplied by art_param.txt ({art_param_gerbers} files)"),
             file: None,
             detail: "Gerber files omitted %MO/%FS coordinate headers; filled in units, digits, and zero suppression from Allegro art_param.txt.".into(),
+            affected_file_indices: Vec::new(),
         });
     }
     if default_gerbers > 0 {
@@ -785,6 +801,7 @@ fn collect_staging_advisor_notes(
             title: format!("Gerber files missing %MO/%FS header ({default_gerbers} files)"),
             file: None,
             detail: "No %MO/%FS header or art_param.txt found; fell back to built-in MM 3:6 LZ default. Verify scale or override in Gerber Format.".into(),
+            affected_file_indices: Vec::new(),
         });
     }
     if allegro_mask_inversions > 0 {
@@ -795,6 +812,7 @@ fn collect_staging_advisor_notes(
             ),
             file: None,
             detail: "Allegro SOLDERMASK films with Mode: Positive plot mask openings (absence of resist); mapped to semantic Negative polarity for accurate Realistic 2D and mask-film display.".into(),
+            affected_file_indices: Vec::new(),
         });
     }
     if has_gbrjob && gbrjob_matched > 0 && gbrjob_unlisted > 0 {
@@ -805,6 +823,7 @@ fn collect_staging_advisor_notes(
             detail: format!(
                 ".gbrjob listed {gbrjob_matched} geometry files; kept {gbrjob_unlisted} additional files and classified them via file headers or filename heuristics."
             ),
+            affected_file_indices: Vec::new(),
         });
     }
     if filename_classified > 0 {
@@ -813,6 +832,28 @@ fn collect_staging_advisor_notes(
             title: format!("Filename-only layer classification ({filename_classified} files)"),
             file: None,
             detail: "These files lacked .gbrjob, Gerber X2 %TF.FileFunction, and Allegro G04 headers, so layer roles were guessed from filenames/extensions. Double-check the Layer Role column.".into(),
+            affected_file_indices: Vec::new(),
+        });
+    }
+    let outline_files: Vec<&str> = files
+        .iter()
+        .filter(|f| f.include && matches!(f.role, LayerRole::Outline { .. }))
+        .map(|f| f.relative_path.as_str())
+        .collect();
+    if outline_files.len() > 1 {
+        notes.push(ImportAdvisorNote {
+            level: AdvisorLevel::Attention,
+            title: format!(
+                "Multiple board outline files detected ({} files)",
+                outline_files.len()
+            ),
+            file: None,
+            detail: format!(
+                "Found {} files classified as Board Outline ({}). Select the primary outline or reclassify secondary files as Cutout.",
+                outline_files.len(),
+                outline_files.join(", ")
+            ),
+            affected_file_indices: Vec::new(),
         });
     }
 }

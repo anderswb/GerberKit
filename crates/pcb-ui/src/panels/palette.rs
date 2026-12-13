@@ -32,7 +32,7 @@ pub fn show_command_palette(
     let mut action = None;
     let mut keep_open = *open;
 
-    egui::Window::new("Command & Jump Palette (Ctrl+K)")
+    egui::Window::new("Command Palette (Ctrl+K)")
         .collapsible(false)
         .resizable(true)
         .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 72.0))
@@ -65,7 +65,7 @@ pub fn show_command_palette(
                 || "gerber".contains(&q_low)
                 || "folder".contains(&q_low)
                 || "zip".contains(&q_low))
-                && palette_row(ui, "Action", "Import... (Ctrl+O)")
+                && palette_row(ui, "Action", "Import...", Some("Ctrl+O"))
             {
                 action = Some(PaletteAction::OpenImport);
             }
@@ -75,13 +75,18 @@ pub fn show_command_palette(
                     || "format".contains(&q_low)
                     || "edit".contains(&q_low)
                     || "order".contains(&q_low))
-                && palette_row(ui, "Action", "Edit Stackup & Formats (Ctrl+Shift+I)")
+                && palette_row(
+                    ui,
+                    "Action",
+                    "Edit Stackup & Formats...",
+                    Some("Ctrl+Shift+I"),
+                )
             {
                 action = Some(PaletteAction::EditStackup);
             }
             if board.is_some()
                 && (q_low.is_empty() || "diff".contains(&q_low) || "compare".contains(&q_low))
-                && palette_row(ui, "Action", "Compare Revisions / Diff...")
+                && palette_row(ui, "Action", "Compare Revisions...", None)
             {
                 action = Some(PaletteAction::OpenDiff);
             }
@@ -89,7 +94,7 @@ pub fn show_command_palette(
                 || "settings".contains(&q_low)
                 || "preferences".contains(&q_low)
                 || "config".contains(&q_low))
-                && palette_row(ui, "Action", "Open Settings (Ctrl+,)")
+                && palette_row(ui, "Action", "Open Settings...", Some("Ctrl+,"))
             {
                 action = Some(PaletteAction::OpenSettings);
             }
@@ -98,7 +103,7 @@ pub fn show_command_palette(
                 || "mouse".contains(&q_low)
                 || "input".contains(&q_low)
                 || "touchpad".contains(&q_low))
-                && palette_row(ui, "Action", "Toggle Mouse / Trackpad Input Mode")
+                && palette_row(ui, "Action", "Toggle Mouse / Trackpad Input Mode", None)
             {
                 action = Some(PaletteAction::ToggleInputDevice);
             }
@@ -108,7 +113,8 @@ pub fn show_command_palette(
                 && let Some(pt) = parse_coord_query(q, units.primary)
             {
                 let label = format!("Jump to {}", units.format_point(pt));
-                if palette_row(ui, "Coord", &label) || ui.input(|i| i.key_pressed(egui::Key::Enter))
+                if palette_row(ui, "Coord", &label, None)
+                    || ui.input(|i| i.key_pressed(egui::Key::Enter))
                 {
                     action = Some(PaletteAction::JumpToPoint(pt));
                 }
@@ -116,7 +122,11 @@ pub fn show_command_palette(
 
             // 2. Search layers, components, and nets
             if let Some(board) = board {
-                egui::ScrollArea::vertical()
+                let win_bg = ui.visuals().window_fill();
+                let scroll_out = egui::ScrollArea::vertical()
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
                     .max_height(280.0)
                     .show(ui, |ui| {
                         let mut shown = 0usize;
@@ -127,7 +137,7 @@ pub fn show_command_palette(
                                 || layer.name.to_ascii_lowercase().contains(&q_low)
                                 || layer.source_filename.to_ascii_lowercase().contains(&q_low)
                             {
-                                if palette_row(ui, "Layer", &layer.name) {
+                                if palette_row(ui, "Layer", &layer.name, None) {
                                     action = Some(PaletteAction::FocusLayer(li));
                                 }
                                 shown += 1;
@@ -151,7 +161,7 @@ pub fn show_command_palette(
                                 {
                                     let label =
                                         format!("{name} ({} nodes)", net.padstack_indices.len());
-                                    if palette_row(ui, "IPC Net", &label) {
+                                    if palette_row(ui, "IPC Net", &label, None) {
                                         action = Some(PaletteAction::SelectNet(ni as u32));
                                     }
                                     shown += 1;
@@ -184,7 +194,7 @@ pub fn show_command_palette(
                                             .and_then(|n| board.interner.resolve(n.name))
                                             .unwrap_or("?");
                                         let label = format!("{full_pin} ({net_s})");
-                                        if palette_row(ui, "IPC Pin", &label) {
+                                        if palette_row(ui, "IPC Pin", &label, None) {
                                             action = Some(PaletteAction::JumpToPoint(
                                                 nl.registered_position(ps),
                                             ));
@@ -229,7 +239,7 @@ pub fn show_command_palette(
                                         && let Some(bb) =
                                             pcb_geom::compute_primitive_bbox(prim, layer)
                                     {
-                                        if palette_row(ui, cat, &label) {
+                                        if palette_row(ui, cat, &label, None) {
                                             action = Some(PaletteAction::SelectFeature(
                                                 li,
                                                 pi,
@@ -248,6 +258,7 @@ pub fn show_command_palette(
                             }
                         }
                     });
+                crate::widgets::paint_scroll_bottom_fade(ui, &scroll_out, win_bg);
             }
         });
 
@@ -259,8 +270,9 @@ pub fn show_command_palette(
     action
 }
 
-/// Full-width clickable Command Palette row with a crisp primary label and right-aligned rounded category pill.
-fn palette_row(ui: &mut egui::Ui, category: &str, label: &str) -> bool {
+/// Full-width clickable Command Palette row with a crisp primary label, optional right-aligned
+/// grey shortcut text (`UX-08`), and right-aligned rounded category pill.
+fn palette_row(ui: &mut egui::Ui, category: &str, label: &str, shortcut: Option<&str>) -> bool {
     let row_h = 24.0;
     let (rect, resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), row_h),
@@ -306,9 +318,24 @@ fn palette_row(ui: &mut egui::Ui, category: &str, label: &str) -> bool {
             cat_col,
         );
 
+        // Optional right-aligned grey shortcut text just left of the category pill
+        let mut right_bound = pill_rect.left() - 8.0;
+        if let Some(sc) = shortcut {
+            let sc_col = ui.visuals().weak_text_color();
+            let sc_g = ui.painter().layout_no_wrap(
+                sc.to_owned(),
+                egui::FontId::proportional(11.5),
+                sc_col,
+            );
+            let sc_x = right_bound - sc_g.size().x;
+            ui.painter()
+                .galley(egui::pos2(sc_x, cy - sc_g.size().y * 0.5), sc_g, sc_col);
+            right_bound = sc_x - 10.0;
+        }
+
         // Left-aligned primary label
         let fg = ui.visuals().strong_text_color();
-        let max_label_w = (pill_rect.left() - inner.left() - 8.0).max(40.0);
+        let max_label_w = (right_bound - inner.left()).max(40.0);
         let mut job = egui::text::LayoutJob::simple_singleline(
             label.to_owned(),
             egui::FontId::proportional(12.5),

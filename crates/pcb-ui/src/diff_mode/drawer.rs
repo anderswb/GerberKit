@@ -98,171 +98,180 @@ pub fn show_diff_layers_panel(
     ui.separator();
 
     let pair_count = session.pairs.len();
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for idx in 0..pair_count {
-            let pair = session.pairs[idx].clone();
-            let is_solo = session.solo_pair == Some(idx);
-            let is_matched = matches!(pair.kind, LayerPairKind::Matched { .. });
+    egui::ScrollArea::vertical()
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            for idx in 0..pair_count {
+                let pair = session.pairs[idx].clone();
+                let is_solo = session.solo_pair == Some(idx);
+                let is_matched = matches!(pair.kind, LayerPairKind::Matched { .. });
 
-            ui.horizontal(|ui| {
-                // Expand chevron
-                let chev = if session.pair_states[idx].expanded {
-                    Icon::ChevronDown
-                } else {
-                    Icon::ChevronRight
-                };
-                if tinted_icon_button(ui, chev, 13.0, ui.visuals().weak_text_color(), false)
-                    .on_hover_text("Expand Old/New filenames & re-link")
-                    .clicked()
-                {
-                    session.pair_states[idx].expanded = !session.pair_states[idx].expanded;
-                }
-
-                // Eye toggle
-                let vis = session.pair_states[idx].visible;
-                let (vis_icon, vis_tint) = if vis {
-                    (Icon::Eye, ui.visuals().text_color())
-                } else {
-                    (
-                        Icon::EyeOff,
-                        ui.visuals().weak_text_color().gamma_multiply(0.85),
-                    )
-                };
-                if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false).clicked() {
-                    session.pair_states[idx].visible = !vis;
-                }
-
-                // Solo toggle
-                if ui
-                    .add_enabled(
-                        pair_count > 1 || is_solo,
-                        egui::Button::selectable(is_solo, "S"),
-                    )
-                    .on_hover_text("Solo this layer pair")
-                    .clicked()
-                {
-                    session.toggle_solo(idx);
-                }
-
-                // Pair label (aligned cleanly across Matched, Only Old, and Only New rows)
-                let label_resp = ui.add(
-                    egui::Label::new(&pair.label)
-                        .truncate()
-                        .sense(egui::Sense::click()),
-                );
-                if label_resp.clicked() {
-                    if ui.input(|i| i.modifiers.alt) {
-                        session.toggle_solo(idx);
+                ui.horizontal(|ui| {
+                    // Expand chevron
+                    let chev = if session.pair_states[idx].expanded {
+                        Icon::ChevronDown
                     } else {
+                        Icon::ChevronRight
+                    };
+                    if tinted_icon_button(ui, chev, 13.0, ui.visuals().weak_text_color(), false)
+                        .on_hover_text("Expand Old/New filenames & re-link")
+                        .clicked()
+                    {
                         session.pair_states[idx].expanded = !session.pair_states[idx].expanded;
                     }
-                }
 
-                // Status pill + per-pair mode override right-aligned
-                let dark = ui.visuals().dark_mode;
-                let sem = DiffSemanticColors::for_theme(dark);
-                let muted_badge_col = ui.visuals().text_color().gamma_multiply(0.65);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    match pair.kind {
-                        LayerPairKind::OnlyInA { .. } => {
-                            ui.colored_label(muted_badge_col, "Only Old");
+                    // Eye toggle
+                    let vis = session.pair_states[idx].visible;
+                    let (vis_icon, vis_tint) = if vis {
+                        (Icon::Eye, ui.visuals().text_color())
+                    } else {
+                        (
+                            Icon::EyeOff,
+                            ui.visuals().weak_text_color().gamma_multiply(0.85),
+                        )
+                    };
+                    if tinted_icon_button(ui, vis_icon, 14.0, vis_tint, false).clicked() {
+                        session.pair_states[idx].visible = !vis;
+                    }
+
+                    // Solo toggle
+                    if ui
+                        .add_enabled(
+                            pair_count > 1 || is_solo,
+                            egui::Button::selectable(is_solo, "S"),
+                        )
+                        .on_hover_text("Solo this layer pair")
+                        .clicked()
+                    {
+                        session.toggle_solo(idx);
+                    }
+
+                    // Pair label (aligned cleanly across Matched, Only Old, and Only New rows)
+                    let label_resp = ui.add(
+                        egui::Label::new(&pair.label)
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                    );
+                    if label_resp.clicked() {
+                        if ui.input(|i| i.modifiers.alt) {
+                            session.toggle_solo(idx);
+                        } else {
+                            session.pair_states[idx].expanded = !session.pair_states[idx].expanded;
                         }
-                        LayerPairKind::OnlyInB { .. } => {
-                            ui.colored_label(muted_badge_col, "Only New");
-                        }
-                        LayerPairKind::Matched { .. } => {
-                            match session.layer_results.get(&pair.id).map(|r| &r.status) {
-                                None => {
-                                    ui.weak("…");
+                    }
+
+                    // Status pill + per-pair mode override right-aligned
+                    let dark = ui.visuals().dark_mode;
+                    let sem = DiffSemanticColors::for_theme(dark);
+                    let muted_badge_col = ui.visuals().text_color().gamma_multiply(0.65);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        match pair.kind {
+                            LayerPairKind::OnlyInA { .. } => {
+                                ui.colored_label(muted_badge_col, "Only Old");
+                            }
+                            LayerPairKind::OnlyInB { .. } => {
+                                ui.colored_label(muted_badge_col, "Only New");
+                            }
+                            LayerPairKind::Matched { .. } => {
+                                match session.layer_results.get(&pair.id).map(|r| &r.status) {
+                                    None => {
+                                        ui.weak("…");
+                                    }
+                                    Some(LayerDiffStatus::Identical) => {
+                                        ui.colored_label(sem.added, "Identical");
+                                    }
+                                    Some(LayerDiffStatus::Changed { region_count, .. }) => {
+                                        ui.label(
+                                            egui::RichText::new(format!("{region_count}Δ"))
+                                                .strong()
+                                                .color(sem.modified),
+                                        );
+                                    }
+                                    Some(LayerDiffStatus::Error(err)) => {
+                                        ui.colored_label(sem.removed, "Err").on_hover_text(err);
+                                    }
+                                    _ => {}
                                 }
-                                Some(LayerDiffStatus::Identical) => {
-                                    ui.colored_label(sem.added, "Identical");
-                                }
-                                Some(LayerDiffStatus::Changed { region_count, .. }) => {
-                                    ui.label(
-                                        egui::RichText::new(format!("{region_count}Δ"))
-                                            .strong()
-                                            .color(sem.modified),
-                                    );
-                                }
-                                Some(LayerDiffStatus::Error(err)) => {
-                                    ui.colored_label(sem.removed, "Err").on_hover_text(err);
-                                }
-                                _ => {}
                             }
                         }
-                    }
 
-                    // Per-pair mode override pill (for matched pairs)
-                    if is_matched {
-                        let cur_override = session.pair_states[idx].override_mode;
-                        let pill_text = match cur_override {
-                            None => "Auto".to_string(),
-                            Some(m) => m.short_label().to_string(),
-                        };
-                        let mode_resp = egui::ComboBox::from_id_salt(("pair_mode", pair.id))
-                            .selected_text(pill_text)
-                            .width(56.0)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut session.pair_states[idx].override_mode,
-                                    None,
-                                    "Auto (Global)",
-                                );
-                                for &m in DiffViewMode::ALL {
+                        // Per-pair mode override pill (for matched pairs)
+                        if is_matched {
+                            let cur_override = session.pair_states[idx].override_mode;
+                            let pill_text = match cur_override {
+                                None => "Auto".to_string(),
+                                Some(m) => m.short_label().to_string(),
+                            };
+                            let mode_resp = egui::ComboBox::from_id_salt(("pair_mode", pair.id))
+                                .selected_text(pill_text)
+                                .width(56.0)
+                                .show_ui(ui, |ui| {
                                     ui.selectable_value(
                                         &mut session.pair_states[idx].override_mode,
-                                        Some(m),
-                                        m.label(),
+                                        None,
+                                        "Auto (Global)",
                                     );
-                                }
-                            });
-                        const PAIR_MODE_OPTS: [Option<DiffViewMode>; 5] = [
-                            None,
-                            Some(DiffViewMode::Old),
-                            Some(DiffViewMode::New),
-                            Some(DiffViewMode::Overlay),
-                            Some(DiffViewMode::DiffOnly),
-                        ];
-                        wheel_cycle_slice(
-                            ui,
-                            &mode_resp.response,
-                            &mut session.pair_states[idx].override_mode,
-                            &PAIR_MODE_OPTS,
-                        );
-                    }
-                });
-            });
-
-            if session.pair_states[idx].expanded {
-                ui.indent(("pair_details", pair.id), |ui| match pair.kind {
-                    LayerPairKind::Matched { rev_a, rev_b } => {
-                        let la = &board_old.layers[rev_a];
-                        let lb = &session.board_new.layers[rev_b];
-                        ui.small(format!("Old: {}", basename(&la.source_filename)));
-                        ui.small(format!("New: {}", basename(&lb.source_filename)));
-                        if pair.polarity_changed {
-                            ui.colored_label(
-                                Color32::from_rgb(245, 158, 11),
-                                "⚠ Polarity differs between Old and New",
+                                    for &m in DiffViewMode::ALL {
+                                        ui.selectable_value(
+                                            &mut session.pair_states[idx].override_mode,
+                                            Some(m),
+                                            m.label(),
+                                        );
+                                    }
+                                });
+                            const PAIR_MODE_OPTS: [Option<DiffViewMode>; 5] = [
+                                None,
+                                Some(DiffViewMode::Old),
+                                Some(DiffViewMode::New),
+                                Some(DiffViewMode::Overlay),
+                                Some(DiffViewMode::DiffOnly),
+                            ];
+                            wheel_cycle_slice(
+                                ui,
+                                &mode_resp.response,
+                                &mut session.pair_states[idx].override_mode,
+                                &PAIR_MODE_OPTS,
                             );
                         }
-                        show_relink_combo(ui, pair.id, rev_b, Some(rev_a), board_old, &mut actions);
-                    }
-                    LayerPairKind::OnlyInA { rev_a } => {
-                        let la = &board_old.layers[rev_a];
-                        ui.small(format!("Old: {}", basename(&la.source_filename)));
-                        ui.weak("Unlinked Old layer (shown as reference context)");
-                    }
-                    LayerPairKind::OnlyInB { rev_b } => {
-                        let lb = &session.board_new.layers[rev_b];
-                        ui.small(format!("New: {}", basename(&lb.source_filename)));
-                        show_relink_combo(ui, pair.id, rev_b, None, board_old, &mut actions);
-                    }
+                    });
                 });
+
+                if session.pair_states[idx].expanded {
+                    ui.indent(("pair_details", pair.id), |ui| match pair.kind {
+                        LayerPairKind::Matched { rev_a, rev_b } => {
+                            let la = &board_old.layers[rev_a];
+                            let lb = &session.board_new.layers[rev_b];
+                            ui.small(format!("Old: {}", basename(&la.source_filename)));
+                            ui.small(format!("New: {}", basename(&lb.source_filename)));
+                            if pair.polarity_changed {
+                                ui.colored_label(
+                                    Color32::from_rgb(245, 158, 11),
+                                    "⚠ Polarity differs between Old and New",
+                                );
+                            }
+                            show_relink_combo(
+                                ui,
+                                pair.id,
+                                rev_b,
+                                Some(rev_a),
+                                board_old,
+                                &mut actions,
+                            );
+                        }
+                        LayerPairKind::OnlyInA { rev_a } => {
+                            let la = &board_old.layers[rev_a];
+                            ui.small(format!("Old: {}", basename(&la.source_filename)));
+                            ui.weak("Unlinked Old layer (shown as reference context)");
+                        }
+                        LayerPairKind::OnlyInB { rev_b } => {
+                            let lb = &session.board_new.layers[rev_b];
+                            ui.small(format!("New: {}", basename(&lb.source_filename)));
+                            show_relink_combo(ui, pair.id, rev_b, None, board_old, &mut actions);
+                        }
+                    });
+                }
             }
-        }
-    });
+        });
 
     actions
 }
@@ -362,62 +371,64 @@ pub fn show_drill_diff_panel(
     });
     ui.separator();
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        if !summary.tool_deltas.is_empty() {
-            ui.small("Tool Histogram");
-            egui::Grid::new("drill_diff_tool_grid")
-                .striped(true)
-                .spacing([8.0, 2.0])
-                .show(ui, |ui| {
-                    ui.strong("Diam");
-                    ui.strong("PTH");
-                    ui.strong("Old");
-                    ui.strong("New");
-                    ui.strong("Δ");
-                    ui.end_row();
-                    for td in &summary.tool_deltas {
-                        let delta = td.count_b as isize - td.count_a as isize;
-                        ui.monospace(units.format_len(td.diameter_nm));
-                        ui.label(if td.plated { "PTH" } else { "NPTH" });
-                        ui.monospace(td.count_a.to_string());
-                        ui.monospace(td.count_b.to_string());
-                        let delta_text = if delta > 0 {
-                            format!("+{delta}")
-                        } else {
-                            delta.to_string()
-                        };
-                        let col = if delta > 0 {
-                            Color32::from_rgb(34, 197, 94)
-                        } else if delta < 0 {
-                            Color32::from_rgb(239, 68, 68)
-                        } else {
-                            ui.visuals().weak_text_color()
-                        };
-                        ui.colored_label(col, delta_text);
+    egui::ScrollArea::vertical()
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            if !summary.tool_deltas.is_empty() {
+                ui.small("Tool Histogram");
+                egui::Grid::new("drill_diff_tool_grid")
+                    .striped(true)
+                    .spacing([8.0, 2.0])
+                    .show(ui, |ui| {
+                        ui.strong("Diam");
+                        ui.strong("PTH");
+                        ui.strong("Old");
+                        ui.strong("New");
+                        ui.strong("Δ");
                         ui.end_row();
-                    }
-                });
-            ui.separator();
-        }
-
-        if summary.items.is_empty() {
-            ui.colored_label(Color32::from_rgb(34, 197, 94), "All drills identical");
-        } else {
-            ui.small(format!("Changes ({})", summary.items.len()));
-            for (idx, item) in summary.items.iter().enumerate() {
-                let selected = session.selected_drill == Some(idx);
-                let label = format_drill_item(item, units);
-                if ui.selectable_label(selected, label).clicked() {
-                    session.selected_drill = Some(idx);
-                    session.highlight_point = Some(item.location_nm);
-                    session.highlight_bbox = None;
-                    actions.push(DiffUiAction::JumpToPoint {
-                        point: item.location_nm,
+                        for td in &summary.tool_deltas {
+                            let delta = td.count_b as isize - td.count_a as isize;
+                            ui.monospace(units.format_len(td.diameter_nm));
+                            ui.label(if td.plated { "PTH" } else { "NPTH" });
+                            ui.monospace(td.count_a.to_string());
+                            ui.monospace(td.count_b.to_string());
+                            let delta_text = if delta > 0 {
+                                format!("+{delta}")
+                            } else {
+                                delta.to_string()
+                            };
+                            let col = if delta > 0 {
+                                Color32::from_rgb(34, 197, 94)
+                            } else if delta < 0 {
+                                Color32::from_rgb(239, 68, 68)
+                            } else {
+                                ui.visuals().weak_text_color()
+                            };
+                            ui.colored_label(col, delta_text);
+                            ui.end_row();
+                        }
                     });
+                ui.separator();
+            }
+
+            if summary.items.is_empty() {
+                ui.colored_label(Color32::from_rgb(34, 197, 94), "All drills identical");
+            } else {
+                ui.small(format!("Changes ({})", summary.items.len()));
+                for (idx, item) in summary.items.iter().enumerate() {
+                    let selected = session.selected_drill == Some(idx);
+                    let label = format_drill_item(item, units);
+                    if ui.selectable_label(selected, label).clicked() {
+                        session.selected_drill = Some(idx);
+                        session.highlight_point = Some(item.location_nm);
+                        session.highlight_bbox = None;
+                        actions.push(DiffUiAction::JumpToPoint {
+                            point: item.location_nm,
+                        });
+                    }
                 }
             }
-        }
-    });
+        });
 
     actions
 }
@@ -507,8 +518,10 @@ pub fn show_changes_drawer(
         paint_hdr(x0 + col_delta + col_layer + col_loc, "Area");
     }
 
-    egui::ScrollArea::vertical()
+    let panel_bg = ui.visuals().panel_fill;
+    let scroll_out = egui::ScrollArea::vertical()
         .id_salt(egui::IdSalt::new("diff_changes_scroll"))
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -669,6 +682,7 @@ pub fn show_changes_drawer(
                 }
             }
         });
+    crate::widgets::paint_scroll_bottom_fade(ui, &scroll_out, panel_bg);
 
     actions
 }

@@ -134,6 +134,9 @@ pub struct ImportAdvisorNote {
     pub file: Option<String>,
     /// Plain-English explanation of what was unusual in the source and what the importer did.
     pub detail: String,
+    /// Indices into [`ImportPlan::files`] affected by this note (for clickable row-linking in the UI).
+    #[serde(default)]
+    pub affected_file_indices: Vec<usize>,
 }
 
 /// Summary of a companion/metadata file read during staging (for Detection Info & debugging).
@@ -323,6 +326,55 @@ impl ImportPlan {
 /// Stage one or more input paths (`.zip`, directory, or individual files) for review.
 pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
     loader::stage_paths(paths)
+}
+
+/// Recompute [`ImportAdvisorNote::affected_file_indices`] against the current `plan.files` order.
+pub fn refresh_advisor_file_indices(plan: &mut ImportPlan) {
+    for note in &mut plan.advisor_notes {
+        note.affected_file_indices.clear();
+        if let Some(ref path) = note.file {
+            if let Some(idx) = plan.files.iter().position(|f| &f.relative_path == path) {
+                note.affected_file_indices.push(idx);
+            }
+            continue;
+        }
+        let title_low = note.title.to_ascii_lowercase();
+        for (idx, f) in plan.files.iter().enumerate() {
+            let matched = if title_low.contains("auto-fit") {
+                matches!(
+                    f.detected_format_source,
+                    Some(FormatSource::PendingAutoBBox | FormatSource::AutoBBox)
+                )
+            } else if title_low.contains("filename-only") {
+                f.detection_source == DetectionSource::Filename
+                    && matches!(
+                        f.kind,
+                        DetectedFileKind::Gerber
+                            | DetectedFileKind::NcDrill
+                            | DetectedFileKind::NcRout
+                            | DetectedFileKind::PickAndPlace
+                    )
+            } else if title_low.contains("multiple board outline") {
+                matches!(f.role, LayerRole::Outline { .. })
+            } else if title_low.contains("art_param.txt") {
+                f.detected_format_source == Some(FormatSource::AllegroArtParam)
+            } else if title_low.contains("missing %mo/%fs") {
+                f.kind == DetectedFileKind::Gerber
+                    && f.detected_format_source == Some(FormatSource::DefaultFallback)
+            } else if title_low.contains("using default") {
+                matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout)
+                    && f.detected_format_source == Some(FormatSource::DefaultFallback)
+            } else if title_low.contains("allegro solder mask") {
+                f.detection_source == DetectionSource::AllegroG04
+                    && matches!(f.role, LayerRole::SolderMask { .. })
+            } else {
+                false
+            };
+            if matched {
+                note.affected_file_indices.push(idx);
+            }
+        }
+    }
 }
 
 /// Canonically sort `plan.files` by physical PCB stackup order (drills/outline -> top ->

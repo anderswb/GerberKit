@@ -117,6 +117,7 @@ impl GerberKitApp {
                             title: "Comment-only drill tools (implicit M00 stepping)".into(),
                             file: Some(w.file.clone()),
                             detail: w.message.clone(),
+                            affected_file_indices: Vec::new(),
                         })
                     } else if w.message.contains("using 0.50 mm fallback") {
                         Some(ImportAdvisorNote {
@@ -124,6 +125,7 @@ impl GerberKitApp {
                             title: "Undefined drill tool diameter (0.50 mm fallback)".into(),
                             file: Some(w.file.clone()),
                             detail: w.message.clone(),
+                            affected_file_indices: Vec::new(),
                         })
                     } else if w.message.contains("IPC-D-356 389 BOARD_EDGE") {
                         Some(ImportAdvisorNote {
@@ -131,6 +133,7 @@ impl GerberKitApp {
                             title: "Reconstructed board outline from IPC-D-356".into(),
                             file: Some(w.file.clone()),
                             detail: w.message.clone(),
+                            affected_file_indices: Vec::new(),
                         })
                     } else {
                         None
@@ -144,6 +147,7 @@ impl GerberKitApp {
                         plan.advisor_notes.push(n);
                     }
                 }
+                pcb_import::refresh_advisor_file_indices(&mut plan);
                 // Build per-layer spatial R-trees in parallel via rayon off the UI thread
                 let spatial_indices: Vec<LayerSpatialIndex> = board
                     .layers

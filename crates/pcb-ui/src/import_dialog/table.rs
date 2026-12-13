@@ -1,11 +1,18 @@
 //! Staged file review table, stackup reordering, and layer role presets for the Import dialog.
 
-use pcb_import::{CoordinateFormat, DetectedFileKind, DetectionSource, ImportPlan, Units};
+use std::collections::HashSet;
+
+use pcb_import::{
+    CoordinateFormat, DetectedFileKind, DetectionSource, FormatSource, ImportPlan, Units,
+};
 use pcb_ir::{
-    Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, LayerRole, LayerSpan, Side,
+    Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, FormatDialect, LayerRole,
+    LayerSpan, Side,
 };
 
-use crate::widgets::{wheel_cycle_index, wheel_cycle_slice};
+use crate::widgets::{
+    paint_scroll_bottom_fade, warning_amber, wheel_cycle_index, wheel_cycle_slice,
+};
 
 use super::format_popover::{FormatPopoverKind, default_format_for_kind};
 use super::{file_kind_label, secondary_label, source_badge};
@@ -13,8 +20,20 @@ use super::{file_kind_label, secondary_label, source_badge};
 pub(super) struct TableActions {
     pub(super) open_popover_for: Option<(FormatPopoverKind, String, CoordinateFormat)>,
     pub(super) toggle_filename_info: Option<String>,
+    pub(super) reordered: bool,
 }
 
+/// Returns `true` for physical fabrication stackup files (Gerber, NC Drill, NC Rout)
+/// vs. companion / metadata / PnP / netlist files (`CAM-08`).
+#[inline]
+pub(super) fn is_fabrication_file(kind: DetectedFileKind) -> bool {
+    matches!(
+        kind,
+        DetectedFileKind::Gerber | DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show_review_table(
     ui: &mut egui::Ui,
     plan: &mut ImportPlan,
@@ -22,139 +41,184 @@ pub(super) fn show_review_table(
     is_diff_mode: bool,
     info_panel_open: bool,
     focused_file: Option<&str>,
+    highlighted_rows: &HashSet<usize>,
+    scroll_to_row: &mut Option<usize>,
+    confirmed_autofit: &mut HashSet<String>,
 ) -> TableActions {
     let mut link_claim: Option<(usize, usize)> = None;
     let mut pending_swap: Option<(usize, usize)> = None;
     let mut open_popover_for: Option<(FormatPopoverKind, String, CoordinateFormat)> = None;
     let mut toggle_filename_info: Option<String> = None;
-    let total_rows = plan.files.len();
 
+    let fab_indices: Vec<usize> = plan
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| is_fabrication_file(f.kind))
+        .map(|(i, _)| i)
+        .collect();
+    let companion_indices: Vec<usize> = plan
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| !is_fabrication_file(f.kind))
+        .map(|(i, _)| i)
+        .collect();
+
+    let dark = ui.visuals().dark_mode;
+    let amber = warning_amber(dark);
+    let panel_bg = ui.visuals().panel_fill;
     let table_w = ui.available_width().max(200.0);
-    let table_h = (ui.available_height() - 38.0).max(120.0);
+    let table_h = ui.available_height().max(120.0);
 
-    egui::ScrollArea::both()
+    let scroll_out = egui::ScrollArea::both()
+        .id_salt("import_review_table_scroll")
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .max_width(table_w)
         .max_height(table_h)
         .show(ui, |ui| {
-            egui::Grid::new("import_review_grid")
+            // ── Section 1: Fabrication Stackup ─────────────────────────────────
+            ui.horizontal(|ui| {
+                ui.strong(format!("Fabrication Stackup ({})", fab_indices.len()));
+                secondary_label(
+                    ui,
+                    "— copper, mask, silkscreen, paste, outline, cutouts & drills",
+                );
+            });
+            ui.add_space(3.0);
+
+            egui::Grid::new("import_review_fab_grid")
                 .striped(true)
-                .spacing([10.0, 4.0])
+                .spacing([8.0, 4.0])
                 .show(ui, |ui| {
-                    ui.strong("Order");
-                    ui.strong("Use");
-                    ui.strong("File");
-                    ui.strong("Type");
-                    ui.strong("Layer Role");
+                    ui.strong("Order")
+                        .on_hover_text("Stackup draw order (top to bottom). Use arrows to reorder.");
+                    ui.strong("Use")
+                        .on_hover_text("Include or exclude this file from the board import.");
+                    ui.strong("File").on_hover_text(
+                        "Source filename. Click any filename to inspect Layer Info.",
+                    );
+                    ui.strong("Type")
+                        .on_hover_text("Detected CAM file format (Gerber, NC Drill, NC Rout).");
+                    ui.strong("Layer Role").on_hover_text(
+                        "Physical PCB layer role used for stackup, colors, and Realistic 2D.",
+                    );
                     if is_diff_mode {
-                        ui.strong("Compare With (Old Layer)");
+                        ui.strong("Compare With (Old Layer)").on_hover_text(
+                            "Existing board layer paired with this file for revision diff.",
+                        );
                     }
-                    ui.strong("Polarity");
-                    ui.strong("Format");
-                    ui.strong("Format Source");
-                    ui.strong("Role Source");
+                    ui.strong("Polarity").on_hover_text(
+                        "File Polarity: Positive (features/openings drawn) vs. Negative (material cleared).",
+                    );
+                    ui.strong("Format").on_hover_text(
+                        "Coordinate units, integer:decimal digits, and zero-suppression mode. Click to override.",
+                    );
+                    ui.strong("Format Source").on_hover_text(
+                        "How the coordinate format was determined (Header, companion param, Auto-fit, or Override).",
+                    );
+                    ui.strong("Role Source").on_hover_text(
+                        "How the Layer Role was classified (.gbrjob, Gerber X2, Allegro G04, or filename).",
+                    );
                     ui.end_row();
 
-                    for (row_idx, file) in plan.files.iter_mut().enumerate() {
+                    for (pos_in_fab, &row_idx) in fab_indices.iter().enumerate() {
+                        let file = &mut plan.files[row_idx];
                         let is_nc = matches!(
                             file.kind,
                             DetectedFileKind::NcDrill | DetectedFileKind::NcRout
                         );
                         let is_gerber = file.kind == DetectedFileKind::Gerber;
-                        let is_ipc = file.kind == DetectedFileKind::NetlistIpc356;
-                        let is_geom = is_nc
-                            || matches!(
-                                file.kind,
-                                DetectedFileKind::Gerber | DetectedFileKind::PickAndPlace
-                            );
                         let is_selected_in_info =
                             info_panel_open && focused_file == Some(file.relative_path.as_str());
+                        let is_advisor_hl = highlighted_rows.contains(&row_idx);
 
-                        // Order up/down chevrons for geometry rows
-                        if is_geom {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 2.0;
-                                if order_arrow_button(ui, true, row_idx > 0)
-                                    .on_hover_text("Move layer up in stackup")
-                                    .clicked()
-                                {
-                                    pending_swap = Some((row_idx, row_idx - 1));
-                                }
-                                if order_arrow_button(ui, false, row_idx + 1 < total_rows)
-                                    .on_hover_text("Move layer down in stackup")
-                                    .clicked()
-                                {
-                                    pending_swap = Some((row_idx, row_idx + 1));
-                                }
-                            });
-                        } else {
-                            secondary_label(ui, "—");
+                        // Order up/down chevrons within fabrication stackup
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            let can_up = pos_in_fab > 0;
+                            let can_down = pos_in_fab + 1 < fab_indices.len();
+                            if order_arrow_button(ui, true, can_up)
+                                .on_hover_text("Move layer up in stackup")
+                                .clicked()
+                                && can_up
+                            {
+                                pending_swap = Some((row_idx, fab_indices[pos_in_fab - 1]));
+                            }
+                            if order_arrow_button(ui, false, can_down)
+                                .on_hover_text("Move layer down in stackup")
+                                .clicked()
+                                && can_down
+                            {
+                                pending_swap = Some((row_idx, fab_indices[pos_in_fab + 1]));
+                            }
+                        });
+
+                        ui.checkbox(&mut file.include, "");
+
+                        let file_resp = ui.horizontal(|ui| {
+                            if is_advisor_hl {
+                                ui.colored_label(
+                                    amber,
+                                    egui::RichText::new("!").strong(),
+                                )
+                                .on_hover_text("Flagged by Import Advisor");
+                            }
+                            let mut file_text = egui::RichText::new(&file.relative_path).monospace();
+                            if is_selected_in_info || is_advisor_hl {
+                                file_text = file_text.strong();
+                            }
+                            if is_advisor_hl && !is_selected_in_info {
+                                file_text = file_text.color(amber);
+                            }
+                            let file_tip = if is_selected_in_info {
+                                "Click again to close Layer Info"
+                            } else {
+                                "Click to inspect Layer Info for this file"
+                            };
+                            if ui
+                                .add(egui::Button::selectable(is_selected_in_info, file_text))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text(file_tip)
+                                .clicked()
+                            {
+                                toggle_filename_info = Some(file.relative_path.clone());
+                            }
+                        });
+                        if *scroll_to_row == Some(row_idx) {
+                            file_resp.response.scroll_to_me(Some(egui::Align::Center));
+                            *scroll_to_row = None;
                         }
 
-                        ui.add_enabled(
-                            is_geom || is_ipc,
-                            egui::Checkbox::without_text(&mut file.include),
-                        );
-                        let file_text = if is_selected_in_info {
-                            egui::RichText::new(&file.relative_path)
-                                .monospace()
-                                .strong()
-                        } else {
-                            egui::RichText::new(&file.relative_path).monospace()
-                        };
-                        let file_tip = if is_selected_in_info {
-                            "Click again to deselect and close Layer Info"
-                        } else {
-                            "Click to open Layer Info for this file"
-                        };
-                        if ui
-                            .add(egui::Button::selectable(is_selected_in_info, file_text))
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(file_tip)
-                            .clicked()
-                        {
-                            toggle_filename_info = Some(file.relative_path.clone());
-                        }
                         ui.label(file_kind_label(file.kind));
 
                         // Editable LayerRole dropdown
-                        if is_geom {
-                            let prev_role = file.role;
-                            let presets = role_presets(file.role);
-                            let role_resp = egui::ComboBox::from_id_salt(("import_role", row_idx))
-                                .selected_text(role_short_label(file.role))
-                                .width(155.0)
-                                .show_ui(ui, |ui| {
-                                    for (label, candidate) in &presets {
-                                        ui.selectable_value(&mut file.role, *candidate, label);
-                                    }
-                                });
-                            let preset_roles: Vec<LayerRole> =
-                                presets.iter().map(|(_, r)| *r).collect();
-                            wheel_cycle_slice(
-                                ui,
-                                &role_resp.response,
-                                &mut file.role,
-                                &preset_roles,
-                            );
-                            if file.role != prev_role {
-                                file.detection_source = DetectionSource::UserOverride;
-                            }
-                        } else if is_ipc {
-                            let label = file
-                                .ipc356_header
-                                .as_ref()
-                                .and_then(|h| h.writer.as_deref())
-                                .unwrap_or("Logical Netlist");
-                            secondary_label(ui, label);
-                        } else {
-                            secondary_label(ui, "—");
+                        let prev_role = file.role;
+                        let presets = role_presets(file.role);
+                        let role_resp = egui::ComboBox::from_id_salt(("import_role", row_idx))
+                            .selected_text(role_short_label(file.role))
+                            .width(155.0)
+                            .show_ui(ui, |ui| {
+                                for (label, candidate) in &presets {
+                                    ui.selectable_value(&mut file.role, *candidate, label);
+                                }
+                            });
+                        let preset_roles: Vec<LayerRole> =
+                            presets.iter().map(|(_, r)| *r).collect();
+                        wheel_cycle_slice(
+                            ui,
+                            &role_resp.response,
+                            &mut file.role,
+                            &preset_roles,
+                        );
+                        if file.role != prev_role {
+                            file.detection_source = DetectionSource::UserOverride;
                         }
 
                         // Compare With (Old Layer) dropdown when in Diff mode
                         if is_diff_mode {
-                            if is_geom && let Some(old_board) = existing_board {
+                            if let Some(old_board) = existing_board {
                                 let selected_text = match file.compare_old_layer {
                                     Some(oi) => old_board
                                         .layers
@@ -167,7 +231,7 @@ pub(super) fn show_review_table(
                                 let link_resp =
                                     egui::ComboBox::from_id_salt(("import_diff_link", row_idx))
                                         .selected_text(selected_text)
-                                        .width(210.0)
+                                        .width(200.0)
                                         .show_ui(ui, |ui| {
                                             ui.selectable_value(
                                                 &mut file.compare_old_layer,
@@ -205,122 +269,129 @@ pub(super) fn show_review_table(
                             }
                         }
 
-                        // Editable Polarity toggle (uniform width)
-                        if is_geom {
-                            let prev_pol = file.polarity;
-                            let label = match file.polarity {
-                                FilePolarity::Positive => "Positive",
-                                FilePolarity::Negative => "Negative",
-                            };
-                            if ui
-                                .add(egui::Button::new(label).min_size(egui::vec2(66.0, 20.0)))
-                                .clicked()
-                            {
-                                file.polarity = match file.polarity {
-                                    FilePolarity::Positive => FilePolarity::Negative,
-                                    FilePolarity::Negative => FilePolarity::Positive,
-                                };
-                            }
-                            if file.polarity != prev_pol {
-                                file.detection_source = DetectionSource::UserOverride;
-                            }
+                        // Editable Polarity toggle with explicit File Polarity vs. Canvas Display tooltip (CAM-09)
+                        let prev_pol = file.polarity;
+                        let label = match file.polarity {
+                            FilePolarity::Positive => "Positive",
+                            FilePolarity::Negative => "Negative",
+                        };
+                        let display_mode = if matches!(file.role, LayerRole::SolderMask { .. })
+                            || file.polarity == FilePolarity::Negative
+                        {
+                            "Resist film (inverted)"
                         } else {
-                            secondary_label(ui, "—");
+                            "Raw film"
+                        };
+                        let pol_tip = match file.polarity {
+                            FilePolarity::Positive => format!(
+                                "File Polarity: Positive (openings/features drawn)\nCanvas Display: {display_mode}\nClick to toggle."
+                            ),
+                            FilePolarity::Negative => format!(
+                                "File Polarity: Negative (material cleared)\nCanvas Display: {display_mode}\nClick to toggle."
+                            ),
+                        };
+                        if ui
+                            .add(egui::Button::new(label).min_size(egui::vec2(66.0, 20.0)))
+                            .on_hover_text(pol_tip)
+                            .clicked()
+                        {
+                            file.polarity = match file.polarity {
+                                FilePolarity::Positive => FilePolarity::Negative,
+                                FilePolarity::Negative => FilePolarity::Positive,
+                            };
+                        }
+                        if file.polarity != prev_pol {
+                            file.detection_source = DetectionSource::UserOverride;
                         }
 
-                        // Read-only clickable Format cell (plain text, no color tint)
-                        if is_gerber || is_nc {
-                            let kind = if is_gerber {
-                                FormatPopoverKind::Gerber
-                            } else {
-                                FormatPopoverKind::Drill
-                            };
-                            let eff = file
-                                .effective_format()
-                                .unwrap_or_else(|| default_format_for_kind(kind));
-                            let is_ovr = file.format_override.is_some();
-                            let text = if is_ovr {
-                                egui::RichText::new(format!("{}*", eff.short_label()))
-                                    .monospace()
-                                    .strong()
-                            } else {
-                                egui::RichText::new(eff.short_label()).monospace()
-                            };
-                            let tip = if is_ovr {
-                                let det = file
-                                    .detected_format
-                                    .map(|f| f.short_label())
-                                    .unwrap_or_else(|| "Auto".into());
-                                format!("Override (detected: {det}) — click to edit format")
-                            } else {
-                                "Click to override coordinate format for this file".into()
-                            };
-                            if ui
-                                .add(egui::Label::new(text).sense(egui::Sense::click()))
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .on_hover_text(tip)
-                                .clicked()
-                            {
-                                open_popover_for = Some((kind, file.relative_path.clone(), eff));
-                            }
-                        } else if is_ipc {
-                            let rev_label = file
-                                .ipc356_header
-                                .as_ref()
-                                .and_then(|h| h.declared_revision.or(h.inferred_revision))
-                                .map(|r| match r {
-                                    pcb_ir::NetlistSourceKind::IpcD356 => "356",
-                                    pcb_ir::NetlistSourceKind::IpcD356A => "356A",
-                                    pcb_ir::NetlistSourceKind::IpcD356B => "356B",
-                                    _ => "IPC",
-                                })
-                                .unwrap_or("356");
-                            let cur_units = file
-                                .ipc356_units_override
-                                .or_else(|| file.ipc356_header.as_ref().and_then(|h| h.units))
-                                .unwrap_or(Units::Inches);
-                            let u_str = match cur_units {
-                                Units::Millimeters => "MM",
-                                Units::Inches => "IN",
-                            };
-                            let label = format!("{rev_label} · {u_str}");
-                            let text = if file.ipc356_units_override.is_some() {
-                                egui::RichText::new(format!("{label}*"))
-                                    .monospace()
-                                    .strong()
-                            } else {
-                                egui::RichText::new(label).monospace()
-                            };
-                            if ui
-                                .add(egui::Label::new(text).sense(egui::Sense::click()))
-                                .on_hover_text(
-                                    "Click to toggle IPC-D-356 coordinate units (IN / MM)",
-                                )
-                                .clicked()
-                            {
-                                file.ipc356_units_override = Some(match cur_units {
-                                    Units::Millimeters => Units::Inches,
-                                    Units::Inches => Units::Millimeters,
-                                });
-                                file.detection_source = DetectionSource::UserOverride;
-                            }
+                        // Unambiguous clickable Format cell (CAM-01)
+                        let kind = if is_gerber {
+                            FormatPopoverKind::Gerber
                         } else {
-                            secondary_label(ui, "—");
+                            FormatPopoverKind::Drill
+                        };
+                        let dialect = if is_nc {
+                            FormatDialect::Excellon
+                        } else {
+                            FormatDialect::Gerber
+                        };
+                        let eff = file
+                            .effective_format()
+                            .unwrap_or_else(|| default_format_for_kind(kind));
+                        let is_ovr = file.format_override.is_some();
+                        let fmt_label = eff.unambiguous_label(dialect);
+                        let text = if is_ovr {
+                            egui::RichText::new(format!("{fmt_label}*"))
+                                .monospace()
+                                .strong()
+                        } else {
+                            egui::RichText::new(fmt_label).monospace()
+                        };
+                        let tip = if is_ovr {
+                            let det = file
+                                .detected_format
+                                .map(|f| f.unambiguous_label(dialect))
+                                .unwrap_or_else(|| "Auto".into());
+                            format!(
+                                "Override (detected: {det})\n{}\nClick to edit format in side pane.",
+                                eff.verbose_zero_mode(dialect)
+                            )
+                        } else {
+                            format!(
+                                "{}\nClick to override coordinate format in side pane.",
+                                eff.verbose_zero_mode(dialect)
+                            )
+                        };
+                        if ui
+                            .add(egui::Label::new(text).sense(egui::Sense::click()))
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(tip)
+                            .clicked()
+                        {
+                            open_popover_for = Some((kind, file.relative_path.clone(), eff));
                         }
 
-                        // Separate Format Source column (display + tooltip only)
+                        // Format Source column with Auto-fit* amber highlight + Confirm toggle (CAM-02)
                         if let Some(src) = file.effective_format_source() {
+                            let is_autofit = matches!(
+                                src,
+                                FormatSource::AutoBBox | FormatSource::PendingAutoBBox
+                            );
                             let tip = file
                                 .effective_format_detail()
                                 .unwrap_or_else(|| src.label().to_owned());
-                            ui.label(src.short_badge()).on_hover_text(tip);
-                        } else if is_ipc {
-                            let (label, tip) = if file.ipc356_units_override.is_some() {
-                                ("Override", "User units override")
+                            if is_autofit {
+                                let confirmed = confirmed_autofit.contains(&file.relative_path);
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    if confirmed {
+                                        ui.label("Auto-fit (OK)").on_hover_text(tip);
+                                    } else {
+                                        ui.colored_label(
+                                            amber,
+                                            egui::RichText::new(format!("! {}", src.short_badge()))
+                                                .strong(),
+                                        )
+                                        .on_hover_text(tip);
+                                    }
+                                    let mut chk = confirmed;
+                                    if ui
+                                        .checkbox(&mut chk, "Confirm")
+                                        .on_hover_text(
+                                            "Confirm that the auto-matched drill coordinates align in the Preview pane",
+                                        )
+                                        .changed()
+                                    {
+                                        if chk {
+                                            confirmed_autofit.insert(file.relative_path.clone());
+                                        } else {
+                                            confirmed_autofit.remove(&file.relative_path);
+                                        }
+                                    }
+                                });
                             } else {
-                                ("IPC-356", "IPC-D-356 header")
-                            };
-                            ui.label(label).on_hover_text(tip);
+                                ui.label(src.short_badge()).on_hover_text(tip);
+                            }
                         } else {
                             secondary_label(ui, "—");
                         }
@@ -332,13 +403,172 @@ pub(super) fn show_review_table(
                         ui.end_row();
                     }
                 });
-        });
 
+            // ── Section 2: Companion Files (CAM-08: NO stackup arrows, NO Polarity buttons) ──
+            if !companion_indices.is_empty() {
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.strong(format!("Companion Files ({})", companion_indices.len()));
+                    secondary_label(
+                        ui,
+                        "— Pick & Place, IPC-D-356 netlists, .gbrjob, tool tables & metadata",
+                    );
+                });
+                ui.add_space(3.0);
+
+                egui::Grid::new("import_review_companion_grid")
+                    .striped(true)
+                    .spacing([8.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.strong("Use")
+                            .on_hover_text("Include or exclude this companion file.");
+                        ui.strong("File")
+                            .on_hover_text("Click filename to inspect companion details.");
+                        ui.strong("Type")
+                            .on_hover_text("Detected companion file type.");
+                        ui.strong("Role / Info")
+                            .on_hover_text("Detected layer role or companion summary.");
+                        ui.strong("Format / Units")
+                            .on_hover_text("Units or metadata format (click IPC-356 to toggle IN/MM).");
+                        ui.strong("Source")
+                            .on_hover_text("Detection source for this companion file.");
+                        ui.end_row();
+
+                        for &row_idx in &companion_indices {
+                            let file = &mut plan.files[row_idx];
+                            let is_ipc = file.kind == DetectedFileKind::NetlistIpc356;
+                            let is_pnp = file.kind == DetectedFileKind::PickAndPlace;
+                            let is_selected_in_info = info_panel_open
+                                && focused_file == Some(file.relative_path.as_str());
+                            let is_advisor_hl = highlighted_rows.contains(&row_idx);
+
+                            ui.add_enabled(
+                                is_pnp || is_ipc,
+                                egui::Checkbox::without_text(&mut file.include),
+                            );
+
+                            let file_resp = ui.horizontal(|ui| {
+                                if is_advisor_hl {
+                                    ui.colored_label(amber, egui::RichText::new("!").strong())
+                                        .on_hover_text("Flagged by Import Advisor");
+                                }
+                                let mut file_text =
+                                    egui::RichText::new(&file.relative_path).monospace();
+                                if is_selected_in_info || is_advisor_hl {
+                                    file_text = file_text.strong();
+                                }
+                                if ui
+                                    .add(egui::Button::selectable(is_selected_in_info, file_text))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text("Click to inspect details in Layer Info")
+                                    .clicked()
+                                {
+                                    toggle_filename_info = Some(file.relative_path.clone());
+                                }
+                            });
+                            if *scroll_to_row == Some(row_idx) {
+                                file_resp.response.scroll_to_me(Some(egui::Align::Center));
+                                *scroll_to_row = None;
+                            }
+
+                            ui.label(file_kind_label(file.kind));
+
+                            if is_pnp {
+                                let prev_role = file.role;
+                                let presets = role_presets(file.role);
+                                egui::ComboBox::from_id_salt(("import_pnp_role", row_idx))
+                                    .selected_text(role_short_label(file.role))
+                                    .width(155.0)
+                                    .show_ui(ui, |ui| {
+                                        for (label, candidate) in &presets {
+                                            ui.selectable_value(
+                                                &mut file.role,
+                                                *candidate,
+                                                label,
+                                            );
+                                        }
+                                    });
+                                if file.role != prev_role {
+                                    file.detection_source = DetectionSource::UserOverride;
+                                }
+                            } else if is_ipc {
+                                let label = file
+                                    .ipc356_header
+                                    .as_ref()
+                                    .and_then(|h| h.writer.as_deref())
+                                    .unwrap_or("Logical Netlist");
+                                secondary_label(ui, label);
+                            } else {
+                                secondary_label(ui, "Metadata");
+                            }
+
+                            if is_ipc {
+                                let rev_label = file
+                                    .ipc356_header
+                                    .as_ref()
+                                    .and_then(|h| h.declared_revision.or(h.inferred_revision))
+                                    .map(|r| match r {
+                                        pcb_ir::NetlistSourceKind::IpcD356 => "356",
+                                        pcb_ir::NetlistSourceKind::IpcD356A => "356A",
+                                        pcb_ir::NetlistSourceKind::IpcD356B => "356B",
+                                        _ => "IPC",
+                                    })
+                                    .unwrap_or("356");
+                                let cur_units = file
+                                    .ipc356_units_override
+                                    .or_else(|| file.ipc356_header.as_ref().and_then(|h| h.units))
+                                    .unwrap_or(Units::Inches);
+                                let u_str = match cur_units {
+                                    Units::Millimeters => "MM",
+                                    Units::Inches => "IN",
+                                };
+                                let label = format!("{rev_label} · {u_str}");
+                                let text = if file.ipc356_units_override.is_some() {
+                                    egui::RichText::new(format!("{label}*"))
+                                        .monospace()
+                                        .strong()
+                                } else {
+                                    egui::RichText::new(label).monospace()
+                                };
+                                if ui
+                                    .add(egui::Label::new(text).sense(egui::Sense::click()))
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(
+                                        "Click to toggle IPC-D-356 coordinate units (IN / MM)",
+                                    )
+                                    .clicked()
+                                {
+                                    file.ipc356_units_override = Some(match cur_units {
+                                        Units::Millimeters => Units::Inches,
+                                        Units::Inches => Units::Millimeters,
+                                    });
+                                    file.detection_source = DetectionSource::UserOverride;
+                                }
+                            } else {
+                                secondary_label(ui, "—");
+                            }
+
+                            let role_src_resp = ui.label(source_badge(file.detection_source));
+                            if let Some(detail) = &file.role_detail {
+                                role_src_resp.on_hover_text(detail);
+                            }
+                            ui.end_row();
+                        }
+                    });
+            }
+        });
+    paint_scroll_bottom_fade(ui, &scroll_out, panel_bg);
+
+    let mut reordered = false;
     if let Some((a, b)) = pending_swap
         && a < plan.files.len()
         && b < plan.files.len()
     {
         plan.files.swap(a, b);
+        pcb_import::refresh_advisor_file_indices(plan);
+        reordered = true;
     }
 
     if let Some((winner_row, claimed_old)) = link_claim {
@@ -352,6 +582,7 @@ pub(super) fn show_review_table(
     TableActions {
         open_popover_for,
         toggle_filename_info,
+        reordered,
     }
 }
 

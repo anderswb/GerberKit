@@ -16,27 +16,53 @@ use pcb_ir::{
 };
 use pcb_render::Camera2D;
 
-use crate::config::{AppearanceConfig, CanvasBackgroundMode, DisplayUnit, UnitsConfig};
+use crate::config::{
+    AppearanceConfig, CanvasBackgroundMode, CanvasBgPreset, DisplayUnit, UnitsConfig,
+};
 
 use super::input::{screen_to_world, world_bbox_to_screen_rect, world_to_screen};
 
-/// Paint the viewport canvas background (solid fill or top-to-bottom vertical gradient).
-pub fn paint_canvas_background(painter: &Painter, rect: Rect, appearance: &AppearanceConfig) {
-    match appearance.canvas_bg_mode {
-        CanvasBackgroundMode::Solid => {
-            let [r, g, b] = appearance.canvas_bg_solid;
-            painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
+/// Paint the viewport canvas background (AutoTheme or Custom solid/vertical gradient).
+pub fn paint_canvas_background(
+    painter: &Painter,
+    rect: Rect,
+    appearance: &AppearanceConfig,
+    ui_dark_mode: bool,
+) {
+    match appearance.canvas_bg_preset {
+        CanvasBgPreset::AutoTheme => {
+            if ui_dark_mode {
+                paint_vertical_gradient(
+                    painter,
+                    rect,
+                    Color32::from_rgb(8, 10, 14),
+                    Color32::from_rgb(16, 28, 48),
+                );
+            } else {
+                paint_vertical_gradient(
+                    painter,
+                    rect,
+                    Color32::from_rgb(244, 245, 247),
+                    Color32::from_rgb(230, 233, 238),
+                );
+            }
         }
-        CanvasBackgroundMode::VerticalGradient => {
-            let [tr, tg, tb] = appearance.canvas_bg_top;
-            let [br, bg, bb] = appearance.canvas_bg_bottom;
-            paint_vertical_gradient(
-                painter,
-                rect,
-                Color32::from_rgb(tr, tg, tb),
-                Color32::from_rgb(br, bg, bb),
-            );
-        }
+        CanvasBgPreset::Custom => match appearance.canvas_bg_mode {
+            CanvasBackgroundMode::Solid => {
+                let [r, g, b] = appearance.canvas_bg_solid;
+                painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
+            }
+            CanvasBackgroundMode::VerticalGradient => {
+                let [tr, tg, tb] = appearance.canvas_bg_top;
+                let [br, bg, bb] = appearance.canvas_bg_bottom;
+                paint_vertical_gradient(
+                    painter,
+                    rect,
+                    Color32::from_rgb(tr, tg, tb),
+                    Color32::from_rgb(br, bg, bb),
+                );
+            }
+        },
     }
 }
 
@@ -68,8 +94,11 @@ pub fn paint_vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bott
     painter.add(Shape::mesh(mesh));
 }
 
-/// Returns `true` when the configured canvas background is dark (for picking contrasting grid lines).
-pub fn canvas_bg_is_dark(appearance: &AppearanceConfig) -> bool {
+/// Returns `true` when the active canvas background is dark (for picking contrasting grid lines & overlays).
+pub fn canvas_bg_is_dark(appearance: &AppearanceConfig, ui_dark_mode: bool) -> bool {
+    if appearance.canvas_bg_preset == CanvasBgPreset::AutoTheme {
+        return ui_dark_mode;
+    }
     let lum = |rgb: [u8; 3]| -> f32 {
         (0.2126 * rgb[0] as f32 + 0.7152 * rgb[1] as f32 + 0.0722 * rgb[2] as f32) / 255.0
     };
@@ -1415,5 +1444,114 @@ pub fn paint_diff_highlight(
             [Pos2::new(sp.x, sp.y - 16.0), Pos2::new(sp.x, sp.y + 16.0)],
             Stroke::new(1.5, accent),
         );
+    }
+}
+
+/// Draw a dashed axis-aligned rectangle in screen space.
+fn paint_dashed_rect(painter: &Painter, r: Rect, stroke: Stroke, dash_len: f32, gap_len: f32) {
+    let corners = [
+        r.left_top(),
+        r.right_top(),
+        r.right_bottom(),
+        r.left_bottom(),
+    ];
+    for i in 0..4 {
+        let a = corners[i];
+        let b = corners[(i + 1) % 4];
+        let delta = b - a;
+        let len = delta.length();
+        if len < 0.5 {
+            continue;
+        }
+        let dir = delta / len;
+        let mut t = 0.0;
+        while t < len {
+            let seg_end = (t + dash_len).min(len);
+            painter.line_segment([a + dir * t, a + dir * seg_end], stroke);
+            t += dash_len + gap_len;
+        }
+    }
+}
+
+/// Paint canvas visual markers for the currently selected Pre-Flight finding (`CAM-03`):
+/// - Pulsing high-contrast ring + crosshair at `location_nm` with a rule code callout (`PF003`)
+/// - Optional dashed bounding-box comparison of the board profile vs. offending layer extents
+#[allow(clippy::too_many_arguments)]
+pub fn paint_preflight_marker(
+    painter: &Painter,
+    rect: Rect,
+    camera: &Camera2D,
+    ppp: f32,
+    location_nm: Option<PointNm>,
+    rule_code: &str,
+    severity_is_error: bool,
+    profile_bbox: Option<BBoxNm>,
+    offending_bbox: Option<BBoxNm>,
+    time_secs: f64,
+    canvas_dark: bool,
+) {
+    let accent = match (severity_is_error, canvas_dark) {
+        (true, true) => Color32::from_rgb(255, 92, 92),
+        (true, false) => Color32::from_rgb(200, 24, 24),
+        (false, true) => Color32::from_rgb(255, 200, 70),
+        (false, false) => Color32::from_rgb(168, 76, 10),
+    };
+    let profile_col = if canvas_dark {
+        Color32::from_rgb(90, 210, 145)
+    } else {
+        Color32::from_rgb(18, 128, 64)
+    };
+
+    // Dashed bounding-box comparison for PF003 / PF004 registration & extent findings
+    if let Some(pb) = profile_bbox {
+        let pr = world_bbox_to_screen_rect(pb, camera, rect, ppp);
+        paint_dashed_rect(painter, pr, Stroke::new(1.5, profile_col), 6.0, 4.0);
+    }
+    if let Some(ob) = offending_bbox {
+        let or = world_bbox_to_screen_rect(ob, camera, rect, ppp);
+        paint_dashed_rect(painter, or, Stroke::new(1.8, accent), 8.0, 4.0);
+    }
+
+    // Pulsing ring + crosshair + callout tag at location_nm
+    if let Some(pt) = location_nm {
+        let sp = world_to_screen(pt, camera, rect, ppp);
+        let pulse = ((time_secs * 3.5).sin() * 0.5 + 0.5) as f32;
+        let outer_r = 14.0 + pulse * 8.0;
+        let outer_alpha = (180.0 - pulse * 110.0).clamp(50.0, 200.0) as u8;
+        let halo_col =
+            Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), outer_alpha);
+
+        painter.circle_stroke(sp, outer_r, Stroke::new(2.0, halo_col));
+        painter.circle_stroke(sp, 10.0, Stroke::new(2.2, accent));
+
+        // Crosshair lines
+        painter.line_segment(
+            [Pos2::new(sp.x - 16.0, sp.y), Pos2::new(sp.x - 5.0, sp.y)],
+            Stroke::new(1.6, accent),
+        );
+        painter.line_segment(
+            [Pos2::new(sp.x + 5.0, sp.y), Pos2::new(sp.x + 16.0, sp.y)],
+            Stroke::new(1.6, accent),
+        );
+        painter.line_segment(
+            [Pos2::new(sp.x, sp.y - 16.0), Pos2::new(sp.x, sp.y - 5.0)],
+            Stroke::new(1.6, accent),
+        );
+        painter.line_segment(
+            [Pos2::new(sp.x, sp.y + 5.0), Pos2::new(sp.x, sp.y + 16.0)],
+            Stroke::new(1.6, accent),
+        );
+
+        // Callout tag (e.g. "PF003")
+        let galley = painter.layout_no_wrap(
+            rule_code.to_owned(),
+            FontId::monospace(11.0),
+            Color32::WHITE,
+        );
+        let tag_pos = Pos2::new(sp.x + 14.0, sp.y - 22.0);
+        let tag_rect = Rect::from_min_size(tag_pos, galley.size() + Vec2::new(10.0, 4.0));
+        let tag_bg = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 235);
+        painter.rect_filled(tag_rect, 3.0, tag_bg);
+        painter.galley(tag_pos + Vec2::new(5.0, 2.0), galley, Color32::WHITE);
     }
 }

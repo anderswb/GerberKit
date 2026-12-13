@@ -1,4 +1,341 @@
-//! Shared small UI interaction helpers (e.g., scroll-wheel cycling on hovered dropdowns).
+//! Shared small UI interaction helpers (scroll-wheel cycling, buttons, scrollbars, modals, menu rows).
+
+use egui::epaint::{Mesh, Vertex};
+use egui::{Color32, CursorIcon, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, WidgetText};
+
+use crate::icons::Icon;
+
+/// Build an OS tool window [`egui::ViewportBuilder`] centered on the parent viewport
+/// with at least a `48 px` inset from screen edges.
+pub fn centered_tool_viewport_builder(
+    ctx: &egui::Context,
+    title: &str,
+    size: [f32; 2],
+    min_size: Option<[f32; 2]>,
+    resizable: bool,
+) -> egui::ViewportBuilder {
+    let mut builder = egui::ViewportBuilder::default()
+        .with_title(title)
+        .with_inner_size(size)
+        .with_resizable(resizable);
+    if let Some(min_sz) = min_size {
+        builder = builder.with_min_inner_size(min_sz);
+    }
+    if !resizable {
+        builder = builder
+            .with_maximize_button(false)
+            .with_minimize_button(false);
+    }
+    let center = ctx
+        .input(|i| i.viewport().outer_rect)
+        .unwrap_or_else(|| ctx.content_rect())
+        .center();
+    let mut x = (center.x - size[0] * 0.5).max(48.0);
+    let mut y = (center.y - size[1] * 0.5).max(48.0);
+    if let Some(monitor) = ctx.input(|i| i.viewport().monitor_size) {
+        x = x.min((monitor.x - size[0] - 48.0).max(48.0));
+        y = y.min((monitor.y - size[1] - 48.0).max(48.0));
+    }
+    builder.with_position(egui::pos2(x, y))
+}
+
+/// Build an in-window [`egui::Modal`] with a unified 45% dark scrim (`alpha = 115`)
+/// covering all panels and the `wgpu` canvas uniformly in both Dark and Light themes.
+pub fn app_modal(id: egui::Id) -> egui::Modal {
+    egui::Modal::new(id).backdrop_color(Color32::from_black_alpha(115))
+}
+
+/// Configure visible thin scrollbars across the application (`UX-03`).
+pub fn configure_scroll_style(ctx: &egui::Context) {
+    ctx.all_styles_mut(|style| {
+        style.spacing.scroll.floating = true;
+        style.spacing.scroll.bar_width = 7.0;
+        style.spacing.scroll.floating_allocated_width = 8.0;
+        style.spacing.scroll.dormant_handle_opacity = 0.45;
+        style.spacing.scroll.dormant_background_opacity = 0.15;
+    });
+}
+
+/// Paint a subtle `12 px` bottom alpha-fade gradient over the bottom edge of an overflowing `ScrollArea`.
+pub fn paint_scroll_bottom_fade<R>(
+    ui: &egui::Ui,
+    output: &egui::scroll_area::ScrollAreaOutput<R>,
+    bg_color: Color32,
+) {
+    let viewport_h = output.inner_rect.height();
+    let content_h = output.content_size.y;
+    if output.state.clamped_offset().y + viewport_h >= content_h - 1.0 {
+        return;
+    }
+    let fade_h = 12.0_f32.min(viewport_h * 0.25);
+    if fade_h <= 1.0 {
+        return;
+    }
+    let rect = Rect::from_min_max(
+        Pos2::new(
+            output.inner_rect.left(),
+            output.inner_rect.bottom() - fade_h,
+        ),
+        output.inner_rect.right_bottom(),
+    );
+    let top_col = Color32::from_rgba_unmultiplied(bg_color.r(), bg_color.g(), bg_color.b(), 0);
+    let bot_col = Color32::from_rgba_unmultiplied(bg_color.r(), bg_color.g(), bg_color.b(), 230);
+    let mut mesh = Mesh::default();
+    let uv = Pos2::ZERO;
+    mesh.vertices.push(Vertex {
+        pos: rect.left_top(),
+        uv,
+        color: top_col,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_top(),
+        uv,
+        color: top_col,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.right_bottom(),
+        uv,
+        color: bot_col,
+    });
+    mesh.vertices.push(Vertex {
+        pos: rect.left_bottom(),
+        uv,
+        color: bot_col,
+    });
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    ui.painter().add(Shape::mesh(mesh));
+}
+
+/// Primary CTA button with accent fill, contrasting bold text, and zero hover/active expansion (`UX-04`).
+pub fn primary_button(ui: &mut Ui, label: impl Into<String>) -> Response {
+    primary_button_sized(ui, label, egui::vec2(88.0, 26.0))
+}
+
+/// Primary CTA button with custom minimum size and zero hover/active expansion (`UX-04`).
+pub fn primary_button_sized(ui: &mut Ui, label: impl Into<String>, min_size: Vec2) -> Response {
+    let dark = ui.visuals().dark_mode;
+    let base_fill = if dark {
+        Color32::from_rgb(38, 108, 200)
+    } else {
+        Color32::from_rgb(24, 100, 198)
+    };
+    let hover_fill = if dark {
+        Color32::from_rgb(52, 124, 218)
+    } else {
+        Color32::from_rgb(18, 86, 178)
+    };
+    let active_fill = if dark {
+        Color32::from_rgb(30, 92, 176)
+    } else {
+        Color32::from_rgb(14, 72, 152)
+    };
+    let stroke_col = if dark {
+        Color32::from_rgb(90, 155, 240)
+    } else {
+        Color32::from_rgb(16, 78, 160)
+    };
+    let text_col = Color32::WHITE;
+
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.weak_bg_fill = base_fill;
+        w.inactive.bg_fill = base_fill;
+        w.inactive.bg_stroke = Stroke::new(1.0, stroke_col);
+        w.inactive.fg_stroke = Stroke::new(1.0, text_col);
+        w.hovered.weak_bg_fill = hover_fill;
+        w.hovered.bg_fill = hover_fill;
+        w.hovered.bg_stroke = Stroke::new(1.0, stroke_col);
+        w.hovered.fg_stroke = Stroke::new(1.0, text_col);
+        w.hovered.expansion = 0.0;
+        w.active.weak_bg_fill = active_fill;
+        w.active.bg_fill = active_fill;
+        w.active.bg_stroke = Stroke::new(1.0, stroke_col);
+        w.active.fg_stroke = Stroke::new(1.0, text_col);
+        w.active.expansion = 0.0;
+
+        let text = egui::RichText::new(label.into()).strong().color(text_col);
+        ui.add(egui::Button::new(text).min_size(min_size))
+    })
+    .inner
+}
+
+/// Destructive outline button (theme-aware red border and red text, zero hover/active expansion) (`UX-04`).
+pub fn danger_outline_button(ui: &mut Ui, label: impl Into<String>) -> Response {
+    let dark = ui.visuals().dark_mode;
+    let red_fg = if dark {
+        Color32::from_rgb(245, 115, 115)
+    } else {
+        Color32::from_rgb(185, 28, 28)
+    };
+    let red_border = if dark {
+        Color32::from_rgb(200, 75, 75)
+    } else {
+        Color32::from_rgb(185, 28, 28)
+    };
+    let hover_bg = if dark {
+        Color32::from_rgba_unmultiplied(200, 60, 60, 42)
+    } else {
+        Color32::from_rgba_unmultiplied(220, 38, 38, 22)
+    };
+    let active_bg = if dark {
+        Color32::from_rgba_unmultiplied(200, 60, 60, 68)
+    } else {
+        Color32::from_rgba_unmultiplied(220, 38, 38, 38)
+    };
+
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+        w.inactive.bg_fill = Color32::TRANSPARENT;
+        w.inactive.bg_stroke = Stroke::new(1.0, red_border);
+        w.inactive.fg_stroke = Stroke::new(1.0, red_fg);
+        w.hovered.weak_bg_fill = hover_bg;
+        w.hovered.bg_fill = hover_bg;
+        w.hovered.bg_stroke = Stroke::new(1.0, red_fg);
+        w.hovered.fg_stroke = Stroke::new(1.0, red_fg);
+        w.hovered.expansion = 0.0;
+        w.active.weak_bg_fill = active_bg;
+        w.active.bg_fill = active_bg;
+        w.active.bg_stroke = Stroke::new(1.0, red_fg);
+        w.active.fg_stroke = Stroke::new(1.0, red_fg);
+        w.active.expansion = 0.0;
+
+        let text = egui::RichText::new(label.into()).color(red_fg);
+        ui.add(egui::Button::new(text))
+    })
+    .inner
+}
+
+/// Stateful toolbar toggle button with a subtle sunken/pressed border + tinted fill when active,
+/// distinguishing it from solid primary CTA buttons (`UX-06`).
+pub fn toolbar_toggle_button(
+    ui: &mut Ui,
+    icon: Icon,
+    size: f32,
+    label: impl Into<WidgetText>,
+    active: bool,
+) -> Response {
+    let dark = ui.visuals().dark_mode;
+    let tint = if active {
+        if dark {
+            Color32::from_rgb(130, 195, 255)
+        } else {
+            Color32::from_rgb(18, 86, 178)
+        }
+    } else {
+        ui.visuals().text_color()
+    };
+
+    if !active {
+        return ui.add(
+            egui::Button::image_and_text(icon.image(size, tint), label).frame_when_inactive(false),
+        );
+    }
+
+    let fill = if dark {
+        Color32::from_rgba_unmultiplied(64, 132, 224, 48)
+    } else {
+        Color32::from_rgba_unmultiplied(24, 100, 198, 28)
+    };
+    let hover_fill = if dark {
+        Color32::from_rgba_unmultiplied(64, 132, 224, 66)
+    } else {
+        Color32::from_rgba_unmultiplied(24, 100, 198, 42)
+    };
+    let border = if dark {
+        Color32::from_rgb(82, 146, 232)
+    } else {
+        Color32::from_rgb(45, 112, 204)
+    };
+
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.weak_bg_fill = fill;
+        w.inactive.bg_fill = fill;
+        w.inactive.bg_stroke = Stroke::new(1.0, border);
+        w.hovered.weak_bg_fill = hover_fill;
+        w.hovered.bg_fill = hover_fill;
+        w.hovered.bg_stroke = Stroke::new(1.0, border);
+        w.hovered.expansion = 0.0;
+        w.active.weak_bg_fill = hover_fill;
+        w.active.bg_fill = hover_fill;
+        w.active.bg_stroke = Stroke::new(1.0, border);
+        w.active.expansion = 0.0;
+
+        ui.add(egui::Button::image_and_text(icon.image(size, tint), label))
+    })
+    .inner
+}
+
+/// Menu checkbox item with right-aligned grey shortcut text matching `Button::shortcut_text` (`UX-08`).
+pub fn menu_checkbox_with_shortcut(
+    ui: &mut Ui,
+    checked: &mut bool,
+    label: &str,
+    shortcut: &str,
+) -> Response {
+    let mut resp = ui
+        .horizontal(|ui| {
+            let cb = ui.checkbox(checked, label);
+            if !shortcut.is_empty() {
+                ui.add_space(16.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(shortcut).color(ui.visuals().weak_text_color()));
+                });
+            }
+            cb
+        })
+        .inner;
+    if resp.hovered() {
+        resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Menu radio item with right-aligned grey shortcut text matching `Button::shortcut_text` (`UX-08`).
+pub fn menu_radio_with_shortcut(
+    ui: &mut Ui,
+    selected: bool,
+    label: &str,
+    shortcut: &str,
+) -> Response {
+    let mut resp = ui
+        .horizontal(|ui| {
+            let r = ui.radio(selected, label);
+            if !shortcut.is_empty() {
+                ui.add_space(16.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(egui::RichText::new(shortcut).color(ui.visuals().weak_text_color()));
+                });
+            }
+            r
+        })
+        .inner;
+    if resp.hovered() {
+        resp = resp.on_hover_cursor(CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Theme-aware high-contrast amber warning color meeting WCAG AA (>= 4.5:1) in both themes (`UX-09`).
+#[inline]
+pub fn warning_amber(dark_mode: bool) -> Color32 {
+    if dark_mode {
+        Color32::from_rgb(255, 195, 80)
+    } else {
+        Color32::from_rgb(146, 64, 14) // #92400E (~6.5:1 on white/light-grey)
+    }
+}
+
+/// High-contrast secondary text color (replacement for dim `ui.weak` in readable prose).
+#[inline]
+pub fn secondary_text_color(dark_mode: bool) -> Color32 {
+    if dark_mode {
+        Color32::from_rgb(195, 200, 210)
+    } else {
+        Color32::from_rgb(65, 70, 80)
+    }
+}
 
 /// Check if the mouse wheel was scrolled while hovering `resp` (e.g. a `ComboBox` button).
 ///

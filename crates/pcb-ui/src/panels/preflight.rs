@@ -2,11 +2,16 @@
 //! unified header filter chips, and Master-Detail bottom drawer tab.
 
 use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, StrokeKind};
-use pcb_drc::{PreflightFinding, PreflightQuickAction, PreflightReport, PreflightSeverity};
-use pcb_ir::PointNm;
+use pcb_drc::{
+    PreflightFinding, PreflightQuickAction, PreflightReport, PreflightRuleId, PreflightSeverity,
+};
+use pcb_ir::{CoordUnits, CoordinateFormat, FormatDialect, PointNm, ZeroSuppression};
 
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, icon_text_button, tinted_icon_button};
+use crate::widgets::{
+    paint_scroll_bottom_fade, primary_button_sized, secondary_text_color, warning_amber,
+};
 
 /// Active tab inside the collapsible bottom diagnostics drawer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -22,6 +27,7 @@ pub(crate) enum PreflightUiAction {
     Jump {
         location_nm: PointNm,
         affected_features: Vec<(usize, usize)>,
+        layer_idx: Option<usize>,
     },
     OpenExcellonFormatOverride {
         layer_idx: usize,
@@ -29,16 +35,82 @@ pub(crate) enum PreflightUiAction {
     FocusLayer {
         layer_idx: usize,
     },
+    SoloLayer {
+        layer_idx: usize,
+    },
     OpenDrawerOnPreFlight,
     DismissBanner,
+}
+
+/// State for the docked inline Drill Units & Format fix card (`Flow-2`).
+#[derive(Debug, Clone)]
+pub(crate) struct InlineDrillFixState {
+    pub(crate) layer_idx: usize,
+    pub(crate) file_name: String,
+    pub(crate) draft: CoordinateFormat,
+}
+
+/// Outcome returned by [`show_inline_drill_format_card`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InlineDrillFixOutcome {
+    None,
+    ApplyAndRecheck(CoordinateFormat),
+    Close,
+}
+
+/// Format a live sample coordinate string (`Raw: X012345 -> Parsed: 12.345 mm`) for a given format.
+pub fn format_live_sample_coord(fmt: CoordinateFormat, dialect: FormatDialect) -> String {
+    let raw = "012345";
+    let int_d = fmt.integer_digits as usize;
+    let dec_d = fmt.decimal_digits as usize;
+    let total = int_d + dec_d;
+    let padded: String = match fmt.zero_suppression {
+        ZeroSuppression::Leading => {
+            if raw.len() >= total {
+                raw[raw.len() - total..].to_owned()
+            } else {
+                format!("{:0>width$}", raw, width = total)
+            }
+        }
+        ZeroSuppression::Trailing => {
+            if raw.len() >= total {
+                raw[..total].to_owned()
+            } else {
+                format!("{:0<width$}", raw, width = total)
+            }
+        }
+        ZeroSuppression::None => {
+            if raw.len() >= total {
+                raw[raw.len() - total..].to_owned()
+            } else {
+                format!("{:0>width$}", raw, width = total)
+            }
+        }
+    };
+    let val_int: f64 = padded.parse().unwrap_or(0.0);
+    let scaled = val_int / 10_f64.powi(dec_d as i32);
+    let unit_str = match fmt.units {
+        CoordUnits::Millimeters => "mm",
+        CoordUnits::Inches => "in",
+    };
+    let mode_hint = match (dialect, fmt.zero_suppression) {
+        (FormatDialect::Excellon, ZeroSuppression::Leading) => "omit leading 0s",
+        (FormatDialect::Excellon, ZeroSuppression::Trailing) => "keep leading 0s",
+        (FormatDialect::Gerber, ZeroSuppression::Leading) => "omit leading 0s",
+        (FormatDialect::Gerber, ZeroSuppression::Trailing) => "omit trailing 0s",
+        (_, ZeroSuppression::None) => "fixed width",
+    };
+    format!(
+        "Raw: X{raw} -> Parsed: {scaled:.prec$} {unit_str} ({mode_hint})",
+        prec = dec_d.min(5)
+    )
 }
 
 fn severity_color(severity: PreflightSeverity, dark: bool) -> Color32 {
     match (severity, dark) {
         (PreflightSeverity::Error, true) => Color32::from_rgb(255, 115, 115),
         (PreflightSeverity::Error, false) => Color32::from_rgb(185, 28, 28),
-        (PreflightSeverity::Warning, true) => Color32::from_rgb(255, 204, 86),
-        (PreflightSeverity::Warning, false) => Color32::from_rgb(161, 98, 7),
+        (PreflightSeverity::Warning, _) => warning_amber(dark),
         (PreflightSeverity::Info, true) => Color32::from_rgb(130, 198, 255),
         (PreflightSeverity::Info, false) => Color32::from_rgb(29, 78, 216),
     }
@@ -119,13 +191,15 @@ fn short_filename(file: &str) -> &str {
 }
 
 /// Slim dismissible banner shown at the top of the workspace when Pre-Flight has errors or warnings.
+/// Returns `(action, is_hovered)` so the caller can pause the 6-second auto-collapse timer while hovered.
 pub(crate) fn show_preflight_banner(
     ui: &mut egui::Ui,
     report: &PreflightReport,
-) -> Option<PreflightUiAction> {
+) -> (Option<PreflightUiAction>, bool) {
     let mut action = None;
     let dark = ui.visuals().dark_mode;
-    let has_errors = report.error_count > 0;
+    let (errors, warnings, _infos) = report.counts();
+    let has_errors = errors > 0;
 
     let (bg, border, accent) = match (has_errors, dark) {
         (true, true) => (
@@ -151,18 +225,18 @@ pub(crate) fn show_preflight_banner(
     };
 
     let mut counts = Vec::new();
-    if report.error_count > 0 {
-        counts.push(if report.error_count == 1 {
+    if errors > 0 {
+        counts.push(if errors == 1 {
             "1 Error".to_owned()
         } else {
-            format!("{} Errors", report.error_count)
+            format!("{errors} Errors")
         });
     }
-    if report.warning_count > 0 {
-        counts.push(if report.warning_count == 1 {
+    if warnings > 0 {
+        counts.push(if warnings == 1 {
             "1 Warning".to_owned()
         } else {
-            format!("{} Warnings", report.warning_count)
+            format!("{warnings} Warnings")
         });
     }
     let highlights: Vec<&str> = report
@@ -173,7 +247,7 @@ pub(crate) fn show_preflight_banner(
         .map(|f| f.title.as_str())
         .collect();
 
-    egui::Frame::NONE
+    let frame_resp = egui::Frame::NONE
         .fill(bg)
         .stroke(Stroke::new(1.0, border))
         .corner_radius(3.0)
@@ -214,7 +288,8 @@ pub(crate) fn show_preflight_banner(
             });
         });
 
-    action
+    let hovered = ui.rect_contains_pointer(frame_resp.response.rect);
+    (action, hovered)
 }
 
 /// Compact clickable status-bar pill (`Pre-Flight: OK`, `Pre-Flight: OK · 1I`, or `Pre-Flight: 1E 2W`).
@@ -224,10 +299,11 @@ pub(crate) fn show_preflight_status_pill(
     active: bool,
 ) -> egui::Response {
     let dark = ui.visuals().dark_mode;
-    let (label, color) = if report.is_clean() {
-        if report.info_count > 0 {
+    let (errors, warnings, infos) = report.counts();
+    let (label, color) = if errors == 0 && warnings == 0 {
+        if infos > 0 {
             (
-                format!("Pre-Flight: OK · {}I", report.info_count),
+                format!("Pre-Flight: OK · {infos}I"),
                 severity_color(PreflightSeverity::Info, dark),
             )
         } else {
@@ -242,16 +318,16 @@ pub(crate) fn show_preflight_status_pill(
         }
     } else {
         let mut parts = Vec::new();
-        if report.error_count > 0 {
-            parts.push(format!("{}E", report.error_count));
+        if errors > 0 {
+            parts.push(format!("{errors}E"));
         }
-        if report.warning_count > 0 {
-            parts.push(format!("{}W", report.warning_count));
+        if warnings > 0 {
+            parts.push(format!("{warnings}W"));
         }
-        if report.info_count > 0 {
-            parts.push(format!("{}I", report.info_count));
+        if infos > 0 {
+            parts.push(format!("{infos}I"));
         }
-        let col = if report.error_count > 0 {
+        let col = if errors > 0 {
             severity_color(PreflightSeverity::Error, dark)
         } else {
             severity_color(PreflightSeverity::Warning, dark)
@@ -280,7 +356,8 @@ pub(crate) fn show_preflight_header_filters(
 ) {
     let dark = ui.visuals().dark_mode;
     let sel_text = ui.visuals().selection.stroke.color;
-    let total = report.findings.len();
+    let (errors, warnings, infos) = report.counts();
+    let total = errors + warnings + infos;
 
     let all_active = severity_filter.is_none();
     let all_text = if all_active {
@@ -293,9 +370,9 @@ pub(crate) fn show_preflight_header_filters(
     }
 
     for (sev, label, count) in [
-        (PreflightSeverity::Error, "Errors", report.error_count),
-        (PreflightSeverity::Warning, "Warnings", report.warning_count),
-        (PreflightSeverity::Info, "Info", report.info_count),
+        (PreflightSeverity::Error, "Errors", errors),
+        (PreflightSeverity::Warning, "Warnings", warnings),
+        (PreflightSeverity::Info, "Info", infos),
     ] {
         let active = *severity_filter == Some(sev);
         let col = if active {
@@ -312,7 +389,64 @@ pub(crate) fn show_preflight_header_filters(
     }
 }
 
+/// Compact expandable pass/fail checklist of all `PF001`–`PF020` checks (`CAM-03`).
+pub(crate) fn show_preflight_checks_checklist(ui: &mut egui::Ui, report: &PreflightReport) {
+    let dark = ui.visuals().dark_mode;
+    let pass_col = if dark {
+        Color32::from_rgb(100, 220, 140)
+    } else {
+        Color32::from_rgb(21, 128, 61)
+    };
+    let panel_bg = ui.visuals().faint_bg_color;
+
+    egui::Frame::NONE
+        .fill(panel_bg)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            let scroll_out = egui::ScrollArea::vertical()
+                .id_salt(egui::IdSalt::new("preflight_checklist_scroll"))
+                .max_height(130.0)
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                .show(ui, |ui| {
+                    egui::Grid::new("preflight_checklist_grid")
+                        .num_columns(3)
+                        .spacing([12.0, 3.0])
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for rule in PreflightRuleId::ALL {
+                                let matching: Vec<&PreflightFinding> = report
+                                    .findings
+                                    .iter()
+                                    .filter(|f| f.rule_id == rule)
+                                    .collect();
+                                let (status_text, status_col) = if let Some(worst) =
+                                    matching.iter().map(|f| f.severity).min()
+                                {
+                                    (
+                                        format!("{} ({})", worst.badge(), matching.len()),
+                                        severity_color(worst, dark),
+                                    )
+                                } else {
+                                    ("PASS".to_owned(), pass_col)
+                                };
+                                ui.monospace(rule.code());
+                                ui.colored_label(
+                                    status_col,
+                                    RichText::new(status_text).strong().size(11.0),
+                                );
+                                ui.label(rule.check_name());
+                                ui.end_row();
+                            }
+                        });
+                });
+            paint_scroll_bottom_fade(ui, &scroll_out, panel_bg);
+        });
+}
+
 /// Master-Detail split-pane contents of the `Pre-Flight (N)` tab inside `diagnostics_drawer`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn show_preflight_drawer_tab(
     ui: &mut egui::Ui,
     report: Option<&PreflightReport>,
@@ -320,6 +454,8 @@ pub(crate) fn show_preflight_drawer_tab(
     selected_row: &mut Option<usize>,
     units: &UnitsConfig,
     has_board: bool,
+    solo_layer: Option<usize>,
+    show_checklist: bool,
 ) -> Option<PreflightUiAction> {
     let mut action = None;
 
@@ -327,6 +463,11 @@ pub(crate) fn show_preflight_drawer_tab(
         ui.label("Load a board to run the CAM Intake Pre-Flight Audit.");
         return None;
     };
+
+    if show_checklist {
+        show_preflight_checks_checklist(ui, report);
+        ui.add_space(4.0);
+    }
 
     let visible_indices: Vec<usize> = report
         .findings
@@ -390,7 +531,14 @@ pub(crate) fn show_preflight_drawer_tab(
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     if let Some(finding) = report.findings.get(active_idx) {
-                        show_finding_detail_card(ui, finding, units, has_board, &mut action);
+                        show_finding_detail_card(
+                            ui,
+                            finding,
+                            units,
+                            has_board,
+                            solo_layer,
+                            &mut action,
+                        );
                     }
                 },
             );
@@ -414,7 +562,7 @@ pub(crate) fn show_preflight_drawer_tab(
         );
         ui.add_space(4.0);
         if let Some(finding) = report.findings.get(active_idx) {
-            show_finding_detail_card(ui, finding, units, has_board, &mut action);
+            show_finding_detail_card(ui, finding, units, has_board, solo_layer, &mut action);
         }
     }
 
@@ -435,8 +583,10 @@ fn show_findings_list(
     let rule_w = 48.0;
     let file_w = 165.0;
 
-    egui::ScrollArea::vertical()
+    let panel_bg = ui.visuals().panel_fill;
+    let scroll_out = egui::ScrollArea::vertical()
         .id_salt(egui::IdSalt::new("preflight_findings_scroll"))
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -576,6 +726,7 @@ fn show_findings_list(
                         *action = Some(PreflightUiAction::Jump {
                             location_nm: loc,
                             affected_features: finding.affected_features.clone(),
+                            layer_idx: finding.layer_idx,
                         });
                     } else if let Some(layer_idx) = finding.layer_idx {
                         *action = Some(PreflightUiAction::FocusLayer { layer_idx });
@@ -583,6 +734,7 @@ fn show_findings_list(
                 }
             }
         });
+    paint_scroll_bottom_fade(ui, &scroll_out, panel_bg);
 }
 
 fn show_finding_detail_card(
@@ -590,10 +742,12 @@ fn show_finding_detail_card(
     finding: &PreflightFinding,
     units: &UnitsConfig,
     has_board: bool,
+    solo_layer: Option<usize>,
     action: &mut Option<PreflightUiAction>,
 ) {
+    let dark = ui.visuals().dark_mode;
     let strong_col = ui.visuals().strong_text_color();
-    let muted_col = ui.visuals().text_color().gamma_multiply(0.8);
+    let muted_col = secondary_text_color(dark);
 
     egui::Frame::NONE
         .fill(ui.visuals().faint_bg_color)
@@ -620,14 +774,30 @@ fn show_finding_detail_card(
                 );
             });
 
-            ui.add_space(5.0);
+            ui.add_space(4.0);
 
             // Detail body
             ui.label(RichText::new(&finding.detail).color(strong_col));
 
+            // Plain-English "Why it matters" callout (JR-08)
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new("Why it matters:")
+                        .size(11.5)
+                        .strong()
+                        .color(muted_col),
+                );
+                ui.label(
+                    RichText::new(finding.why_it_matters())
+                        .size(11.5)
+                        .color(muted_col),
+                );
+            });
+
             // Compact metadata strip
             if finding.file.is_some() || finding.location_nm.is_some() {
-                ui.add_space(6.0);
+                ui.add_space(5.0);
                 ui.horizontal_wrapped(|ui| {
                     if let Some(file) = finding.file.as_deref() {
                         ui.label(RichText::new("File:").size(11.5).color(muted_col));
@@ -654,8 +824,11 @@ fn show_finding_detail_card(
             }
 
             // Bottom action bar
-            if finding.quick_action.is_some() || finding.location_nm.is_some() {
-                ui.add_space(8.0);
+            if finding.quick_action.is_some()
+                || finding.location_nm.is_some()
+                || finding.layer_idx.is_some()
+            {
+                ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.add_enabled_ui(has_board, |ui| {
                         if let Some(qa) = &finding.quick_action {
@@ -665,11 +838,11 @@ fn show_finding_detail_card(
                                         ui,
                                         Icon::SlidersHorizontal,
                                         13.0,
-                                        "Fix NC Format",
+                                        "Fix Drill Units & Format...",
                                         false,
                                     )
                                     .on_hover_text(
-                                        "Open Stackup & Formats editor with Drill Format popover",
+                                        "Open docked Drill Format editor to adjust units/digits and re-check in place",
                                     )
                                     .clicked()
                                     {
@@ -698,19 +871,203 @@ fn show_finding_detail_card(
                             }
                         }
 
+                        if let Some(layer_idx) = finding.layer_idx {
+                            let is_solo = solo_layer == Some(layer_idx);
+                            if icon_text_button(ui, Icon::Eye, 13.0, "Solo Layer", is_solo)
+                                .on_hover_text("Toggle solo visibility for this finding's layer")
+                                .clicked()
+                            {
+                                *action = Some(PreflightUiAction::SoloLayer { layer_idx });
+                            }
+                        }
+
                         if let Some(loc) = finding.location_nm
                             && ui
                                 .button("Jump to Location")
-                                .on_hover_text("Center view on finding location")
+                                .on_hover_text("Center view on finding location and solo affected layer")
                                 .clicked()
                         {
                             *action = Some(PreflightUiAction::Jump {
                                 location_nm: loc,
                                 affected_features: finding.affected_features.clone(),
+                                layer_idx: finding.layer_idx,
                             });
                         }
                     });
                 });
             }
         });
+}
+
+/// Docked inline Drill Units & Format fix side card (`Flow-2`).
+pub(crate) fn show_inline_drill_format_card(
+    ui: &mut egui::Ui,
+    state: &mut InlineDrillFixState,
+    reloading: bool,
+) -> InlineDrillFixOutcome {
+    let mut outcome = InlineDrillFixOutcome::None;
+    let dark = ui.visuals().dark_mode;
+    let sec_col = secondary_text_color(dark);
+
+    ui.horizontal(|ui| {
+        ui.strong("Fix Drill Units & Format");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if tinted_icon_button(ui, Icon::X, 13.0, ui.visuals().text_color(), false)
+                .on_hover_text("Close")
+                .clicked()
+            {
+                outcome = InlineDrillFixOutcome::Close;
+            }
+        });
+    });
+    ui.label(
+        RichText::new(&state.file_name)
+            .monospace()
+            .size(11.5)
+            .color(sec_col),
+    );
+    ui.separator();
+
+    ui.label(
+        RichText::new(
+            "Adjust the drill coordinate format below and click Apply & Re-Check to re-parse \
+             only this drill layer in place.",
+        )
+        .size(11.5)
+        .color(sec_col),
+    );
+    ui.add_space(6.0);
+
+    egui::Grid::new("inline_drill_fix_grid")
+        .num_columns(2)
+        .spacing([10.0, 6.0])
+        .show(ui, |ui| {
+            ui.label("Units:");
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut state.draft.units, CoordUnits::Millimeters, "MM");
+                ui.selectable_value(&mut state.draft.units, CoordUnits::Inches, "IN");
+            });
+            ui.end_row();
+
+            ui.label("Int : Dec:");
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut state.draft.integer_digits)
+                        .range(1..=6)
+                        .speed(0.1),
+                );
+                ui.label(":");
+                ui.add(
+                    egui::DragValue::new(&mut state.draft.decimal_digits)
+                        .range(1..=6)
+                        .speed(0.1),
+                );
+            });
+            ui.end_row();
+
+            ui.label("Zero Mode:");
+            ui.vertical(|ui| {
+                ui.selectable_value(
+                    &mut state.draft.zero_suppression,
+                    ZeroSuppression::Leading,
+                    "Omit leading 0s (TZ)",
+                );
+                ui.selectable_value(
+                    &mut state.draft.zero_suppression,
+                    ZeroSuppression::Trailing,
+                    "Keep leading 0s (LZ)",
+                );
+                ui.selectable_value(
+                    &mut state.draft.zero_suppression,
+                    ZeroSuppression::None,
+                    "Fixed width (None)",
+                );
+            });
+            ui.end_row();
+        });
+
+    ui.add_space(6.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.colored_label(sec_col, "Presets:");
+        for &(label, u, i, d, zs) in &[
+            (
+                "3:3 MM",
+                CoordUnits::Millimeters,
+                3,
+                3,
+                ZeroSuppression::Leading,
+            ),
+            (
+                "3:2 MM",
+                CoordUnits::Millimeters,
+                3,
+                2,
+                ZeroSuppression::Leading,
+            ),
+            ("2:4 IN", CoordUnits::Inches, 2, 4, ZeroSuppression::Leading),
+        ] {
+            if ui.small_button(label).clicked() {
+                state.draft = CoordinateFormat {
+                    units: u,
+                    integer_digits: i,
+                    decimal_digits: d,
+                    zero_suppression: zs,
+                };
+            }
+        }
+    });
+
+    ui.add_space(8.0);
+    egui::Frame::NONE
+        .fill(ui.visuals().faint_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(8, 6))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new(state.draft.unambiguous_label(FormatDialect::Excellon))
+                    .monospace()
+                    .strong()
+                    .size(11.5),
+            );
+            ui.label(
+                RichText::new(format_live_sample_coord(
+                    state.draft,
+                    FormatDialect::Excellon,
+                ))
+                .monospace()
+                .size(11.0)
+                .color(sec_col),
+            );
+        });
+
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(!reloading, egui::Button::new("Cancel"))
+            .clicked()
+        {
+            outcome = InlineDrillFixOutcome::Close;
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_enabled_ui(!reloading, |ui| {
+                if primary_button_sized(
+                    ui,
+                    if reloading {
+                        "Re-parsing..."
+                    } else {
+                        "Apply & Re-Check"
+                    },
+                    egui::vec2(126.0, 26.0),
+                )
+                .clicked()
+                {
+                    outcome = InlineDrillFixOutcome::ApplyAndRecheck(state.draft);
+                }
+            });
+        });
+    });
+
+    outcome
 }

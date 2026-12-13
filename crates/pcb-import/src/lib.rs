@@ -27,5 +27,5 @@ pub use plan::{
     AdvisorLevel, CompanionFileSummary, CoordinateFormat, DetectedFileKind, DetectionSource,
     ExcellonFormat, FormatOrigin, FormatSource, ImportAdvisorNote, ImportError, ImportMode,
     ImportPlan, MergeReport, PackageProvenance, RawSourceFile, StagedFile, Units, ZeroSuppression,
-    import_plan, merge_board, sort_plan_by_stackup, stage_paths,
+    import_plan, merge_board, refresh_advisor_file_indices, sort_plan_by_stackup, stage_paths,
 };

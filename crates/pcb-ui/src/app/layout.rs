@@ -16,18 +16,19 @@ use crate::diff_mode::{
 };
 use crate::icons::{Icon, app_logo, icon_button, tinted_icon_button};
 use crate::panels::{
-    CodeReportTab, DiagnosticsTab, DrillsAndAperturesStats, InspectorAction, NetsPanelAction,
-    PaletteAction, PreflightUiAction, collect_highlighted_features, primitive_kind_title,
-    show_apertures_panel, show_code_report_window, show_command_palette, show_drills_panel,
-    show_inspector_panel, show_layer_transform_dialog, show_layers_panel, show_nets_panel,
-    show_preflight_banner, show_preflight_drawer_tab, show_preflight_header_filters,
-    show_two_object_align_bar,
+    CodeReportTab, DiagnosticsTab, DrillsAndAperturesStats, InlineDrillFixOutcome, InspectorAction,
+    NetsPanelAction, PaletteAction, PreflightUiAction, collect_highlighted_features,
+    primitive_kind_title, show_apertures_panel, show_code_report_window, show_command_palette,
+    show_drills_panel, show_inline_drill_format_card, show_inspector_panel,
+    show_layer_transform_dialog, show_layers_panel, show_nets_panel, show_preflight_banner,
+    show_preflight_drawer_tab, show_preflight_header_filters, show_two_object_align_bar,
 };
 use crate::settings_dialog::show_settings_dialog;
 use crate::viewport::{
     BoardViewportCallback, DiffViewportPayload, canvas_bg_is_dark, paint_canvas_background,
     paint_diff_highlight, paint_edge_gap_ruler, paint_feature_highlights, paint_grid,
-    paint_netlist_overlay, paint_p2p_ruler, paint_snap_indicator, screen_to_world,
+    paint_netlist_overlay, paint_p2p_ruler, paint_preflight_marker, paint_snap_indicator,
+    screen_to_world,
 };
 
 use super::{GerberKitApp, LeftTab, RoamTrigger, RulerMode, shortcuts};
@@ -104,8 +105,10 @@ impl GerberKitApp {
             self.handle_two_object_align_action(act);
         }
 
-        // Dismissible CAM Intake Pre-Flight banner (only when errors or warnings exist)
+        // Dismissible CAM Intake Pre-Flight banner (only when errors or warnings exist;
+        // auto-collapses into the status-bar pill after 6 seconds, paused while hovered).
         let mut preflight_action: Option<PreflightUiAction> = None;
+        let mut banner_hovered = false;
         if self.board.is_some()
             && self.diff_session.is_none()
             && self.preflight_banner_dismissed_gen != Some(self.board_gen)
@@ -113,10 +116,25 @@ impl GerberKitApp {
             && !report.is_clean()
         {
             egui::Panel::top("preflight_banner")
-                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 3)))
+                .frame(
+                    egui::Frame::NONE
+                        .fill(ui.visuals().panel_fill)
+                        .inner_margin(egui::Margin::symmetric(6, 3)),
+                )
                 .show(ui, |ui| {
-                    preflight_action = show_preflight_banner(ui, report);
+                    let (act, hov) = show_preflight_banner(ui, report);
+                    preflight_action = act;
+                    banner_hovered = hov;
                 });
+            if !banner_hovered {
+                let dt = ctx.input(|i| i.stable_dt).clamp(0.0, 0.25);
+                self.preflight_banner_elapsed_secs += dt;
+                if self.preflight_banner_elapsed_secs >= 6.0 {
+                    self.preflight_banner_dismissed_gen = Some(self.board_gen);
+                } else {
+                    ctx.request_repaint_after(Duration::from_millis(250));
+                }
+            }
         }
         if let Some(act) = preflight_action.take() {
             self.apply_preflight_action(act);
@@ -168,11 +186,11 @@ impl GerberKitApp {
 
                         let pw_active = self.diagnostics_tab == DiagnosticsTab::ParseWarnings;
                         let pw_label = if pw_active {
-                            egui::RichText::new(format!("Parse Warnings ({warn_count})"))
+                            egui::RichText::new(format!("Parse Log ({warn_count})"))
                                 .strong()
                                 .color(ui.visuals().selection.stroke.color)
                         } else {
-                            egui::RichText::new(format!("Parse Warnings ({warn_count})")).strong()
+                            egui::RichText::new(format!("Parse Log ({warn_count})")).strong()
                         };
                         if ui.selectable_label(pw_active, pw_label).clicked() {
                             self.diagnostics_tab = DiagnosticsTab::ParseWarnings;
@@ -231,14 +249,27 @@ impl GerberKitApp {
                             if self.diagnostics_tab == DiagnosticsTab::PreFlight
                                 && let Some(report) = &self.preflight_report
                             {
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "{} checks run",
-                                        report.checks_run
-                                    ))
-                                    .size(11.5)
-                                    .color(ui.visuals().text_color().gamma_multiply(0.75)),
+                                let chk_label = format!(
+                                    "{} checks run {}",
+                                    report.checks_run,
+                                    if self.preflight_checklist_open {
+                                        "[-]"
+                                    } else {
+                                        "[+]"
+                                    }
                                 );
+                                if ui
+                                    .add(egui::Button::selectable(
+                                        self.preflight_checklist_open,
+                                        egui::RichText::new(chk_label).size(11.5),
+                                    ))
+                                    .on_hover_text(
+                                        "Toggle pass/fail checklist for all 20 Pre-Flight checks",
+                                    )
+                                    .clicked()
+                                {
+                                    self.preflight_checklist_open = !self.preflight_checklist_open;
+                                }
                             }
                         });
                     });
@@ -253,6 +284,8 @@ impl GerberKitApp {
                                 &mut self.preflight_selected_row,
                                 &self.config.units,
                                 has_board,
+                                self.solo_layer,
+                                self.preflight_checklist_open,
                             );
                         }
                         DiagnosticsTab::ParseWarnings => {
@@ -637,6 +670,35 @@ impl GerberKitApp {
             }
         }
 
+        // Docked inline Drill Units & Format fix side card next to the canvas (Flow-2)
+        if self.inline_drill_fix.is_some() {
+            let mut inline_outcome = InlineDrillFixOutcome::None;
+            let mut apply_target: Option<(usize, pcb_ir::CoordinateFormat)> = None;
+            let reloading = self.pending_layer_reload.is_some() || self.pending_import.is_some();
+            egui::Panel::right("inline_drill_fix_card")
+                .resizable(false)
+                .exact_size(275.0)
+                .show(ui, |ui| {
+                    if let Some(state) = &mut self.inline_drill_fix {
+                        inline_outcome = show_inline_drill_format_card(ui, state, reloading);
+                        if let InlineDrillFixOutcome::ApplyAndRecheck(fmt) = inline_outcome {
+                            apply_target = Some((state.layer_idx, fmt));
+                        }
+                    }
+                });
+            match inline_outcome {
+                InlineDrillFixOutcome::ApplyAndRecheck(_) => {
+                    if let Some((li, fmt)) = apply_target {
+                        self.apply_inline_drill_format(li, fmt, ctx.clone());
+                    }
+                }
+                InlineDrillFixOutcome::Close => {
+                    self.inline_drill_fix = None;
+                }
+                InlineDrillFixOutcome::None => {}
+            }
+        }
+
         // Center GPU viewport canvas
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -646,7 +708,8 @@ impl GerberKitApp {
                 self.last_viewport_rect = rect;
                 self.last_ppp = ppp;
 
-                paint_canvas_background(ui.painter(), rect, &self.config.appearance);
+                let ui_dark = ui.visuals().dark_mode;
+                paint_canvas_background(ui.painter(), rect, &self.config.appearance, ui_dark);
 
                 if self.needs_fit_on_next_frame && self.board.is_some() {
                     self.fit_board_to_view();
@@ -672,7 +735,7 @@ impl GerberKitApp {
                     let top_pad = ((rect.height() - (210.0 + extra_h)) * 0.5).max(16.0);
                     let mut open_recent_paths: Option<Vec<PathBuf>> = None;
                     let mut open_import_clicked = false;
-                    let canvas_dark = canvas_bg_is_dark(&self.config.appearance);
+                    let canvas_dark = canvas_bg_is_dark(&self.config.appearance, ui_dark);
                     let title_col = if canvas_dark {
                         Color32::from_rgb(240, 244, 250)
                     } else {
@@ -1184,6 +1247,7 @@ impl GerberKitApp {
                     }
 
                     // 2. Auto-scaling CAD grid
+                    let canvas_dark = canvas_bg_is_dark(&self.config.appearance, ui_dark);
                     if self.config.viewport.show_grid {
                         paint_grid(
                             &painter,
@@ -1191,11 +1255,26 @@ impl GerberKitApp {
                             &self.camera,
                             ppp,
                             self.config.units.primary,
-                            canvas_bg_is_dark(&self.config.appearance),
+                            canvas_dark,
                         );
                     }
 
                     // 3. Highlighted Drills & Apertures instances
+                    let gold_hl = if canvas_dark {
+                        Color32::from_rgb(255, 215, 75)
+                    } else {
+                        Color32::from_rgb(185, 110, 0)
+                    };
+                    let cyan_hl = if canvas_dark {
+                        Color32::from_rgb(120, 235, 255)
+                    } else {
+                        Color32::from_rgb(0, 110, 195)
+                    };
+                    let green_hl = if canvas_dark {
+                        Color32::from_rgb(120, 255, 150)
+                    } else {
+                        Color32::from_rgb(18, 130, 62)
+                    };
                     if !self.highlighted_features.is_empty() {
                         paint_feature_highlights(
                             &painter,
@@ -1205,7 +1284,7 @@ impl GerberKitApp {
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(255, 215, 75),
+                            gold_hl,
                         );
                     }
 
@@ -1220,7 +1299,7 @@ impl GerberKitApp {
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(120, 235, 255),
+                            cyan_hl,
                         );
                     }
                     if !self.multi_selection.is_empty() {
@@ -1232,7 +1311,7 @@ impl GerberKitApp {
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(120, 235, 255),
+                            cyan_hl,
                         );
                     }
                     if let (Some(ms), Some(me)) =
@@ -1242,12 +1321,17 @@ impl GerberKitApp {
                         painter.rect_filled(
                             mrect,
                             egui::CornerRadius::ZERO,
-                            Color32::from_rgba_unmultiplied(80, 200, 255, 36),
+                            Color32::from_rgba_unmultiplied(
+                                cyan_hl.r(),
+                                cyan_hl.g(),
+                                cyan_hl.b(),
+                                36,
+                            ),
                         );
                         painter.rect_stroke(
                             mrect,
                             egui::CornerRadius::ZERO,
-                            egui::Stroke::new(1.5, Color32::from_rgb(120, 235, 255)),
+                            egui::Stroke::new(1.5, cyan_hl),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -1260,7 +1344,7 @@ impl GerberKitApp {
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(120, 255, 150),
+                            green_hl,
                         );
                     }
                     if let Some(fb) = self.gap_feature_b {
@@ -1272,8 +1356,69 @@ impl GerberKitApp {
                             &self.camera,
                             rect,
                             ppp,
-                            Color32::from_rgb(120, 255, 150),
+                            green_hl,
                         );
+                    }
+
+                    // 4.2. Selected Pre-Flight finding canvas markers (CAM-03)
+                    if self.diagnostics_open
+                        && self.diagnostics_tab == DiagnosticsTab::PreFlight
+                        && let Some(sel_row) = self.preflight_selected_row
+                        && let Some(finding) = self
+                            .preflight_report
+                            .as_ref()
+                            .and_then(|r| r.findings.get(sel_row))
+                    {
+                        let is_reg = matches!(
+                            finding.rule_id,
+                            pcb_drc::PreflightRuleId::PF003DrillRegistrationMismatch
+                                | pcb_drc::PreflightRuleId::PF004LayerExtentsOutsideProfile
+                        );
+                        let profile_bb = if is_reg {
+                            board.profile.as_ref().and_then(|p| {
+                                let mut bb: Option<pcb_ir::BBoxNm> = None;
+                                for seg in &p.outer.segments {
+                                    let (s, e) = match *seg {
+                                        pcb_ir::ContourSegment::Line { start, end }
+                                        | pcb_ir::ContourSegment::Arc { start, end, .. } => {
+                                            (start, end)
+                                        }
+                                    };
+                                    bb = Some(match bb {
+                                        Some(b) => b.expand_point(s).expand_point(e),
+                                        None => pcb_ir::BBoxNm::from_point(s).expand_point(e),
+                                    });
+                                }
+                                bb
+                            })
+                        } else {
+                            None
+                        };
+                        let offending_bb = if is_reg {
+                            finding
+                                .layer_idx
+                                .and_then(|li| board.layers.get(li))
+                                .and_then(|l| l.bbox)
+                        } else {
+                            None
+                        };
+                        let time_secs = ctx.input(|i| i.time);
+                        paint_preflight_marker(
+                            &painter,
+                            rect,
+                            &self.camera,
+                            ppp,
+                            finding.location_nm,
+                            finding.rule_id.code(),
+                            finding.severity == pcb_drc::PreflightSeverity::Error,
+                            profile_bb,
+                            offending_bb,
+                            time_secs,
+                            canvas_dark,
+                        );
+                        if finding.location_nm.is_some() {
+                            ctx.request_repaint_after(Duration::from_millis(60));
+                        }
                     }
 
                     // 4.5. IPC-D-356 test-point markers, selected-net halo & MST ratsnest
@@ -1532,23 +1677,26 @@ impl GerberKitApp {
                 .unwrap_or_else(|| "this layer".into());
             let mut confirm_unload = false;
             let mut cancel_unload = false;
-            let modal = egui::Modal::new(egui::Id::unique("unload_layer_modal")).show(&ctx, |ui| {
-                ui.set_min_width(320.0);
-                ui.strong("Unload Layer?");
-                ui.add_space(4.0);
-                ui.label(format!(
+            let modal = crate::widgets::app_modal(egui::Id::unique("unload_layer_modal")).show(
+                &ctx,
+                |ui| {
+                    ui.set_min_width(320.0);
+                    ui.strong("Unload Layer?");
+                    ui.add_space(4.0);
+                    ui.label(format!(
                     "Remove '{layer_name}' from the active board? Unsaved project changes exist."
                 ));
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        cancel_unload = true;
-                    }
-                    if ui.button("Unload Layer").clicked() {
-                        confirm_unload = true;
-                    }
-                });
-            });
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Cancel").clicked() {
+                            cancel_unload = true;
+                        }
+                        if ui.button("Unload Layer").clicked() {
+                            confirm_unload = true;
+                        }
+                    });
+                },
+            );
             if confirm_unload {
                 self.pending_unload_layer = None;
                 self.unload_layer_now(unload_idx);

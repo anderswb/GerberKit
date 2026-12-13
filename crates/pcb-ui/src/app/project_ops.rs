@@ -389,6 +389,43 @@ impl GerberKitApp {
         }
     }
 
+    /// Re-parse a single drill layer in place with an explicit [`pcb_ir::CoordinateFormat`]
+    /// override (`Flow-2` inline workbench fix). Falls back to re-running the active import plan
+    /// when the layer came from an archive rather than a loose file on disk.
+    pub(super) fn apply_inline_drill_format(
+        &mut self,
+        layer_idx: usize,
+        fmt: pcb_ir::CoordinateFormat,
+        ctx: egui::Context,
+    ) {
+        let source_filename = self
+            .board
+            .as_ref()
+            .and_then(|b| b.layers.get(layer_idx))
+            .map(|l| l.source_filename.clone());
+        if let (Some(plan), Some(fname)) = (&mut self.active_plan, source_filename.as_deref()) {
+            for sf in &mut Arc::make_mut(plan).files {
+                if sf.relative_path == fname {
+                    sf.format_override = Some(fmt);
+                }
+            }
+        }
+        if self.resolve_layer_source_path(layer_idx).is_some() {
+            self.reload_single_layer(layer_idx, ctx);
+        } else if let Some(plan) = &self.active_plan {
+            let paths = self.last_import_paths.clone();
+            self.start_background_import(
+                (**plan).clone(),
+                pcb_import::ImportMode::Replace,
+                paths,
+                true,
+                ctx,
+            );
+        } else {
+            self.show_toast("Cannot re-parse drill layer: source file not available on disk");
+        }
+    }
+
     /// Single-Layer Reload from Disk (`F5` or Layers context menu, §6.3, `#71`).
     pub(super) fn reload_single_layer(&mut self, layer_idx: usize, ctx: egui::Context) {
         let Some(board) = &self.board else {
@@ -484,7 +521,11 @@ impl GerberKitApp {
                         self.layer_source_paths[done.layer_index] = Some(done.source_path);
                     }
                     self.cached_stats_key = None;
-                    self.show_toast(format!("Reloaded '{name}' from disk"));
+                    if let Some(board_ref) = self.board.as_deref() {
+                        self.preflight_report =
+                            Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
+                    }
+                    self.show_toast(format!("Reloaded '{name}' and re-ran Pre-Flight"));
                 } else {
                     // Appended from "Locate Missing File..."
                     let new_id = pcb_ir::LayerId(board.layers.len() as u32);

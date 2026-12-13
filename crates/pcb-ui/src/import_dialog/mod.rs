@@ -1,26 +1,26 @@
 //! Unified `File -> Import...` Dialog supporting multi-source selection, drag-and-drop,
 //! and pre-import layer/format/diff review in a single window.
 
-mod drawers;
 mod format_popover;
+mod side_pane;
 mod table;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use pcb_diff::{StagedLinkCandidate, suggest_staged_links};
 use pcb_import::{
-    AdvisorLevel, CoordinateFormat, DetectedFileKind, DetectionSource, ImportMode, ImportPlan,
-    Units, sort_plan_by_stackup, stage_paths,
+    AdvisorLevel, CoordinateFormat, DetectedFileKind, DetectionSource, FormatSource, ImportMode,
+    ImportPlan, Units, refresh_advisor_file_indices, sort_plan_by_stackup, stage_paths,
 };
 use pcb_ir::{Board, FilePolarity, LayerRole};
 
 pub use format_popover::FormatPopoverKind;
 pub use table::role_short_label;
 
-use format_popover::{
-    FormatPopoverState, default_format_for_kind, file_matches_popover_kind, show_format_popover,
-};
+use crate::widgets::{centered_tool_viewport_builder, primary_button_sized, warning_amber};
+use format_popover::{FormatPopoverState, default_format_for_kind, file_matches_popover_kind};
+use side_pane::{MiniPreviewCache, SidePaneTab, show_side_pane};
 
 /// Whether the unified dialog is importing new sources or editing the currently loaded board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -63,10 +63,15 @@ pub struct ImportDialogState {
     error_banner: Option<String>,
     focused_file: Option<String>,
     format_popover: Option<FormatPopoverState>,
-    info_panel_open: bool,
+    side_pane_tab: SidePaneTab,
+    preview_cache: MiniPreviewCache,
+    highlighted_advisor_rows: HashSet<usize>,
+    scroll_to_row: Option<usize>,
+    confirmed_autofit: HashSet<String>,
+    primary_outline_file: Option<String>,
+    stackup_manually_reordered: bool,
+    review_confirm_open: bool,
     info_copied: bool,
-    advisor_panel_open: bool,
-    advisor_copied: bool,
 }
 
 impl ImportDialogState {
@@ -79,10 +84,15 @@ impl ImportDialogState {
         self.error_banner = None;
         self.focused_file = None;
         self.format_popover = None;
-        self.info_panel_open = false;
+        self.side_pane_tab = SidePaneTab::Preview;
+        self.preview_cache.clear();
+        self.highlighted_advisor_rows.clear();
+        self.scroll_to_row = None;
+        self.confirmed_autofit.clear();
+        self.primary_outline_file = None;
+        self.stackup_manually_reordered = false;
+        self.review_confirm_open = false;
         self.info_copied = false;
-        self.advisor_panel_open = false;
-        self.advisor_copied = false;
         self.mode = ImportMode::Replace;
         self.mode_locked_by_user = false;
         self.links_initialized = existing_board.is_none();
@@ -106,10 +116,21 @@ impl ImportDialogState {
         self.links_initialized = false;
         self.error_banner = None;
         self.focused_file = focus_file.map(str::to_owned);
-        self.info_panel_open = false;
+        self.side_pane_tab = if open_format_popover.is_some() {
+            SidePaneTab::Format
+        } else if focus_file.is_some() {
+            SidePaneTab::LayerInfo
+        } else {
+            SidePaneTab::Preview
+        };
+        self.preview_cache.clear();
+        self.highlighted_advisor_rows.clear();
+        self.scroll_to_row = None;
+        self.confirmed_autofit.clear();
+        self.primary_outline_file = None;
+        self.stackup_manually_reordered = false;
+        self.review_confirm_open = false;
         self.info_copied = false;
-        self.advisor_panel_open = false;
-        self.advisor_copied = false;
         self.format_popover = open_format_popover.map(|kind| {
             let scoped_file = focus_file.and_then(|ff| {
                 plan.files
@@ -177,10 +198,15 @@ impl ImportDialogState {
         self.error_banner = None;
         self.focused_file = None;
         self.format_popover = None;
-        self.info_panel_open = false;
+        self.side_pane_tab = SidePaneTab::Preview;
+        self.preview_cache.clear();
+        self.highlighted_advisor_rows.clear();
+        self.scroll_to_row = None;
+        self.confirmed_autofit.clear();
+        self.primary_outline_file = None;
+        self.stackup_manually_reordered = false;
+        self.review_confirm_open = false;
         self.info_copied = false;
-        self.advisor_panel_open = false;
-        self.advisor_copied = false;
         self.links_initialized = false;
         if let Some(m) = forced_mode {
             self.mode = if existing_board.is_some() {
@@ -220,10 +246,15 @@ impl ImportDialogState {
         self.error_banner = None;
         self.focused_file = None;
         self.format_popover = None;
-        self.info_panel_open = false;
+        self.side_pane_tab = SidePaneTab::Preview;
+        self.preview_cache.clear();
+        self.highlighted_advisor_rows.clear();
+        self.scroll_to_row = None;
+        self.confirmed_autofit.clear();
+        self.primary_outline_file = None;
+        self.stackup_manually_reordered = false;
+        self.review_confirm_open = false;
         self.info_copied = false;
-        self.advisor_panel_open = false;
-        self.advisor_copied = false;
         self.mode_locked_by_user = false;
         self.links_initialized = false;
     }
@@ -238,23 +269,18 @@ impl ImportDialogState {
                 .or_else(|| plan.files.first())
                 .map(|f| f.relative_path.clone());
             self.focused_file = first;
-            self.info_panel_open = true;
-            self.advisor_panel_open = false;
-            self.format_popover = None;
+            self.side_pane_tab = SidePaneTab::LayerInfo;
         }
     }
 
     /// Headless UI capture helper: open the Import Advisor panel.
     pub fn capture_open_advisor(&mut self) {
         if self.plan.is_some() {
-            self.advisor_panel_open = true;
-            self.info_panel_open = false;
-            self.focused_file = None;
-            self.format_popover = None;
+            self.side_pane_tab = SidePaneTab::Advisor;
         }
     }
 
-    /// Headless UI capture helper: open the Gerber or Drill coordinate format popover.
+    /// Headless UI capture helper: open the Gerber or Drill coordinate format editor.
     pub fn capture_open_format_popover(&mut self, kind: FormatPopoverKind) {
         if let Some(plan) = &self.plan {
             let seed = plan
@@ -268,8 +294,7 @@ impl ImportDialogState {
                 target_file: None,
                 draft: seed,
             });
-            self.info_panel_open = false;
-            self.advisor_panel_open = false;
+            self.side_pane_tab = SidePaneTab::Format;
             self.focused_file = None;
         }
     }
@@ -456,11 +481,7 @@ impl ImportDialogState {
                             && f.format_override.is_some()
                     })
                 });
-                let accent_col = if ui.visuals().dark_mode {
-                    egui::Color32::from_rgb(255, 195, 80)
-                } else {
-                    egui::Color32::from_rgb(180, 95, 0)
-                };
+                let accent_col = warning_amber(ui.visuals().dark_mode);
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let advisor_count = self.plan.as_ref().map_or(0, |p| p.advisor_notes.len());
@@ -469,12 +490,13 @@ impl ImportDialogState {
                             .iter()
                             .any(|n| n.level == AdvisorLevel::Attention)
                     });
+                    let advisor_open = self.side_pane_tab == SidePaneTab::Advisor;
                     let advisor_text = if advisor_count > 0 {
                         format!("Advisor ({advisor_count})")
                     } else {
                         "Advisor".into()
                     };
-                    let advisor_label = if has_attention && !self.advisor_panel_open {
+                    let advisor_label = if has_attention && !advisor_open {
                         egui::RichText::new(advisor_text).color(accent_col)
                     } else {
                         egui::RichText::new(advisor_text)
@@ -482,48 +504,47 @@ impl ImportDialogState {
                     if ui
                         .add_enabled(
                             self.plan.is_some(),
-                            egui::Button::new(advisor_label).selected(self.advisor_panel_open),
+                            egui::Button::new(advisor_label).selected(advisor_open),
                         )
                         .on_hover_text(
                             "Show quirks, heuristics, and workarounds applied while importing these files",
                         )
                         .clicked()
                     {
-                        self.advisor_panel_open = !self.advisor_panel_open;
-                        self.advisor_copied = false;
-                        if self.advisor_panel_open {
-                            self.info_panel_open = false;
-                            self.focused_file = None;
-                            self.format_popover = None;
-                        }
+                        self.side_pane_tab = if advisor_open {
+                            SidePaneTab::Preview
+                        } else {
+                            SidePaneTab::Advisor
+                        };
+                        self.info_copied = false;
                     }
 
+                    let info_open = self.side_pane_tab == SidePaneTab::LayerInfo;
                     if ui
                         .add_enabled(
                             self.plan.is_some(),
-                            egui::Button::new("Layer Info").selected(self.info_panel_open),
+                            egui::Button::new("Layer Info").selected(info_open),
                         )
                         .on_hover_text(
                             "Inspect detected EDA tool, companion parameter files, and selected layer provenance",
                         )
                         .clicked()
                     {
-                        self.info_panel_open = !self.info_panel_open;
-                        self.info_copied = false;
-                        if self.info_panel_open {
-                            self.advisor_panel_open = false;
-                            self.format_popover = None;
+                        self.side_pane_tab = if info_open {
+                            SidePaneTab::Preview
                         } else {
-                            self.focused_file = None;
-                        }
+                            SidePaneTab::LayerInfo
+                        };
+                        self.info_copied = false;
                     }
 
                     ui.separator();
 
-                    let drill_open = self
-                        .format_popover
-                        .as_ref()
-                        .is_some_and(|p| p.kind == FormatPopoverKind::Drill);
+                    let drill_open = self.side_pane_tab == SidePaneTab::Format
+                        && self
+                            .format_popover
+                            .as_ref()
+                            .is_some_and(|p| p.kind == FormatPopoverKind::Drill);
                     let drill_label = if any_drill_ovr {
                         egui::RichText::new("Drill Format*...").color(accent_col)
                     } else {
@@ -538,7 +559,7 @@ impl ImportDialogState {
                         .clicked()
                     {
                         if drill_open {
-                            self.format_popover = None;
+                            self.side_pane_tab = SidePaneTab::Preview;
                         } else {
                             let seed = self
                                 .plan
@@ -563,15 +584,15 @@ impl ImportDialogState {
                                 target_file: None,
                                 draft: seed,
                             });
-                            self.info_panel_open = false;
-                            self.advisor_panel_open = false;
+                            self.side_pane_tab = SidePaneTab::Format;
                         }
                     }
 
-                    let gerber_open = self
-                        .format_popover
-                        .as_ref()
-                        .is_some_and(|p| p.kind == FormatPopoverKind::Gerber);
+                    let gerber_open = self.side_pane_tab == SidePaneTab::Format
+                        && self
+                            .format_popover
+                            .as_ref()
+                            .is_some_and(|p| p.kind == FormatPopoverKind::Gerber);
                     let gerber_label = if any_gerber_ovr {
                         egui::RichText::new("Gerber Format*...").color(accent_col)
                     } else {
@@ -586,7 +607,7 @@ impl ImportDialogState {
                         .clicked()
                     {
                         if gerber_open {
-                            self.format_popover = None;
+                            self.side_pane_tab = SidePaneTab::Preview;
                         } else {
                             let seed = self
                                 .plan
@@ -605,17 +626,11 @@ impl ImportDialogState {
                                 target_file: None,
                                 draft: seed,
                             });
-                            self.info_panel_open = false;
-                            self.advisor_panel_open = false;
+                            self.side_pane_tab = SidePaneTab::Format;
                         }
                     }
                 });
             });
-
-            // ── Anchored Format Popover Card (when Gerber Format... or Drill Format... is open)
-            if let Some(plan) = &mut self.plan {
-                show_format_popover(ui, plan, &mut self.format_popover);
-            }
 
             // ── Source Chips Row ──────────────────────────────────────────────────
             if !self.sources.is_empty() {
@@ -791,7 +806,8 @@ impl ImportDialogState {
                             ImportMode::OverwriteMatching => "Overwrite & Append",
                             ImportMode::Diff => "Start Diff",
                         };
-                        ui.add_enabled(false, egui::Button::new(commit_label));
+                        ui.add_enabled(false, egui::Button::new(commit_label))
+                            .on_disabled_hover_text("Add at least one file to import");
                         if ui.button("Cancel").clicked() {
                             cancelled = true;
                         }
@@ -806,10 +822,15 @@ impl ImportDialogState {
                 ui.add(egui::TextEdit::singleline(&mut plan.board_name).desired_width(240.0));
                 ui.separator();
                 let included = plan.files.iter().filter(|f| f.include).count();
-                ui.label(format!(
-                    "{included} / {} files selected for import",
-                    plan.files.len()
-                ));
+                let count_copy = if is_edit_mode {
+                    format!("{included} / {} files in board", plan.files.len())
+                } else {
+                    format!(
+                        "{included} / {} files selected for import",
+                        plan.files.len()
+                    )
+                };
+                ui.label(count_copy);
                 if let Some(specs) = &plan.specs
                     && let Some(cu) = specs.copper_layer_count
                 {
@@ -854,75 +875,165 @@ impl ImportDialogState {
                 });
             }
 
-            let drawer_fill = if ui.visuals().dark_mode {
-                ui.visuals().extreme_bg_color
-            } else {
-                egui::Color32::from_rgb(242, 244, 247)
-            };
-            let drawer_stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-
-            // ── Toggleable Layer Info Panel (just above the table) ────────────────
-            if self.info_panel_open {
-                drawers::show_layer_info_drawer(
-                    ui,
-                    plan,
-                    &mut self.focused_file,
-                    &mut self.info_panel_open,
-                    &mut self.info_copied,
-                    drawer_fill,
-                    drawer_stroke,
-                );
+            // Multiple Board Outlines inline selector (CAM-07)
+            let outline_paths: Vec<String> = plan
+                .files
+                .iter()
+                .filter(|f| f.include && matches!(f.role, LayerRole::Outline { .. }))
+                .map(|f| f.relative_path.clone())
+                .collect();
+            if outline_paths.len() > 1 {
+                if self
+                    .primary_outline_file
+                    .as_deref()
+                    .is_none_or(|p| !outline_paths.iter().any(|o| o == p))
+                {
+                    self.primary_outline_file = outline_paths.first().cloned();
+                }
+                let amber = warning_amber(ui.visuals().dark_mode);
+                ui.add_space(3.0);
+                egui::Frame::NONE
+                    .fill(ui.visuals().faint_bg_color)
+                    .stroke(egui::Stroke::new(1.0, amber))
+                    .corner_radius(egui::CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.colored_label(
+                                amber,
+                                egui::RichText::new("Primary Outline:").strong(),
+                            );
+                            for path in &outline_paths {
+                                let short = path.rsplit(['/', '\\']).next().unwrap_or(path);
+                                let sel = self.primary_outline_file.as_deref() == Some(path.as_str());
+                                if ui.radio(sel, short).clicked() {
+                                    self.primary_outline_file = Some(path.clone());
+                                }
+                            }
+                            if ui
+                                .small_button("Reclassify others as Cutout")
+                                .on_hover_text(
+                                    "Keep only the selected primary outline and mark the other outline files as Cutout",
+                                )
+                                .clicked()
+                                && let Some(primary) = self.primary_outline_file.as_deref()
+                            {
+                                for f in &mut plan.files {
+                                    if f.include
+                                        && matches!(f.role, LayerRole::Outline { .. })
+                                        && f.relative_path != primary
+                                    {
+                                        f.role = LayerRole::Cutout;
+                                        f.detection_source = DetectionSource::UserOverride;
+                                    }
+                                }
+                                refresh_advisor_file_indices(plan);
+                            }
+                        });
+                    });
             }
 
-            // ── Toggleable Import Advisor Panel (just above the table) ────────────
-            if self.advisor_panel_open {
-                drawers::show_advisor_drawer(
-                    ui,
-                    plan,
-                    &mut self.advisor_panel_open,
-                    &mut self.advisor_copied,
-                    drawer_fill,
-                    drawer_stroke,
-                );
-            }
+            ui.separator();
 
-            if self.info_panel_open || self.advisor_panel_open {
-                ui.add_space(4.0);
-            } else {
-                ui.separator();
-            }
-
+            // ── Horizontal 65% / 35% Split: Full-Height File Table + Right-Docked Side Pane (UX-10, Flow-1)
             let is_diff_mode =
                 !is_edit_mode && self.mode == ImportMode::Diff && existing_board.is_some();
-            let table_actions = table::show_review_table(
-                ui,
-                plan,
-                existing_board,
-                is_diff_mode,
-                self.info_panel_open,
-                self.focused_file.as_deref(),
-            );
+            let footer_reserve = if self.review_confirm_open { 72.0 } else { 38.0 };
+            let split_h = (ui.available_height() - footer_reserve).max(160.0);
+            let total_w = ui.available_width().max(520.0);
+            let side_w = (total_w * 0.35).clamp(290.0, 440.0);
+            let table_w = (total_w - side_w - 10.0).max(280.0);
 
+            let mut table_actions = table::TableActions {
+                open_popover_for: None,
+                toggle_filename_info: None,
+                reordered: false,
+            };
+            let mut side_actions = side_pane::SidePaneActions::default();
+
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+
+                // Left (~65%): Full-height partitioned file table
+                ui.allocate_ui_with_layout(
+                    egui::vec2(table_w, split_h),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        table_actions = table::show_review_table(
+                            ui,
+                            plan,
+                            existing_board,
+                            is_diff_mode,
+                            self.side_pane_tab == SidePaneTab::LayerInfo,
+                            self.focused_file.as_deref(),
+                            &self.highlighted_advisor_rows,
+                            &mut self.scroll_to_row,
+                            &mut self.confirmed_autofit,
+                        );
+                    },
+                );
+
+                // Right (~35%): Contextual Side Pane (Preview / Advisor / Layer Info / Format)
+                ui.allocate_ui_with_layout(
+                    egui::vec2(side_w, split_h),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        egui::Frame::NONE
+                            .fill(ui.visuals().faint_bg_color.gamma_multiply(0.6))
+                            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                            .corner_radius(egui::CornerRadius::same(6))
+                            .inner_margin(egui::Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_min_size(egui::vec2(
+                                    (side_w - 20.0).max(200.0),
+                                    (split_h - 16.0).max(120.0),
+                                ));
+                                ui.set_max_size(egui::vec2(
+                                    (side_w - 20.0).max(200.0),
+                                    (split_h - 16.0).max(120.0),
+                                ));
+                                side_actions = show_side_pane(
+                                    ui,
+                                    plan,
+                                    &mut self.side_pane_tab,
+                                    &mut self.preview_cache,
+                                    &mut self.focused_file,
+                                    &mut self.format_popover,
+                                    &mut self.info_copied,
+                                );
+                            });
+                    },
+                );
+            });
+
+            if table_actions.reordered {
+                self.stackup_manually_reordered = true;
+            }
             if let Some((kind, path, fmt)) = table_actions.open_popover_for {
                 self.format_popover = Some(FormatPopoverState {
                     kind,
                     target_file: Some(path),
                     draft: fmt,
                 });
-                self.info_panel_open = false;
-                self.advisor_panel_open = false;
+                self.side_pane_tab = SidePaneTab::Format;
             }
             if let Some(path) = table_actions.toggle_filename_info {
-                if self.focused_file.as_deref() == Some(path.as_str()) && self.info_panel_open {
+                if self.focused_file.as_deref() == Some(path.as_str())
+                    && self.side_pane_tab == SidePaneTab::LayerInfo
+                {
                     self.focused_file = None;
-                    self.info_panel_open = false;
+                    self.side_pane_tab = SidePaneTab::Preview;
                 } else {
                     self.focused_file = Some(path);
-                    self.info_panel_open = true;
+                    self.side_pane_tab = SidePaneTab::LayerInfo;
                     self.info_copied = false;
-                    self.advisor_panel_open = false;
-                    self.format_popover = None;
                 }
+            }
+            if let Some(rows) = side_actions.highlight_advisor_rows {
+                self.highlighted_advisor_rows = rows.into_iter().collect();
+                self.scroll_to_row = side_actions.scroll_to_row;
+            } else if side_actions.clear_advisor_highlight {
+                self.highlighted_advisor_rows.clear();
             }
 
             // Subtle hover border cue when dragging additional files over the populated table
@@ -934,6 +1045,73 @@ impl ImportDialogState {
                     egui::Stroke::new(2.0, ui.visuals().selection.stroke.color),
                     egui::StrokeKind::Inside,
                 );
+            }
+
+            // Review-gate count: unconfirmed Auto-fit* drills + unresolved Attention advisor items (CAM-02, JR-07)
+            let unconfirmed_autofit_count = plan
+                .files
+                .iter()
+                .filter(|f| {
+                    f.include
+                        && matches!(
+                            f.effective_format_source(),
+                            Some(FormatSource::AutoBBox | FormatSource::PendingAutoBBox)
+                        )
+                        && !self.confirmed_autofit.contains(&f.relative_path)
+                })
+                .count();
+            let attention_notes_count = plan
+                .advisor_notes
+                .iter()
+                .filter(|n| n.level == AdvisorLevel::Attention)
+                .count();
+            let review_count = if is_edit_mode {
+                0
+            } else {
+                unconfirmed_autofit_count.max(attention_notes_count)
+            };
+
+            if self.review_confirm_open && review_count > 0 {
+                let amber = warning_amber(ui.visuals().dark_mode);
+                ui.add_space(4.0);
+                egui::Frame::NONE
+                    .fill(ui.visuals().faint_bg_color)
+                    .stroke(egui::Stroke::new(1.0, amber))
+                    .corner_radius(egui::CornerRadius::same(4))
+                    .inner_margin(egui::Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.colored_label(
+                                amber,
+                                format!(
+                                    "{review_count} item(s) flagged for review (check Advisor / Auto-fit preview)."
+                                ),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if primary_button_sized(
+                                        ui,
+                                        "Proceed Anyway",
+                                        egui::vec2(118.0, 22.0),
+                                    )
+                                    .clicked()
+                                    {
+                                        committed = Some(ImportDialogCommit {
+                                            plan: plan.clone(),
+                                            mode: self.mode,
+                                            sources: self.sources.clone(),
+                                            is_edit_loaded: is_edit_mode,
+                                        });
+                                    }
+                                    if ui.small_button("Open Advisor").clicked() {
+                                        self.side_pane_tab = SidePaneTab::Advisor;
+                                        self.review_confirm_open = false;
+                                    }
+                                },
+                            );
+                        });
+                    });
             }
 
             ui.separator();
@@ -966,7 +1144,17 @@ impl ImportDialogState {
                     .clicked()
                 {
                     sort_plan_by_stackup(plan);
+                    refresh_advisor_file_indices(plan);
+                    self.stackup_manually_reordered = false;
                 }
+                secondary_label(
+                    ui,
+                    if self.stackup_manually_reordered {
+                        "Manual order"
+                    } else {
+                        "Auto-sorted"
+                    },
+                );
                 if is_diff_mode
                     && let Some(old_board) = existing_board
                     && ui
@@ -981,7 +1169,7 @@ impl ImportDialogState {
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let any_included = plan.files.iter().any(|f| f.include);
-                    let commit_label = if is_edit_mode {
+                    let base_commit_label = if is_edit_mode {
                         "Apply Changes"
                     } else {
                         match self.mode {
@@ -991,48 +1179,29 @@ impl ImportDialogState {
                             ImportMode::Diff => "Start Diff",
                         }
                     };
-                    let commit_clicked = ui
-                        .scope(|ui| {
-                            if any_included {
-                                let sel_bg = ui.visuals().selection.bg_fill;
-                                let sel_stroke = ui.visuals().selection.stroke;
-                                let hover_bg = if ui.visuals().dark_mode {
-                                    sel_bg.gamma_multiply(1.18)
-                                } else {
-                                    sel_bg.gamma_multiply(0.92)
-                                };
-                                let w = &mut ui.visuals_mut().widgets;
-                                w.inactive.weak_bg_fill = sel_bg;
-                                w.inactive.bg_fill = sel_bg;
-                                w.inactive.bg_stroke = sel_stroke;
-                                w.hovered.weak_bg_fill = hover_bg;
-                                w.hovered.bg_fill = hover_bg;
-                                w.hovered.bg_stroke = sel_stroke;
-                                w.hovered.expansion = 0.0;
-                                w.active.weak_bg_fill = sel_bg;
-                                w.active.bg_fill = sel_bg;
-                                w.active.bg_stroke = sel_stroke;
-                                w.active.expansion = 0.0;
-                            }
-                            let btn = if any_included {
-                                egui::Button::new(
-                                    egui::RichText::new(commit_label)
-                                        .strong()
-                                        .color(ui.visuals().selection.stroke.color),
-                                )
-                            } else {
-                                egui::Button::new(commit_label)
-                            };
-                            ui.add_enabled(any_included, btn).clicked()
-                        })
-                        .inner;
+                    let commit_label = if any_included && review_count > 0 {
+                        format!("{base_commit_label} ({review_count} to review)")
+                    } else {
+                        base_commit_label.to_owned()
+                    };
+                    let commit_clicked = if any_included {
+                        primary_button_sized(ui, &commit_label, egui::vec2(110.0, 26.0)).clicked()
+                    } else {
+                        ui.add_enabled(false, egui::Button::new(&commit_label))
+                            .on_disabled_hover_text("Add at least one file to import");
+                        false
+                    };
                     if (commit_clicked || (enter_pressed && any_included)) && committed.is_none() {
-                        committed = Some(ImportDialogCommit {
-                            plan: plan.clone(),
-                            mode: self.mode,
-                            sources: self.sources.clone(),
-                            is_edit_loaded: is_edit_mode,
-                        });
+                        if review_count > 0 && !self.review_confirm_open {
+                            self.review_confirm_open = true;
+                        } else {
+                            committed = Some(ImportDialogCommit {
+                                plan: plan.clone(),
+                                mode: self.mode,
+                                sources: self.sources.clone(),
+                                is_edit_loaded: is_edit_mode,
+                            });
+                        }
                     }
                     if ui.button("Cancel").clicked() {
                         cancelled = true;
@@ -1046,19 +1215,14 @@ impl ImportDialogState {
         } else {
             "Import"
         };
-        let mut builder = egui::ViewportBuilder::default()
-            .with_title(window_title)
-            .with_inner_size([1120.0, 660.0])
-            .with_min_inner_size([560.0, 320.0])
-            .with_drag_and_drop(true);
-        let center = ctx
-            .input(|i| i.viewport().outer_rect)
-            .unwrap_or_else(|| ctx.content_rect())
-            .center();
-        builder = builder.with_position(egui::pos2(
-            (center.x - 560.0).max(16.0),
-            (center.y - 330.0).max(16.0),
-        ));
+        let builder = centered_tool_viewport_builder(
+            ctx,
+            window_title,
+            [1220.0, 680.0],
+            Some([760.0, 420.0]),
+            true,
+        )
+        .with_drag_and_drop(true);
 
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("import_manufacturing_package_viewport"),

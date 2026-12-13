@@ -2,33 +2,12 @@
 
 use crate::config::{InputDeviceMode, PanMode, UserConfig};
 use crate::icons::app_logo;
+use crate::widgets::{
+    app_modal, centered_tool_viewport_builder, paint_scroll_bottom_fade, primary_button,
+    secondary_text_color,
+};
 
 use super::GerberKitApp;
-
-fn centered_viewport_builder(
-    ctx: &egui::Context,
-    title: &str,
-    size: [f32; 2],
-    resizable: bool,
-) -> egui::ViewportBuilder {
-    let mut builder = egui::ViewportBuilder::default()
-        .with_title(title)
-        .with_inner_size(size)
-        .with_resizable(resizable);
-    if !resizable {
-        builder = builder
-            .with_maximize_button(false)
-            .with_minimize_button(false);
-    }
-    if let Some(outer) = ctx.input(|i| i.viewport().outer_rect) {
-        let pos = egui::pos2(
-            outer.center().x - size[0] * 0.5,
-            outer.center().y - size[1] * 0.5,
-        );
-        builder = builder.with_position(pos);
-    }
-    builder
-}
 
 impl GerberKitApp {
     pub(super) fn show_shortcuts_modal(&mut self, ctx: &egui::Context) {
@@ -59,74 +38,83 @@ impl GerberKitApp {
         };
 
         let mut render_contents = |ui: &mut egui::Ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                egui::Grid::new("shortcuts_grid")
-                    .num_columns(2)
-                    .spacing([24.0, 6.0])
-                    .striped(true)
-                    .show(ui, |ui| {
-                        let rows: &[(&str, &str)] = &[
-                            ("Import...", "Ctrl+O"),
-                            ("Reload Board", "Ctrl+R / F5"),
-                            ("Close Board", "Ctrl+W"),
-                            ("Find / Jump to...", &kb.search),
-                            ("Command Palette", &kb.command_palette),
-                            ("Copy Cursor Coordinates", "Ctrl+Shift+C"),
-                            ("Copy Selected Feature", "Ctrl+C"),
-                            ("Open Settings", "Ctrl+,"),
-                            ("Fit Board to View", &kb.fit_view),
-                            ("Zoom In / Out (at cursor)", zoom_label),
-                            ("Flip View (Top / Bottom)", &kb.flip_view),
-                            ("Toggle Realistic 2D / X-Ray", &kb.toggle_realistic),
-                            ("Toggle Grid", &kb.toggle_grid),
-                            ("Toggle Ruler (P2P)", &kb.ruler_toggle),
-                            ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
-                            ("Cycle Overlapping Hits", &overlap_label),
-                            ("Toggle Layer 1–9", "1 – 9"),
-                            ("Toggle Left Drawer", "Ctrl+B"),
-                            ("Toggle Diagnostics", "Ctrl+J"),
-                            ("Clear Selection / Close Popup", &kb.cancel),
-                            ("Pan Canvas (Middle Button)", pan_mouse_label),
-                            ("Pan Canvas (Roam Key)", &roam_hold_label),
-                            ("Pan Canvas (Trackpad / Right-Drag)", pan_alt_label),
-                            ("Pan Canvas (Keyboard)", "Arrow Keys (Shift = Fast)"),
-                        ];
-                        for &(action, keys) in rows {
-                            ui.label(action);
-                            ui.monospace(keys);
-                            ui.end_row();
-                        }
-                    });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.weak("Customize shortcuts and mouse controls in Settings.");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button("Open Settings...").clicked() {
-                            open_settings = true;
-                        }
+            let bg = ui.visuals().panel_fill;
+            let scroll_out = egui::ScrollArea::vertical()
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                .show(ui, |ui| {
+                    egui::Grid::new("shortcuts_grid")
+                        .num_columns(2)
+                        .spacing([24.0, 6.0])
+                        .striped(true)
+                        .show(ui, |ui| {
+                            let rows: &[(&str, &str)] = &[
+                                ("Import...", "Ctrl+O"),
+                                ("Reload Board", "Ctrl+R / F5"),
+                                ("Close Board", "Ctrl+W"),
+                                ("Find / Jump to...", &kb.search),
+                                ("Command Palette", &kb.command_palette),
+                                ("Copy Cursor Coordinates", "Ctrl+Shift+C"),
+                                ("Copy Selected Feature", "Ctrl+C"),
+                                ("Open Settings", "Ctrl+,"),
+                                ("Fit Board to View", &kb.fit_view),
+                                ("Zoom In / Out (at cursor)", zoom_label),
+                                ("Flip View (Top / Bottom)", &kb.flip_view),
+                                ("Toggle Realistic 2D / X-Ray", &kb.toggle_realistic),
+                                ("Toggle Grid", &kb.toggle_grid),
+                                ("Toggle Ruler (P2P)", &kb.ruler_toggle),
+                                ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
+                                ("Cycle Overlapping Hits", &overlap_label),
+                                ("Toggle Layer 1–9", "1 – 9"),
+                                ("Toggle Left Drawer", "Ctrl+B"),
+                                ("Toggle Parse Log", "Ctrl+J"),
+                                ("Clear Selection / Close Popup", &kb.cancel),
+                                ("Pan Canvas (Middle Button)", pan_mouse_label),
+                                ("Pan Canvas (Roam Key)", &roam_hold_label),
+                                ("Pan Canvas (Trackpad / Right-Drag)", pan_alt_label),
+                                ("Pan Canvas (Keyboard)", "Arrow Keys (Shift = Fast)"),
+                            ];
+                            for &(action, keys) in rows {
+                                ui.label(action);
+                                ui.monospace(keys);
+                                ui.end_row();
+                            }
+                        });
+                    ui.add_space(8.0);
+                    let sec_col = secondary_text_color(ui.visuals().dark_mode);
+                    ui.horizontal(|ui| {
+                        ui.colored_label(
+                            sec_col,
+                            "Customize shortcuts and mouse controls in Settings.",
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("Open Settings...").clicked() {
+                                open_settings = true;
+                            }
+                        });
                     });
                 });
-            });
+            paint_scroll_bottom_fade(ui, &scroll_out, bg);
         };
 
         ctx.show_viewport_immediate(
             egui::ViewportId::from_hash_of("gerberkit_shortcuts_viewport"),
-            centered_viewport_builder(ctx, "Keyboard Shortcuts", [480.0, 560.0], true),
-            |ui, class| {
-                if class == egui::ViewportClass::Immediate {
-                    if ui.ctx().input(|i| i.viewport().close_requested()) {
-                        open = false;
-                    }
-                    egui::CentralPanel::default().show(ui, &mut render_contents);
-                } else {
-                    egui::Window::new("Keyboard Shortcuts")
-                        .open(&mut open)
-                        .collapsible(false)
-                        .resizable(true)
-                        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-                        .default_width(480.0)
-                        .show(ui.ctx(), &mut render_contents);
+            centered_tool_viewport_builder(
+                ctx,
+                "Keyboard Shortcuts",
+                [480.0, 560.0],
+                Some([400.0, 360.0]),
+                true,
+            ),
+            |ui, _class| {
+                if ui.ctx().input(|i| i.viewport().close_requested()) {
+                    open = false;
                 }
+                if !ui.ctx().egui_wants_keyboard_input()
+                    && ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    open = false;
+                }
+                egui::CentralPanel::default().show(ui, &mut render_contents);
             },
         );
         if open_settings {
@@ -141,8 +129,9 @@ impl GerberKitApp {
         }
         let mut ok_clicked = false;
 
-        egui::Modal::new(egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
+        app_modal(egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
             ui.set_width(460.0);
+            let sec_col = secondary_text_color(ui.visuals().dark_mode);
 
             ui.horizontal(|ui| {
                 ui.add(app_logo(64.0));
@@ -150,7 +139,7 @@ impl GerberKitApp {
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("GerberKit").size(22.0).strong());
                     ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
-                    ui.weak("Developed by Anders Brandt");
+                    ui.colored_label(sec_col, "Developed by Anders Brandt");
                 });
             });
 
@@ -193,10 +182,7 @@ impl GerberKitApp {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(egui::Button::new("OK").min_size(egui::vec2(88.0, 26.0)))
-                        .clicked()
-                    {
+                    if primary_button(ui, "OK").clicked() {
                         ok_clicked = true;
                     }
                 });
@@ -214,18 +200,19 @@ impl GerberKitApp {
         }
         let mut close_clicked = false;
 
-        let modal = egui::Modal::new(egui::Id::unique("gerberkit_about_modal")).show(ctx, |ui| {
+        let modal = app_modal(egui::Id::unique("gerberkit_about_modal")).show(ctx, |ui| {
             ui.set_min_width(440.0);
+            let sec_col = secondary_text_color(ui.visuals().dark_mode);
 
             ui.horizontal(|ui| {
                 ui.add(app_logo(56.0));
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new("GerberKit").size(20.0).strong());
-                    ui.weak(format!(
-                        "Version {} · Anders Brandt",
-                        env!("CARGO_PKG_VERSION")
-                    ));
+                    ui.colored_label(
+                        sec_col,
+                        format!("Version {} · Anders Brandt", env!("CARGO_PKG_VERSION")),
+                    );
                 });
             });
             ui.add_space(6.0);
@@ -235,49 +222,46 @@ impl GerberKitApp {
                 .num_columns(2)
                 .spacing([16.0, 4.0])
                 .show(ui, |ui| {
-                    ui.weak("Author:");
+                    ui.colored_label(sec_col, "Author:");
                     ui.label("Anders Brandt");
                     ui.end_row();
 
-                    ui.weak("License:");
+                    ui.colored_label(sec_col, "License:");
                     ui.label("AGPL-3.0");
                     ui.end_row();
 
                     if let Some(info) = &self.gpu_info {
-                        ui.weak("GPU Adapter:");
+                        ui.colored_label(sec_col, "GPU Adapter:");
                         ui.monospace(&info.name);
                         ui.end_row();
 
-                        ui.weak("Backend:");
+                        ui.colored_label(sec_col, "Backend:");
                         ui.monospace(format!("{:?} ({:?})", info.backend, info.device_type));
                         ui.end_row();
 
                         if !info.driver.is_empty() {
-                            ui.weak("Driver:");
+                            ui.colored_label(sec_col, "Driver:");
                             ui.monospace(format!("{} {}", info.driver, info.driver_info));
                             ui.end_row();
                         }
                     } else {
-                        ui.weak("GPU Adapter:");
+                        ui.colored_label(sec_col, "GPU Adapter:");
                         ui.monospace("Unavailable");
                         ui.end_row();
                     }
                     if let Some(cfg_path) = UserConfig::config_path() {
-                        ui.weak("Config:");
+                        ui.colored_label(sec_col, "Config:");
                         ui.monospace(cfg_path.display().to_string());
                         ui.end_row();
                     }
-                    ui.weak("Icons:");
+                    ui.colored_label(sec_col, "Icons:");
                     ui.label("Lucide Icons (ISC License; Feather portions MIT)");
                     ui.end_row();
                 });
 
             ui.add_space(12.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add(egui::Button::new("Close").min_size(egui::vec2(88.0, 26.0)))
-                    .clicked()
-                {
+                if primary_button(ui, "OK").clicked() {
                     close_clicked = true;
                 }
             });

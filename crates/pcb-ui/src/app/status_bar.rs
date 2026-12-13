@@ -75,7 +75,7 @@ impl GerberKitApp {
                         ui,
                         Icon::TriangleAlert,
                         13.0,
-                        format!("Diagnostics ({count})"),
+                        format!("Parse Log ({count})"),
                         self.diagnostics_open
                             && self.diagnostics_tab == DiagnosticsTab::ParseWarnings,
                     )

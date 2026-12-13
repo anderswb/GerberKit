@@ -3,6 +3,7 @@
 use pcb_render::{RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 
 use crate::icons::{Icon, icon_text_button};
+use crate::widgets::{secondary_text_color, toolbar_toggle_button};
 
 use super::{GerberKitApp, RulerMode};
 
@@ -21,13 +22,15 @@ impl GerberKitApp {
                     self.open_import_dialog();
                 }
                 ui.separator();
+                let sec_col = secondary_text_color(ui.visuals().dark_mode);
+                ui.add(Icon::CircuitBoard.image(14.0, sec_col));
                 let title = self
                     .board
                     .as_ref()
                     .map_or("No board loaded", |b| b.name.as_str());
                 ui.strong(title);
                 if let Some(board) = &self.board {
-                    ui.weak(format!("({} layers)", board.layers.len()));
+                    ui.colored_label(sec_col, format!("({} layers)", board.layers.len()));
                 }
                 if let Some(loading_name) = &self.pending_import_name {
                     ui.separator();
@@ -46,7 +49,7 @@ impl GerberKitApp {
                         RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
                         RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
                     };
-                    if icon_text_button(
+                    if toolbar_toggle_button(
                         ui,
                         Icon::Ruler,
                         14.0,
@@ -62,7 +65,7 @@ impl GerberKitApp {
                         };
                         self.set_ruler_mode(next);
                     }
-                    if icon_text_button(
+                    if toolbar_toggle_button(
                         ui,
                         Icon::FlipHorizontal2,
                         14.0,
@@ -74,7 +77,7 @@ impl GerberKitApp {
                         self.camera.flipped_x = !self.camera.flipped_x;
                     }
                 });
-                if icon_text_button(
+                if toolbar_toggle_button(
                     ui,
                     Icon::Grid3x3,
                     14.0,
@@ -89,7 +92,7 @@ impl GerberKitApp {
                 ui.separator();
                 let is_realistic = self.render_mode == RenderMode::Realistic2D;
                 ui.add_enabled_ui(has_board && !in_diff_mode, |ui| {
-                    if icon_text_button(
+                    if toolbar_toggle_button(
                         ui,
                         Icon::CircuitBoard,
                         14.0,
@@ -111,7 +114,8 @@ impl GerberKitApp {
                         .realistic_style
                         .resolve_materials(self.board.as_deref().and_then(|b| b.specs.as_ref()));
                     let badge = format!("{} · {}", eff_mask.label(), eff_finish.label());
-                    ui.menu_button(badge, |ui| {
+                    let caret_tint = ui.visuals().text_color();
+                    ui.menu_button((badge, Icon::ChevronDown.image(12.0, caret_tint)), |ui| {
                         ui.strong("Solder Mask");
                         if ui
                             .radio(self.realistic_style.mask_color.is_none(), "Auto (.gbrjob)")
@@ -165,12 +169,9 @@ impl GerberKitApp {
                     });
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let search_label = if has_board {
-                        "Jump / Search (Ctrl+K)"
-                    } else {
-                        "Commands (Ctrl+K)"
-                    };
-                    if icon_text_button(ui, Icon::Search, 14.0, search_label, false).clicked() {
+                    if icon_text_button(ui, Icon::Search, 14.0, "Command Palette (Ctrl+K)", false)
+                        .clicked()
+                    {
                         self.palette_open = true;
                     }
                 });
