@@ -93,12 +93,23 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/icons.rs` (7.1 KB) — Embedded Lucide SVG icons & helpers.
 - `src/widgets.rs` (2.3 KB) — Shared reusable `egui` widget helpers.
 - `src/component.rs` (15.7 KB) — Component/refdes data & lookup helpers.
-- `src/viewport.rs` (52.4 KB) **`[SPLIT-ON-TOUCH]`** — `egui-wgpu` canvas callback, pan/zoom/snap/measure overlays, FPS telemetry.
-- `src/import_dialog.rs` (109.3 KB) **`[SPLIT-ON-TOUCH]`** — Unified multi-source `File → Import...` staging dialog, stackup editor, format popovers, advisor drawer.
+- `src/viewport/mod.rs` (5.1 KB) — `egui-wgpu` canvas callback (`BoardViewportCallback`), GPU resource init, re-export facade.
+- `src/viewport/input.rs` (1.5 KB) — Screen ↔ world coordinate projection helpers (`screen_to_world`, `world_to_screen`).
+- `src/viewport/overlays.rs` (45.3 KB) — Canvas background, CAD grid, feature/netlist/diff highlights, snap & ruler overlays.
+- `src/import_dialog/mod.rs` (55.1 KB) **`[SPLIT-ON-TOUCH]`** — Unified multi-source `File → Import...` dialog state, staging, source bar, and window orchestration.
+- `src/import_dialog/table.rs` (26.3 KB) — Staged file review table, stackup reordering, and layer role presets.
+- `src/import_dialog/drawers.rs` (12.2 KB) — Toggleable Layer Info and Import Advisor drawers.
+- `src/import_dialog/format_popover.rs` (8.7 KB) — Anchored Gerber / NC Drill coordinate format override popover.
 - `src/settings_dialog.rs` (36.0 KB) — Settings window (Appearance, Viewport, Units, Palette, Shortcuts).
-- `src/diff_mode.rs` (57.9 KB) **`[SPLIT-ON-TOUCH]`** — Revision Diff UI state, background worker, layer pairing controls, changes drawer.
+- `src/diff_mode/mod.rs` (0.3 KB) — Revision Diff UI re-export facade.
+- `src/diff_mode/state.rs` (15.6 KB) — `DiffSessionState`, pair matching, and background `rayon` XOR worker.
+- `src/diff_mode/toolbar.rs` (14.1 KB) — Contextual top Diff Controls bar (modes, blink, channels, alignment, navigation).
+- `src/diff_mode/drawer.rs` (27.5 KB) — Diff Layers panel, Drill & Rout Diff panel, and bottom Changes drawer.
 - `src/capture.rs` (34.0 KB) — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`).
-- `src/app/mod.rs` (122.7 KB) **`[SPLIT-ON-TOUCH]`** — `GerberKitApp` state, top toolbar, status bar, `eframe::App::update` orchestration.
+- `src/app/mod.rs` (45.4 KB) — `GerberKitApp` state, constructors, camera/selection/preflight helpers, `eframe::App`.
+- `src/app/layout.rs` (63.9 KB) **`[SPLIT-ON-TOUCH]`** — Main workbench panel layout, central viewport wiring, and modal orchestration (`render_ui`).
+- `src/app/toolbar.rs` (7.6 KB) — Compact top action toolbar (`View → Toolbar`).
+- `src/app/status_bar.rs` (4.9 KB) — Bottom status bar (coordinates, units, input mode, render mode, zoom, diagnostics, FPS).
 - `src/app/menu.rs` (26.3 KB) — Classic top `MenuBar` (`File | Edit | View | Layers | Tools | Help`).
 - `src/app/import.rs` (24.5 KB) — Background board/netlist import worker wiring & drag-and-drop handling.
 - `src/app/modals.rs` (12.0 KB) — Welcome, About, and Keyboard Shortcuts modals.
