@@ -4,6 +4,7 @@ mod import;
 mod layout;
 mod menu;
 mod modals;
+mod physical_nets;
 mod project_ops;
 mod sample_board;
 mod shortcuts;
@@ -208,6 +209,7 @@ pub struct GerberKitApp {
     apertures_sort_col: ApertureSortColumn,
     apertures_sort_asc: bool,
     active_selection: ActiveSelection,
+    physical_nets: physical_nets::PhysicalNetState,
 }
 
 impl GerberKitApp {
@@ -355,6 +357,7 @@ impl GerberKitApp {
             apertures_sort_col: ApertureSortColumn::default(),
             apertures_sort_asc: true,
             active_selection: ActiveSelection::None,
+            physical_nets: physical_nets::PhysicalNetState::default(),
         }
     }
 
@@ -620,6 +623,7 @@ impl GerberKitApp {
         self.overlap_popup_pos = None;
         self.multi_selection.clear();
         self.active_selection = ActiveSelection::None;
+        self.physical_nets.highlighted = None;
         self.marquee_drag_start = None;
         self.marquee_drag_current = None;
         self.tool_highlight = ToolHighlight::None;
@@ -1498,6 +1502,8 @@ impl GerberKitApp {
 
 impl eframe::App for GerberKitApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.poll_physical_nets(&ctx);
         self.render_ui(ui);
     }
 }

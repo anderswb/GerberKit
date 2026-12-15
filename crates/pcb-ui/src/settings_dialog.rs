@@ -7,8 +7,8 @@ use egui::{CornerRadius, Key, Margin, Modifiers};
 use crate::config::{
     AppearanceConfig, CanvasBackgroundMode, CanvasBgPreset, DefaultDiffPalette, DefaultMaskColor,
     DefaultRenderMode, DefaultSilkscreenColor, DefaultSurfaceFinish, DisplayUnit, FitMode,
-    InputDeviceMode, KeybindingsConfig, LayerColorsConfig, LoadLayerPreset, PanMode, ThemeMode,
-    UnitsConfig, UserConfig, ViewportConfig,
+    InputDeviceMode, KeybindingsConfig, LayerColorsConfig, LoadLayerPreset, MultiNetlistPolicy,
+    NetlistConfig, PanMode, ThemeMode, UnitsConfig, UserConfig, ViewportConfig,
 };
 use crate::icons::{Icon, sidebar_icon_button};
 use crate::viewport::paint_canvas_background;
@@ -23,15 +23,17 @@ pub enum SettingsCategory {
     Navigation,
     Appearance,
     LayerColors,
+    Netlist,
     Keybindings,
 }
 
 impl SettingsCategory {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::General,
         Self::Navigation,
         Self::Appearance,
         Self::LayerColors,
+        Self::Netlist,
         Self::Keybindings,
     ];
 
@@ -41,6 +43,7 @@ impl SettingsCategory {
             Self::Navigation => "Navigation",
             Self::Appearance => "Appearance",
             Self::LayerColors => "Layer Colors",
+            Self::Netlist => "Netlist",
             Self::Keybindings => "Keybindings",
         }
     }
@@ -51,6 +54,7 @@ impl SettingsCategory {
             Self::Navigation => Icon::MousePointer2,
             Self::Appearance => Icon::Palette,
             Self::LayerColors => Icon::Layers,
+            Self::Netlist => Icon::CircuitBoard,
             Self::Keybindings => Icon::Keyboard,
         }
     }
@@ -358,6 +362,9 @@ pub fn show_settings_dialog(
                             SettingsCategory::LayerColors => {
                                 config.layer_colors = LayerColorsConfig::default();
                             }
+                            SettingsCategory::Netlist => {
+                                config.netlist = NetlistConfig::default();
+                            }
                             SettingsCategory::Keybindings => {
                                 config.keybindings = KeybindingsConfig::default();
                                 state.capturing_binding = None;
@@ -434,6 +441,9 @@ pub fn show_settings_dialog(
                         }
                         SettingsCategory::LayerColors => {
                             show_layer_colors_tab(ui, &mut config.layer_colors);
+                        }
+                        SettingsCategory::Netlist => {
+                            show_netlist_tab(ui, &mut config.netlist);
                         }
                         SettingsCategory::Keybindings => {
                             show_keybindings_tab(
@@ -926,6 +936,49 @@ fn show_layer_colors_tab(ui: &mut egui::Ui, colors: &mut LayerColorsConfig) {
                 color_row(ui, "Drawing / Mechanical", &mut colors.drawing);
                 color_row(ui, "Unknown Layer", &mut colors.unknown);
             });
+    });
+}
+
+fn show_netlist_tab(ui: &mut egui::Ui, nl: &mut NetlistConfig) {
+    ui.heading("Netlist");
+
+    settings_card(ui, "Physical Net Extraction", |ui| {
+        egui::Grid::new("settings_netlist_grid")
+            .num_columns(2)
+            .min_col_width(150.0)
+            .spacing([16.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("On Load:");
+                ui.checkbox(
+                    &mut nl.auto_extract_on_load,
+                    "Auto-extract physical nets on load",
+                );
+                ui.end_row();
+
+                ui.label("Touching Tolerance:");
+                ui.add(
+                    egui::DragValue::new(&mut nl.touch_tolerance_um)
+                        .range(0.0..=50.0)
+                        .speed(0.1)
+                        .max_decimals(2)
+                        .suffix(" µm"),
+                );
+                ui.end_row();
+
+                ui.label("Multiple Netlists:");
+                egui::ComboBox::from_id_salt("settings_multi_netlist_policy")
+                    .selected_text(nl.multi_netlist_policy.label())
+                    .width(220.0)
+                    .show_ui(ui, |ui| {
+                        for p in MultiNetlistPolicy::ALL {
+                            ui.selectable_value(&mut nl.multi_netlist_policy, p, p.label());
+                        }
+                    });
+                ui.end_row();
+            });
+        ui.weak(
+            "Copper features closer than the touching tolerance are treated as connected. Multiple-netlist policy applies when both IPC-D-356 and Gerber X2 net attributes are present.",
+        );
     });
 }
 

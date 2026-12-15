@@ -564,6 +564,8 @@ impl GerberKitApp {
                     }
                     LeftTab::Nets => {
                         if let Some(board) = &self.board {
+                            let physical_input = self.physical_nets.panel_input();
+                            let mut physical_panel = self.physical_nets.panel.clone();
                             nets_action = show_nets_panel(
                                 ui,
                                 board,
@@ -571,7 +573,10 @@ impl GerberKitApp {
                                 &mut self.nets_search,
                                 &mut self.nets_filter,
                                 &self.config.units,
+                                physical_input,
+                                &mut physical_panel,
                             );
+                            self.physical_nets.panel = physical_panel;
                         } else {
                             ui.strong("Nets & Test Points");
                             ui.separator();
@@ -613,6 +618,19 @@ impl GerberKitApp {
                     NetsPanelAction::ImportNetlist => {
                         self.open_append_import_dialog();
                     }
+                    NetsPanelAction::HighlightPhysicalNet(id) => {
+                        self.highlight_physical_net(id);
+                    }
+                    NetsPanelAction::FitPhysicalNet(id) => {
+                        self.highlight_physical_net(id);
+                        self.fit_physical_net_to_view(id);
+                    }
+                    NetsPanelAction::ClearPhysicalNet => {
+                        self.clear_physical_net_highlight();
+                    }
+                    NetsPanelAction::ExtractPhysicalNets => {
+                        self.start_physical_net_extraction(&ctx);
+                    }
                 }
             }
         }
@@ -635,6 +653,7 @@ impl GerberKitApp {
                         &self.active_selection,
                         self.preflight_report.as_ref(),
                         self.netlist_index.as_ref(),
+                        self.physical_nets.netlist.as_deref(),
                         &self.config.units,
                     );
                 });
@@ -661,6 +680,12 @@ impl GerberKitApp {
                 }
                 Some(InspectorAction::AlignToSelection) => {
                     self.start_two_object_align(true);
+                }
+                Some(InspectorAction::HighlightPhysicalNet(id)) => {
+                    self.highlight_physical_net(id);
+                }
+                Some(InspectorAction::FitPhysicalNet(id)) => {
+                    self.fit_physical_net_to_view(id);
                 }
                 _ => {}
             }
@@ -1198,6 +1223,9 @@ impl GerberKitApp {
                                         }
                                     }
                                 }
+                                RulerMode::Off if ctx.input(|i| i.modifiers.command) => {
+                                    self.handle_ctrl_click_net(world_pt);
+                                }
                                 RulerMode::Off => {
                                     let hits = self.hit_test_all_visible(world_pt);
                                     if shift_held {
@@ -1254,6 +1282,14 @@ impl GerberKitApp {
                     }
                 }
 
+                // Short right-click canvas context menu (net highlight / extraction)
+                if !self.roam_pan.active && self.diff_session.is_none() {
+                    let world_pt = response
+                        .interact_pointer_pos()
+                        .map(|p| screen_to_world(p, &self.camera, rect, ppp));
+                    self.show_canvas_context_menu(&ctx, &response, world_pt);
+                }
+
                 // 1. Schedule GPU BoardRenderer wgpu paint callback
                 // Use fast 1x single-pass Stencil8 during active pan/zoom, automatically upgrading
                 // to crisp 4x MSAA 100 ms after camera motion settles.
@@ -1298,6 +1334,7 @@ impl GerberKitApp {
                             render_mode: self.render_mode,
                             realistic_style: self.realistic_style,
                             diff_payload,
+                            highlighted_physical_net: self.viewport_net_highlight(),
                         },
                     );
                     ui.painter().add(cb);

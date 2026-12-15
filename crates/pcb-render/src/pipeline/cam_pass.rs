@@ -5,6 +5,9 @@ use pcb_ir::{Board, FilePolarity, Layer, LayerDisplay, LayerRole, PointNm, Polar
 
 use crate::camera::Camera2D;
 use crate::mesh::{Affine2D, DrawItem, LayerGpuData};
+use crate::net_highlight::{
+    NET_HIGHLIGHT_DIM_FACTOR, NET_HIGHLIGHT_HIDDEN_ALPHA, NET_HIGHLIGHT_VIA_ACCENT,
+};
 use crate::realistic::{RealisticStyle, RenderMode};
 
 use super::{
@@ -120,6 +123,20 @@ impl BoardRenderer {
             msaa: use_msaa,
             render_mode: RenderMode::CamXRay,
             visible_layers: visible_keys,
+            net_highlight: self.net_highlight.as_ref().map(|h| {
+                let vis = board
+                    .layers
+                    .iter()
+                    .enumerate()
+                    .map(|(i, l)| display_for(i, l).visible)
+                    .collect();
+                (h.generation, vis)
+            }),
+        };
+        let dim_factor = if render_key.net_highlight.is_some() {
+            NET_HIGHLIGHT_DIM_FACTOR
+        } else {
+            1.0
         };
 
         if self.targets.as_ref().is_some_and(|t| t.size == (w, h))
@@ -128,7 +145,7 @@ impl BoardRenderer {
             return;
         }
 
-        if render_key.visible_layers.is_empty() {
+        if render_key.visible_layers.is_empty() && render_key.net_highlight.is_none() {
             self.has_rendered_content = false;
             self.rendered_key = Some(render_key);
             return;
@@ -223,7 +240,7 @@ impl BoardRenderer {
             };
 
             let [r, g, b] = vk.color_rgb;
-            let a = f32::from_bits(vk.opacity_bits);
+            let a = f32::from_bits(vk.opacity_bits) * dim_factor;
             let color_premul = [
                 (r as f32 / 255.0) * a,
                 (g as f32 / 255.0) * a,
@@ -269,6 +286,46 @@ impl BoardRenderer {
                 scissor,
                 ops,
             });
+        }
+
+        // Highlight draws: (tf_offset, index_start, index_count), back-to-front, bridges last.
+        let mut highlight_draws: Vec<(u32, u32, u32)> = Vec::new();
+        if let Some(hl) = self.net_highlight.as_ref() {
+            let mut push = |rgb: [f32; 3], a: f32, start: u32, count: u32, tf: &mut Vec<u8>| {
+                let color = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
+                let off = push_aligned_uniform(
+                    tf,
+                    align,
+                    &DrawTransformUniform::identity_with_color(color),
+                );
+                highlight_draws.push((off, start, count));
+            };
+            for g in hl.groups.iter().rev() {
+                let Some(layer_idx) = g.layer_idx else {
+                    continue;
+                };
+                let Some(layer) = board.layers.get(layer_idx) else {
+                    continue;
+                };
+                let disp = display_for(layer_idx, layer);
+                let a = if disp.visible {
+                    1.0
+                } else {
+                    NET_HIGHLIGHT_HIDDEN_ALPHA
+                };
+                let [r, g8, b] = disp.color_rgb;
+                let rgb = [r as f32 / 255.0, g8 as f32 / 255.0, b as f32 / 255.0];
+                push(rgb, a, g.index_start, g.index_count, &mut tf_bytes);
+            }
+            for g in hl.groups.iter().filter(|g| g.layer_idx.is_none()) {
+                push(
+                    NET_HIGHLIGHT_VIA_ACCENT,
+                    1.0,
+                    g.index_start,
+                    g.index_count,
+                    &mut tf_bytes,
+                );
+            }
         }
 
         if (tf_bytes.len() as u64) > self.block_tf_capacity {
@@ -486,6 +543,29 @@ impl BoardRenderer {
                         active_tf_offset = Some(plan.layer_tf_offset);
                     }
                     pass.draw(0..3, 0..1);
+                }
+            }
+
+            // 3. Crisp single-net highlight on top of the dimmed board (one stencil slot per group).
+            if let Some(hl) = self.net_highlight.as_ref()
+                && !highlight_draws.is_empty()
+            {
+                pass.set_scissor_rect(0, 0, w, h);
+                pass.set_vertex_buffer(0, hl.vertex_buffer.slice(..));
+                pass.set_vertex_buffer(1, self.identity_mesh_instance_buffer.slice(..));
+                pass.set_index_buffer(hl.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                for (tf_offset, start, count) in highlight_draws {
+                    layer_slot += 1;
+                    if layer_slot > MAX_LAYER_SLOT {
+                        pass.set_pipeline(&pipes.stencil_reset);
+                        pass.set_bind_group(1, &self.block_tf_bind_group, &[neutral_tf_offset]);
+                        pass.draw(0..3, 0..1);
+                        layer_slot = 1;
+                    }
+                    pass.set_stencil_reference(layer_slot);
+                    pass.set_pipeline(&pipes.mesh_paint);
+                    pass.set_bind_group(1, &self.block_tf_bind_group, &[tf_offset]);
+                    pass.draw_indexed(start..(start + count), 0, 0..1);
                 }
             }
         }

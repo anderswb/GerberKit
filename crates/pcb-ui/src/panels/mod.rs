@@ -5,6 +5,7 @@ mod drills_apertures;
 mod inspector;
 mod layer_transform;
 mod layers;
+mod net_stackup;
 mod nets;
 mod palette;
 mod preflight;
@@ -27,7 +28,9 @@ pub use layers::{
     LayerGroup, LayerPanelAction, LayerPreset, apply_layer_preset, format_drill_span_label,
     layer_preset_available, show_layers_panel,
 };
-pub use nets::{NetsPanelAction, NetsPanelFilter, show_nets_panel};
+pub use nets::{
+    NetsPanelAction, NetsPanelFilter, PhysicalNetsInput, PhysicalNetsPanelState, show_nets_panel,
+};
 pub use palette::{PaletteAction, show_command_palette};
 pub(crate) use preflight::{
     DiagnosticsTab, InlineDrillFixOutcome, InlineDrillFixState, PreflightUiAction,

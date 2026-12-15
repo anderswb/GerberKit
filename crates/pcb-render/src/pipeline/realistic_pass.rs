@@ -139,6 +139,7 @@ impl BoardRenderer {
             msaa: use_msaa,
             render_mode: RenderMode::Realistic2D,
             visible_layers: visible_keys,
+            net_highlight: None,
         };
 
         if self.targets.as_ref().is_some_and(|t| t.size == (w, h))

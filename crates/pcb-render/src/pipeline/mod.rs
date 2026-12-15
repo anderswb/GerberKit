@@ -3,7 +3,7 @@
 use std::mem::size_of;
 
 use bytemuck::{Pod, Zeroable};
-use pcb_ir::{Board, FilePolarity, PointNm, Polarity};
+use pcb_ir::{Board, FilePolarity, PhysicalNetId, PhysicalNetlist, PointNm, Polarity};
 use wgpu::util::DeviceExt;
 
 use crate::camera::Camera2D;
@@ -12,6 +12,7 @@ use crate::mesh::{
     Affine2D, LayerGpuData, MeshInstance, MeshVertex, ProfileGpuData, SdfInstance,
     build_all_layers_gpu_data, build_layer_gpu_data, build_profile_gpu_data,
 };
+use crate::net_highlight::{NetHighlightGpuData, NetHighlightMesh};
 use crate::realistic::{RealisticMaterialUniform, RealisticStyle, RenderMode};
 
 mod cam_pass;
@@ -98,6 +99,8 @@ struct RenderKey {
     msaa: bool,
     render_mode: RenderMode,
     visible_layers: Vec<VisibleLayerKey>,
+    /// `(generation, per-layer visibility)` of the active net highlight, if any.
+    net_highlight: Option<(u64, Vec<bool>)>,
 }
 
 struct FrameTargets {
@@ -251,6 +254,10 @@ pub struct BoardRenderer {
     diff_layers: Vec<LayerGpuResources>,
     diff_profile_gpu: Option<ProfileGpuResources>,
     identity_mesh_instance_buffer: wgpu::Buffer,
+
+    // Single highlighted physical net (CAM X-Ray only)
+    net_highlight: Option<NetHighlightGpuData>,
+    net_highlight_gen: u64,
 }
 
 impl BoardRenderer {
@@ -939,6 +946,8 @@ impl BoardRenderer {
             diff_layers: Vec::new(),
             diff_profile_gpu: None,
             identity_mesh_instance_buffer,
+            net_highlight: None,
+            net_highlight_gen: 0,
         }
     }
 
@@ -960,8 +969,32 @@ impl BoardRenderer {
             .as_ref()
             .and_then(|p| build_profile_gpu_data(p, board.board_origin_nm))
             .map(|pg| upload_profile_gpu(device, &pg));
+        self.net_highlight = None;
         self.rendered_key = None;
         self.diff_rendered_key = None;
+    }
+
+    /// Highlight one physical net in CAM X-Ray mode (dims all other copper), or clear with `None`.
+    ///
+    /// Tessellates only the selected net's islands and plated bridges; call again after
+    /// [`Self::sync_board`] since a board resync drops the highlight geometry.
+    pub fn set_highlighted_physical_net(
+        &mut self,
+        device: &wgpu::Device,
+        board: &Board,
+        net: Option<(&PhysicalNetlist, PhysicalNetId)>,
+    ) {
+        self.net_highlight = net.and_then(|(netlist, id)| {
+            self.net_highlight_gen += 1;
+            let mesh = NetHighlightMesh::build(netlist, id, board.board_origin_nm);
+            NetHighlightGpuData::upload(device, id, &mesh, self.net_highlight_gen)
+        });
+        self.rendered_key = None;
+    }
+
+    /// Currently highlighted physical net, if any.
+    pub fn highlighted_physical_net(&self) -> Option<PhysicalNetId> {
+        self.net_highlight.as_ref().map(|h| h.net_id)
     }
 
     /// Build GPU geometry for the secondary (New / Rev B) board used in Diff Mode.

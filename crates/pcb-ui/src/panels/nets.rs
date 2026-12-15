@@ -1,6 +1,8 @@
-//! Nets & Test Points browser panel for imported IPC-D-356 / logical netlists.
+//! Unified Nets panel: extracted physical nets plus imported IPC-D-356 / logical netlists.
 
-use pcb_ir::{Board, NetKind, NetlistSourceKind, PointNm, ResolvedLayer};
+use pcb_ir::{
+    Board, NetKind, NetlistSourceKind, PhysicalNetId, PhysicalNetlist, PointNm, ResolvedLayer,
+};
 
 use crate::config::UnitsConfig;
 
@@ -13,6 +15,40 @@ pub enum NetsPanelFilter {
     All,
     Unconnected,
     Tooling,
+}
+
+/// Which net source the Nets panel lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum NetsPanelView {
+    #[default]
+    Physical,
+    Logical,
+}
+
+/// Filter chips for the physical net list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PhysicalNetsFilter {
+    #[default]
+    All,
+    Named,
+    Unnamed,
+    MultiLayer,
+}
+
+/// Persistent UI state for the physical net list.
+#[derive(Debug, Clone, Default)]
+pub struct PhysicalNetsPanelState {
+    pub view: NetsPanelView,
+    pub search: String,
+    pub filter: PhysicalNetsFilter,
+}
+
+/// Physical netlist inputs for [`show_nets_panel`].
+#[derive(Clone, Copy)]
+pub struct PhysicalNetsInput<'a> {
+    pub netlist: Option<&'a PhysicalNetlist>,
+    pub highlighted: Option<PhysicalNetId>,
+    pub extracting: bool,
 }
 
 /// Returns `true` for auto-generated EDA net names (`N123`, `Net-(...)`, `NET_123`, `$123`).
@@ -53,10 +89,214 @@ pub enum NetsPanelAction {
     FitNet(u32),
     JumpToPoint(PointNm),
     ImportNetlist,
+    HighlightPhysicalNet(PhysicalNetId),
+    FitPhysicalNet(PhysicalNetId),
+    ClearPhysicalNet,
+    ExtractPhysicalNets,
 }
 
-/// Draw the left-drawer Nets & Test Points browser for an imported IPC-D-356 / logical netlist.
+/// Draw the left-drawer Nets panel (physical nets and/or IPC-D-356 logical netlist).
+#[allow(clippy::too_many_arguments)]
 pub fn show_nets_panel(
+    ui: &mut egui::Ui,
+    board: &Board,
+    selected_net: Option<u32>,
+    search_query: &mut String,
+    filter: &mut NetsPanelFilter,
+    units: &UnitsConfig,
+    physical: PhysicalNetsInput<'_>,
+    physical_state: &mut PhysicalNetsPanelState,
+) -> Option<NetsPanelAction> {
+    let has_logical = board.netlist.is_some();
+    if has_logical {
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut physical_state.view,
+                NetsPanelView::Physical,
+                "Physical Nets",
+            );
+            ui.selectable_value(
+                &mut physical_state.view,
+                NetsPanelView::Logical,
+                "IPC-D-356",
+            );
+        });
+        ui.add_space(2.0);
+    }
+    if !has_logical || physical_state.view == NetsPanelView::Physical {
+        let mut action = show_physical_nets(ui, physical, physical_state);
+        if !has_logical {
+            ui.add_space(6.0);
+            if ui.small_button("+ Add IPC-356 Netlist...").clicked() {
+                action = Some(NetsPanelAction::ImportNetlist);
+            }
+        }
+        return action;
+    }
+    show_logical_nets(ui, board, selected_net, search_query, filter, units)
+}
+
+fn search_box(ui: &mut egui::Ui, query: &mut String, hint: &str) {
+    // Explicit high-contrast border in both Dark and Light themes
+    let search_stroke = if ui.visuals().dark_mode {
+        ui.visuals().widgets.inactive.bg_stroke
+    } else {
+        egui::Stroke::new(1.0, egui::Color32::from_gray(175))
+    };
+    let search_frame = egui::Frame::NONE
+        .fill(ui.visuals().extreme_bg_color)
+        .stroke(search_stroke)
+        .corner_radius(egui::CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(6, 3));
+    ui.add(
+        egui::TextEdit::singleline(query)
+            .frame(search_frame)
+            .hint_text(hint)
+            .desired_width(f32::INFINITY),
+    );
+}
+
+fn physical_net_name(nl: &PhysicalNetlist, idx: usize) -> String {
+    nl.nets[idx]
+        .resolved_name
+        .clone()
+        .unwrap_or_else(|| format!("Net #{}", idx + 1))
+}
+
+/// Physical (extracted copper connectivity) net list with search + filter chips.
+fn show_physical_nets(
+    ui: &mut egui::Ui,
+    input: PhysicalNetsInput<'_>,
+    state: &mut PhysicalNetsPanelState,
+) -> Option<NetsPanelAction> {
+    let mut action = None;
+    ui.horizontal(|ui| {
+        ui.strong("Physical Nets");
+        if input.highlighted.is_some() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Clear").clicked() {
+                    action = Some(NetsPanelAction::ClearPhysicalNet);
+                }
+            });
+        }
+    });
+    ui.separator();
+
+    let Some(nl) = input.netlist else {
+        if input.extracting {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak("Extracting physical nets…");
+            });
+        } else {
+            ui.weak("Physical nets have not been extracted yet.");
+            ui.add_space(4.0);
+            if ui.button("Extract Physical Nets").clicked() {
+                action = Some(NetsPanelAction::ExtractPhysicalNets);
+            }
+        }
+        return action;
+    };
+
+    let named = nl.nets.iter().filter(|n| n.resolved_name.is_some()).count();
+    ui.small(format!(
+        "{} nets · {named} named · {} islands · {} vias/drills",
+        nl.nets.len(),
+        nl.islands.len(),
+        nl.bridges.len()
+    ));
+    search_box(ui, &mut state.search, "Filter physical nets...");
+    ui.add_space(3.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::All, "All");
+        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::Named, "Named");
+        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::Unnamed, "Unnamed");
+        ui.selectable_value(
+            &mut state.filter,
+            PhysicalNetsFilter::MultiLayer,
+            "Multi-Layer",
+        );
+    });
+    ui.separator();
+
+    let q_low = state.search.trim().to_ascii_lowercase();
+    let matching: Vec<usize> = nl
+        .nets
+        .iter()
+        .enumerate()
+        .filter(|(i, n)| {
+            let pass = match state.filter {
+                PhysicalNetsFilter::All => true,
+                PhysicalNetsFilter::Named => n.resolved_name.is_some(),
+                PhysicalNetsFilter::Unnamed => n.resolved_name.is_none(),
+                PhysicalNetsFilter::MultiLayer => n.copper_layers.len() > 1,
+            };
+            pass && (q_low.is_empty()
+                || physical_net_name(nl, *i)
+                    .to_ascii_lowercase()
+                    .contains(&q_low))
+        })
+        .map(|(i, _)| i)
+        .collect();
+
+    egui::ScrollArea::vertical()
+        .id_salt("physical_nets_scroll")
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            for &idx in matching.iter().take(400) {
+                let net = &nl.nets[idx];
+                let id = net.id;
+                let is_sel = input.highlighted == Some(id);
+                ui.horizontal(|ui| {
+                    let resp = ui
+                        .selectable_label(is_sel, physical_net_name(nl, idx))
+                        .on_hover_text("Click to highlight · double-click to zoom");
+                    if resp.double_clicked() {
+                        action = Some(NetsPanelAction::FitPhysicalNet(id));
+                    } else if resp.clicked() {
+                        action = Some(if is_sel {
+                            NetsPanelAction::ClearPhysicalNet
+                        } else {
+                            NetsPanelAction::HighlightPhysicalNet(id)
+                        });
+                    }
+                    let badge_col = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "({}L/{}v)",
+                            net.copper_layers.len(),
+                            net.bridge_indices.len()
+                        ))
+                        .size(11.0)
+                        .color(badge_col),
+                    )
+                    .on_hover_text(format!(
+                        "{} copper layers, {} islands, {} vias/drills",
+                        net.copper_layers.len(),
+                        net.island_indices.len(),
+                        net.bridge_indices.len()
+                    ));
+                    if is_sel
+                        && ui
+                            .add_enabled(net.bbox.is_some(), egui::Button::new("Fit").small())
+                            .on_hover_text("Zoom viewport to fit this net")
+                            .clicked()
+                    {
+                        action = Some(NetsPanelAction::FitPhysicalNet(id));
+                    }
+                });
+            }
+            if matching.len() > 400 {
+                ui.weak(format!(
+                    "Showing 400 of {} matching nets — narrow search to see more.",
+                    matching.len()
+                ));
+            }
+        });
+    action
+}
+
+fn show_logical_nets(
     ui: &mut egui::Ui,
     board: &Board,
     selected_net: Option<u32>,
@@ -117,23 +357,7 @@ pub fn show_nets_panel(
         nl.padstacks.len()
     ));
 
-    // Search input with explicit high-contrast border in both Dark and Light themes
-    let search_stroke = if ui.visuals().dark_mode {
-        ui.visuals().widgets.inactive.bg_stroke
-    } else {
-        egui::Stroke::new(1.0, egui::Color32::from_gray(175))
-    };
-    let search_frame = egui::Frame::NONE
-        .fill(ui.visuals().extreme_bg_color)
-        .stroke(search_stroke)
-        .corner_radius(egui::CornerRadius::same(4))
-        .inner_margin(egui::Margin::symmetric(6, 3));
-    ui.add(
-        egui::TextEdit::singleline(search_query)
-            .frame(search_frame)
-            .hint_text("Filter nets or RefDes...")
-            .desired_width(f32::INFINITY),
-    );
+    search_box(ui, search_query, "Filter nets or RefDes...");
     ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
         ui.selectable_value(filter, NetsPanelFilter::Named, "Named");

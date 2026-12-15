@@ -592,6 +592,56 @@ impl LayerColorsConfig {
     }
 }
 
+/// Which logical netlist(s) to verify against when a board carries more than one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiNetlistPolicy {
+    #[default]
+    Ask,
+    Ipc356,
+    GerberX2,
+    All,
+}
+
+impl MultiNetlistPolicy {
+    pub const ALL: [Self; 4] = [Self::Ask, Self::Ipc356, Self::GerberX2, Self::All];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ask => "Ask every time",
+            Self::Ipc356 => "IPC-D-356 only",
+            Self::GerberX2 => "Gerber X2 only",
+            Self::All => "Verify all",
+        }
+    }
+}
+
+/// `[netlist]` — physical net extraction & verification preferences.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NetlistConfig {
+    pub auto_extract_on_load: bool,
+    pub touch_tolerance_um: f64,
+    pub multi_netlist_policy: MultiNetlistPolicy,
+}
+
+impl Default for NetlistConfig {
+    fn default() -> Self {
+        Self {
+            auto_extract_on_load: true,
+            touch_tolerance_um: 1.0,
+            multi_netlist_policy: MultiNetlistPolicy::Ask,
+        }
+    }
+}
+
+impl NetlistConfig {
+    /// Touching tolerance in nanometers (clamped to `0..=50 µm`).
+    pub fn touch_tolerance_nm(&self) -> i64 {
+        (self.touch_tolerance_um.clamp(0.0, 50.0) * 1_000.0).round() as i64
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentImport {
     pub label: String,
@@ -613,6 +663,7 @@ pub struct UserConfig {
     pub viewport: ViewportConfig,
     pub appearance: AppearanceConfig,
     pub layer_colors: LayerColorsConfig,
+    pub netlist: NetlistConfig,
     pub recent_imports: Vec<RecentImport>,
 }
 
@@ -626,6 +677,7 @@ impl Default for UserConfig {
             viewport: ViewportConfig::default(),
             appearance: AppearanceConfig::default(),
             layer_colors: LayerColorsConfig::default(),
+            netlist: NetlistConfig::default(),
             recent_imports: Vec::new(),
         }
     }

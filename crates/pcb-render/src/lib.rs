@@ -11,6 +11,7 @@ pub mod camera;
 pub mod diff;
 pub mod headless;
 pub mod mesh;
+pub mod net_highlight;
 pub mod pipeline;
 pub mod realistic;
 
@@ -21,6 +22,9 @@ pub use mesh::{
     Affine2D, BlockGpuData, DrawItem, DrawRun, DrawRunKind, LayerGpuData, MeshInstance, MeshVertex,
     ProfileGpuData, SdfInstance, build_all_layers_gpu_data, build_layer_gpu_data,
     build_profile_gpu_data,
+};
+pub use net_highlight::{
+    NET_HIGHLIGHT_DIM_FACTOR, NetHighlightGpuData, NetHighlightGroup, NetHighlightMesh,
 };
 pub use pipeline::BoardRenderer;
 pub use realistic::{RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};

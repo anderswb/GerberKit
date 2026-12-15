@@ -99,6 +99,7 @@ impl HeadlessUiContext {
             synced_board_gen: 0,
             synced_layer_revs: Vec::new(),
             synced_diff_board_gen: 0,
+            synced_net_highlight: None,
         });
 
         let egui_ctx = egui::Context::default();

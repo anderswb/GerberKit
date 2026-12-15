@@ -5,7 +5,7 @@ mod overlays;
 
 use std::sync::Arc;
 
-use pcb_ir::{Board, LayerDisplay, PointNm};
+use pcb_ir::{Board, LayerDisplay, PhysicalNetId, PhysicalNetlist, PointNm};
 use pcb_render::{BoardRenderer, Camera2D, DiffRenderItem, DiffStyle, RealisticStyle, RenderMode};
 
 #[allow(unused_imports)]
@@ -24,6 +24,8 @@ pub struct PcbGpuResource {
     pub synced_board_gen: u64,
     pub synced_layer_revs: Vec<u64>,
     pub synced_diff_board_gen: u64,
+    /// `(board_gen, netlist_gen, net)` currently uploaded as the GPU net highlight.
+    pub synced_net_highlight: Option<(u64, u64, PhysicalNetId)>,
 }
 
 /// Optional Diff Mode payload attached to [`BoardViewportCallback`].
@@ -47,6 +49,8 @@ pub struct BoardViewportCallback {
     pub render_mode: RenderMode,
     pub realistic_style: RealisticStyle,
     pub diff_payload: Option<DiffViewportPayload>,
+    /// `(netlist, netlist_gen, net)` to highlight in CAM X-Ray mode.
+    pub highlighted_physical_net: Option<(Arc<PhysicalNetlist>, u64, PhysicalNetId)>,
 }
 
 impl egui_wgpu::CallbackTrait for BoardViewportCallback {
@@ -68,6 +72,7 @@ impl egui_wgpu::CallbackTrait for BoardViewportCallback {
             || res.synced_layer_revs.len() != self.layer_revs.len()
         {
             res.renderer.sync_board(device, &self.board);
+            res.synced_net_highlight = None;
             res.synced_board_gen = self.board_gen;
             res.synced_layer_revs = self.layer_revs.clone();
         } else {
@@ -82,6 +87,20 @@ impl egui_wgpu::CallbackTrait for BoardViewportCallback {
                     *cur = want;
                 }
             }
+        }
+
+        let want_highlight = self
+            .highlighted_physical_net
+            .as_ref()
+            .map(|(_, gen_, id)| (self.board_gen, *gen_, *id));
+        if res.synced_net_highlight != want_highlight {
+            let net = self
+                .highlighted_physical_net
+                .as_ref()
+                .map(|(nl, _, id)| (nl.as_ref(), *id));
+            res.renderer
+                .set_highlighted_physical_net(device, &self.board, net);
+            res.synced_net_highlight = want_highlight;
         }
 
         if let Some(diff) = &self.diff_payload {
@@ -155,6 +174,7 @@ pub fn init_gpu_resource(cc: &eframe::CreationContext<'_>) -> Option<wgpu::Adapt
             synced_board_gen: 0,
             synced_layer_revs: Vec::new(),
             synced_diff_board_gen: 0,
+            synced_net_highlight: None,
         });
     Some(info)
 }

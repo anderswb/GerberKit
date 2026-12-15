@@ -933,7 +933,7 @@ fn build_trace_arc_sdf(
     Some((inst, bmin, bmax))
 }
 
-fn tessellate_polygons(
+pub(crate) fn tessellate_polygons(
     tess: &mut FillTessellator,
     polygons: &[PolygonNm],
     origin_nm: PointNm,

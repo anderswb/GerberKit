@@ -6,7 +6,8 @@ use pcb_drc::{PreflightReport, PreflightSeverity};
 use pcb_geom::{NetlistSpatialIndex, center_to_center_distance, compute_primitive_bbox};
 use pcb_ir::{
     ApertureShape, BBoxNm, Board, CapStyle, ContourSegment, LayerDisplay, LayerSpan, MountType,
-    NetKind, NetRef, PointNm, Polarity, PrimitiveKind, ResolvedLayer,
+    NetKind, NetRef, PhysicalNetId, PhysicalNetlist, PointNm, Polarity, PrimitiveKind,
+    ResolvedLayer,
 };
 
 use crate::component::resolve_component_selection;
@@ -24,6 +25,8 @@ pub enum ActiveSelection {
     Multi(Vec<(usize, usize)>),
     Net(u32),
     PreflightFinding(usize),
+    /// Extracted physical (copper-connectivity) net.
+    PhysicalNet(PhysicalNetId),
 }
 
 /// Action returned by [`show_inspector_panel`].
@@ -35,6 +38,8 @@ pub enum InspectorAction {
     CopyAll,
     CopyValue { text: String, label: String },
     AlignToSelection,
+    HighlightPhysicalNet(PhysicalNetId),
+    FitPhysicalNet(PhysicalNetId),
 }
 
 /// Draw the right-hand Feature Inspector dock with `1 / N` overlap pager, `Copy All`,
@@ -51,6 +56,7 @@ pub fn show_inspector_panel(
     active_selection: &ActiveSelection,
     preflight_report: Option<&PreflightReport>,
     netlist_index: Option<&NetlistSpatialIndex>,
+    physical_netlist: Option<&PhysicalNetlist>,
     units: &UnitsConfig,
 ) -> Option<InspectorAction> {
     let mut action = None;
@@ -118,6 +124,20 @@ pub fn show_inspector_panel(
         ActiveSelection::Net(net_idx) if overlap_stack.is_empty() => {
             show_net_selection_inspector(ui, board, net_idx, units, &mut action);
             return action;
+        }
+        ActiveSelection::PhysicalNet(id) if overlap_stack.is_empty() => {
+            if let Some(pnl) = physical_netlist {
+                super::net_stackup::show_physical_net_inspector(
+                    ui,
+                    board,
+                    pnl,
+                    id,
+                    layer_displays,
+                    units,
+                    &mut action,
+                );
+                return action;
+            }
         }
         ActiveSelection::PreflightFinding(row_idx) if overlap_stack.is_empty() => {
             if let Some(report) = preflight_report
@@ -253,6 +273,16 @@ pub fn show_inspector_panel(
 
             // ── IPC-D-356 Logical Netlist Cross-Reference ─────────────────────────
             show_ipc356_section(ui, board, layer, prim, netlist_index, units, &mut action);
+            if let Some(pnl) = physical_netlist {
+                super::net_stackup::show_primitive_physical_net_card(
+                    ui,
+                    pnl,
+                    layer,
+                    layer_idx,
+                    prim_idx,
+                    &mut action,
+                );
+            }
 
             // ── Collapsible Advanced Row (Draw order, Layer ID, Legacy %LN) ───────
             ui.add_space(8.0);
@@ -888,7 +918,7 @@ fn show_ipc356_section(
 
 // ── Reusable Inspector Layout Primitives ──────────────────────────────────────
 
-fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE
         .fill(ui.visuals().faint_bg_color)
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
@@ -900,13 +930,13 @@ fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
         });
 }
 
-fn section_eyebrow(ui: &mut egui::Ui, title: &str) {
+pub(super) fn section_eyebrow(ui: &mut egui::Ui, title: &str) {
     ui.add_space(10.0);
     ui.label(RichText::new(title).size(11.0).strong());
     ui.add_space(3.0);
 }
 
-fn kv_grid(ui: &mut egui::Ui, id: &str, add_rows: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn kv_grid(ui: &mut egui::Ui, id: &str, add_rows: impl FnOnce(&mut egui::Ui)) {
     egui::Grid::new(id)
         .num_columns(2)
         .min_col_width(78.0)
@@ -914,11 +944,16 @@ fn kv_grid(ui: &mut egui::Ui, id: &str, add_rows: impl FnOnce(&mut egui::Ui)) {
         .show(ui, add_rows);
 }
 
-fn kv_text_row(ui: &mut egui::Ui, key: &str, value: &str, action: &mut Option<InspectorAction>) {
+pub(super) fn kv_text_row(
+    ui: &mut egui::Ui,
+    key: &str,
+    value: &str,
+    action: &mut Option<InspectorAction>,
+) {
     kv_value_row(ui, key, value, value, &[], action);
 }
 
-fn kv_dim_row(
+pub(super) fn kv_dim_row(
     ui: &mut egui::Ui,
     key: &str,
     nm: i64,
@@ -937,7 +972,7 @@ fn kv_dim_row(
     );
 }
 
-fn kv_point_row(
+pub(super) fn kv_point_row(
     ui: &mut egui::Ui,
     key: &str,
     pt: PointNm,
@@ -1013,7 +1048,7 @@ fn right_click_copy_label(
     });
 }
 
-fn badge_pill(ui: &mut egui::Ui, text: &str) {
+pub(super) fn badge_pill(ui: &mut egui::Ui, text: &str) {
     egui::Frame::NONE
         .fill(ui.visuals().widgets.inactive.weak_bg_fill)
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
