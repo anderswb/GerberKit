@@ -1,6 +1,6 @@
 //! Pre-Flight Audit rule identifiers, severities, quick actions, and report data structures.
 
-use pcb_ir::PointNm;
+use pcb_ir::{PhysicalNetId, PointNm};
 use serde::{Deserialize, Serialize};
 
 /// Severity of a Pre-Flight Audit finding.
@@ -28,7 +28,7 @@ impl PreflightSeverity {
     }
 }
 
-/// Stable rule identifier for CAM Intake Pre-Flight checks (`PF001`–`PF020`).
+/// Stable rule identifier for CAM Intake Pre-Flight checks (`PF001`–`PF023`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum PreflightRuleId {
     PF001MissingOutline,
@@ -51,11 +51,14 @@ pub enum PreflightRuleId {
     PF018UnclassifiedLayer,
     PF019LegacyNegativeImagePolarity,
     PF020MisalignedNetlist,
+    PF021NetlistOpen,
+    PF022NetlistShort,
+    PF023UnmatchedNetlistPad,
 }
 
 impl PreflightRuleId {
-    /// All 20 canonical Pre-Flight rules in order (`PF001`–`PF020`).
-    pub const ALL: [Self; 20] = [
+    /// All 23 canonical Pre-Flight rules in order (`PF001`–`PF023`).
+    pub const ALL: [Self; 23] = [
         Self::PF001MissingOutline,
         Self::PF002UnclosedOutline,
         Self::PF003DrillRegistrationMismatch,
@@ -76,6 +79,9 @@ impl PreflightRuleId {
         Self::PF018UnclassifiedLayer,
         Self::PF019LegacyNegativeImagePolarity,
         Self::PF020MisalignedNetlist,
+        Self::PF021NetlistOpen,
+        Self::PF022NetlistShort,
+        Self::PF023UnmatchedNetlistPad,
     ];
 
     /// Canonical short rule code (e.g. `"PF003"`).
@@ -101,10 +107,13 @@ impl PreflightRuleId {
             Self::PF018UnclassifiedLayer => "PF018",
             Self::PF019LegacyNegativeImagePolarity => "PF019",
             Self::PF020MisalignedNetlist => "PF020",
+            Self::PF021NetlistOpen => "PF021",
+            Self::PF022NetlistShort => "PF022",
+            Self::PF023UnmatchedNetlistPad => "PF023",
         }
     }
 
-    /// Short human-readable check name for the expandable 20-check checklist.
+    /// Short human-readable check name for the expandable Pre-Flight checklist.
     pub const fn check_name(self) -> &'static str {
         match self {
             Self::PF001MissingOutline => "Board outline present",
@@ -127,6 +136,9 @@ impl PreflightRuleId {
             Self::PF018UnclassifiedLayer => "All layers classified",
             Self::PF019LegacyNegativeImagePolarity => "Modern positive image polarity",
             Self::PF020MisalignedNetlist => "IPC-D-356 netlist alignment",
+            Self::PF021NetlistOpen => "Netlist open (disconnected net)",
+            Self::PF022NetlistShort => "Netlist short (bridged nets)",
+            Self::PF023UnmatchedNetlistPad => "Unmatched netlist pad",
         }
     }
 
@@ -189,6 +201,13 @@ impl PreflightRuleId {
             Self::PF020MisalignedNetlist => {
                 "The IPC-D-356 netlist test points do not align cleanly with the board outline."
             }
+            Self::PF021NetlistOpen => {
+                "A logical net is split across two or more disconnected copper islands."
+            }
+            Self::PF022NetlistShort => {
+                "Copper physically connects two or more nets that should be separate."
+            }
+            Self::PF023UnmatchedNetlistPad => "A netlist pad does not land on any copper feature.",
         }
     }
 
@@ -255,6 +274,15 @@ impl PreflightRuleId {
             Self::PF020MisalignedNetlist => {
                 "A misaligned IPC-D-356 netlist will cause false opens/shorts during electrical flying-probe testing."
             }
+            Self::PF021NetlistOpen => {
+                "An open means pins that should be connected are not, so the board will fail electrical test or not work."
+            }
+            Self::PF022NetlistShort => {
+                "A short connects signals that must stay separate, which can damage parts or make the board unusable."
+            }
+            Self::PF023UnmatchedNetlistPad => {
+                "A pad with no copper underneath suggests missing copper, a stale netlist, or a registration offset."
+            }
         }
     }
 }
@@ -280,6 +308,9 @@ pub struct PreflightFinding {
     pub location_nm: Option<PointNm>,
     /// Optional `(layer_idx, prim_idx)` pairs highlighted on the canvas when selected.
     pub affected_features: Vec<(usize, usize)>,
+    /// Physical nets involved in a netlist verification finding (`PF021`/`PF022`), highlighted when selected.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub physical_nets: Vec<PhysicalNetId>,
     pub quick_action: Option<PreflightQuickAction>,
 }
 

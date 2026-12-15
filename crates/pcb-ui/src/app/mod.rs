@@ -1439,6 +1439,7 @@ impl GerberKitApp {
                     file: drill_file,
                     location_nm: Some(center),
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(pcb_drc::PreflightQuickAction::OpenExcellonFormatOverride {
                         layer_idx: nc_drill_idx,
                     }),
@@ -1452,6 +1453,7 @@ impl GerberKitApp {
                     file: top_file.clone(),
                     location_nm: Some(PointNm::new(center.x + 12_000_000, center.y + 8_000_000)),
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(pcb_drc::PreflightQuickAction::FocusLayer {
                         layer_idx: top_cu_idx,
                     }),
@@ -1465,6 +1467,7 @@ impl GerberKitApp {
                     file: top_file,
                     location_nm: Some(PointNm::new(center.x - 5_000_000, center.y - 4_000_000)),
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(pcb_drc::PreflightQuickAction::FocusLayer {
                         layer_idx: top_cu_idx,
                     }),

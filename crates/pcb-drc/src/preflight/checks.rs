@@ -62,6 +62,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
             file: None,
             location_nm: None,
             affected_features: Vec::new(),
+            physical_nets: Vec::new(),
             quick_action: None,
         });
     }
@@ -103,6 +104,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
             file,
             location_nm,
             affected_features: Vec::new(),
+            physical_nets: Vec::new(),
             quick_action: outline_idx
                 .map(|layer_idx| PreflightQuickAction::FocusLayer { layer_idx }),
         });
@@ -186,6 +188,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                     file: Some(layer.source_filename.clone()),
                     location_nm: Some(db.center()),
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(quick_action),
                 });
             }
@@ -232,6 +235,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                     file: Some(layer.source_filename.clone()),
                     location_nm: Some(corner),
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx: li }),
                 });
             }
@@ -270,6 +274,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: first_layer.map(|i| board.layers[i].source_filename.clone()),
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: first_layer
                     .map(|layer_idx| PreflightQuickAction::FocusLayer { layer_idx }),
             });
@@ -291,6 +296,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                     file: Some(layer.source_filename.clone()),
                     location_nm: None,
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx: li }),
                 });
             }
@@ -346,6 +352,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: None,
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: None,
             });
         }
@@ -359,6 +366,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: None,
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: None,
             });
         }
@@ -388,6 +396,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: None,
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: None,
             });
         }
@@ -414,6 +423,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(file.to_owned()),
                 location_nm: loc,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: layer_idx
                     .map(|layer_idx| PreflightQuickAction::FocusLayer { layer_idx }),
             });
@@ -452,6 +462,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(file.to_owned()),
                 location_nm: loc,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: layer_idx
                     .map(|layer_idx| PreflightQuickAction::FocusLayer { layer_idx }),
             });
@@ -490,6 +501,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(file.to_owned()),
                 location_nm: loc,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: layer_idx
                     .map(|layer_idx| PreflightQuickAction::FocusLayer { layer_idx }),
             });
@@ -562,6 +574,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                     file: Some(board.layers[first_idx].source_filename.clone()),
                     location_nm: None,
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(PreflightQuickAction::FocusLayer {
                         layer_idx: first_idx,
                     }),
@@ -584,6 +597,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(layer.source_filename.clone()),
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx: li }),
             });
         }
@@ -608,6 +622,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(file.to_owned()),
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: layer_idx
                     .map(|layer_idx| PreflightQuickAction::FocusLayer { layer_idx }),
             });
@@ -657,6 +672,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(layer.source_filename.clone()),
                 location_nm: first_loc,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx: li }),
             });
         }
@@ -699,6 +715,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(file.to_owned()),
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action,
             });
         }
@@ -717,6 +734,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                     file: Some(layer.source_filename.clone()),
                     location_nm: None,
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx: li }),
                 });
             }
@@ -735,6 +753,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 file: Some(layer.source_filename.clone()),
                 location_nm: None,
                 affected_features: Vec::new(),
+                physical_nets: Vec::new(),
                 quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx: li }),
             });
         }
@@ -796,6 +815,7 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                     file: Some(nl.source_filename.clone()),
                     location_nm: None,
                     affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: None,
                 });
             }
@@ -1146,6 +1166,7 @@ fn detect_painted_pads_in_layer(
             file: Some(layer.source_filename.clone()),
             location_nm: Some(cluster_bbox.center()),
             affected_features,
+            physical_nets: Vec::new(),
             quick_action: Some(PreflightQuickAction::FocusLayer { layer_idx }),
         });
     }

@@ -337,3 +337,279 @@ fn cancellation_returns_cancelled() {
     );
     assert!(matches!(res, Err(ExtractionError::Cancelled)));
 }
+
+// ---------------------------------------------------------------------------
+// Verification (PF021–PF023)
+// ---------------------------------------------------------------------------
+
+mod verification {
+    use pcb_ir::{
+        FeatureMeta, LogicalNet, LogicalNetlist, NetKind, NetRef, NetlistPadPoint, NetlistPadShape,
+        NetlistPadstack, ResolvedLayer,
+    };
+
+    use super::*;
+    use crate::{PreflightFinding, PreflightRuleId, PreflightSeverity};
+
+    fn rect(x0: i64, x1: i64) -> Primitive {
+        rect_region(Polarity::Dark, x0, -MM, x1, MM)
+    }
+
+    fn tagged(board: &mut Board, mut prim: Primitive, nets: NetRef) -> Primitive {
+        prim.meta_id = board.meta.insert(FeatureMeta {
+            nets,
+            ..FeatureMeta::default()
+        });
+        prim
+    }
+
+    fn named(board: &mut Board, names: &[&str]) -> NetRef {
+        NetRef::Nets(
+            names
+                .iter()
+                .map(|n| board.interner.intern(n))
+                .collect::<Vec<_>>()
+                .into(),
+        )
+    }
+
+    /// Attach an IPC-D-356 netlist with top-side pads `(net_name, x)`; `"N/C"` is unconnected.
+    fn ipc(board: &mut Board, pads: &[(&str, i64)]) {
+        let mut nl = LogicalNetlist::default();
+        let mut names: Vec<&str> = Vec::new();
+        for &(name, x) in pads {
+            let net_idx = match names.iter().position(|n| *n == name && name != "N/C") {
+                Some(i) => i,
+                None => {
+                    names.push(name);
+                    nl.nets.push(LogicalNet {
+                        name: board.interner.intern(name),
+                        file_name: None,
+                        alias_key: None,
+                        net_class: None,
+                        kind: if name == "N/C" {
+                            NetKind::Unconnected
+                        } else {
+                            NetKind::Named
+                        },
+                        padstack_indices: Vec::new(),
+                        possibly_truncated: false,
+                        tail_truncated: false,
+                    });
+                    names.len() - 1
+                }
+            };
+            nl.nets[net_idx]
+                .padstack_indices
+                .push(nl.padstacks.len() as u32);
+            nl.padstacks.push(NetlistPadstack {
+                net_idx: net_idx as u32,
+                component: None,
+                pin: None,
+                is_via: false,
+                is_midpoint: false,
+                position_nm: p(x, 0),
+                hole: None,
+                span: None,
+                points: vec![NetlistPadPoint {
+                    resolved_layer: ResolvedLayer::Top,
+                    pad_shape: NetlistPadShape::Circle {
+                        diameter_nm: 500_000,
+                    },
+                    rotation_udeg: None,
+                    rotation_sense_known: true,
+                    solder_mask_open: None,
+                    format_meta_idx: None,
+                }]
+                .into(),
+                feature_refs: Default::default(),
+            });
+        }
+        board.netlist = Some(nl);
+    }
+
+    /// Two isolated top-copper rects at x=0..2 mm and x=10..12 mm.
+    fn two_islands() -> Board {
+        let mut b = Board::new("t");
+        copper(&mut b, 1, 1, vec![rect(0, 2 * MM), rect(10 * MM, 12 * MM)]);
+        b
+    }
+
+    /// One continuous top-copper rect spanning x=0..12 mm.
+    fn one_island() -> Board {
+        let mut b = Board::new("t");
+        copper(&mut b, 1, 1, vec![rect(0, 12 * MM)]);
+        b
+    }
+
+    fn verify(b: &Board, target: NetlistVerifyTarget, misaligned: bool) -> Vec<PreflightFinding> {
+        verify_netlists(b, &run(b), target, misaligned)
+    }
+
+    fn rules(fs: &[PreflightFinding]) -> Vec<PreflightRuleId> {
+        fs.iter().map(|f| f.rule_id).collect()
+    }
+
+    #[test]
+    fn ipc_clean_board_has_no_findings() {
+        let mut b = two_islands();
+        ipc(&mut b, &[("GND", MM), ("VCC", 11 * MM)]);
+        assert!(verify(&b, NetlistVerifyTarget::Auto, false).is_empty());
+    }
+
+    #[test]
+    fn ipc_open_reports_pf021() {
+        let mut b = two_islands();
+        ipc(&mut b, &[("GND", MM), ("GND", 11 * MM)]);
+        let fs = verify(&b, NetlistVerifyTarget::Ipc356Only, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF021NetlistOpen]);
+        assert_eq!(fs[0].severity, PreflightSeverity::Error);
+        assert_eq!(fs[0].physical_nets.len(), 2);
+        assert!(fs[0].detail.contains("GND") && fs[0].detail.contains("IPC-D-356"));
+    }
+
+    #[test]
+    fn ipc_short_reports_pf022() {
+        let mut b = one_island();
+        ipc(&mut b, &[("GND", MM), ("VCC", 11 * MM)]);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+        assert_eq!(fs[0].physical_nets.len(), 1);
+        assert!(fs[0].title.contains("GND") && fs[0].title.contains("VCC"));
+    }
+
+    #[test]
+    fn ipc_nc_pad_shorted_to_gnd_reports_pf022() {
+        let mut b = one_island();
+        ipc(&mut b, &[("GND", MM), ("N/C", 11 * MM)]);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+        assert!(fs[0].title.contains("N/C"));
+    }
+
+    #[test]
+    fn ipc_isolated_nc_pad_is_clean() {
+        let mut b = two_islands();
+        ipc(&mut b, &[("GND", MM), ("N/C", 11 * MM)]);
+        assert!(verify(&b, NetlistVerifyTarget::Auto, false).is_empty());
+    }
+
+    #[test]
+    fn ipc_pad_off_copper_reports_pf023_or_summary() {
+        let mut b = two_islands();
+        ipc(&mut b, &[("GND", MM), ("VCC", 50 * MM), ("SIG", 60 * MM)]);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(
+            rules(&fs),
+            vec![PreflightRuleId::PF023UnmatchedNetlistPad; 2]
+        );
+        assert!(fs.iter().all(|f| f.severity == PreflightSeverity::Warning));
+
+        let fs = verify(&b, NetlistVerifyTarget::Auto, true);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF023UnmatchedNetlistPad]);
+        assert_eq!(fs[0].severity, PreflightSeverity::Info);
+    }
+
+    #[test]
+    fn ipc_pad_radius_fallback_matches_near_copper() {
+        let mut b = two_islands();
+        // Pad center 0.1 mm off the island edge, within its 0.25 mm radius.
+        ipc(&mut b, &[("GND", 2 * MM + 100_000)]);
+        assert!(verify(&b, NetlistVerifyTarget::Auto, false).is_empty());
+    }
+
+    #[test]
+    fn x2_open_reports_pf021() {
+        let mut b = Board::new("t");
+        let gnd = named(&mut b, &["GND"]);
+        let prims = vec![
+            tagged(&mut b, rect(0, 2 * MM), gnd.clone()),
+            tagged(&mut b, rect(10 * MM, 12 * MM), gnd),
+        ];
+        copper(&mut b, 1, 1, prims);
+        let fs = verify(&b, NetlistVerifyTarget::GerberX2Only, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF021NetlistOpen]);
+        assert_eq!(fs[0].affected_features.len(), 2);
+        assert!(fs[0].detail.contains("Gerber X2"));
+    }
+
+    #[test]
+    fn x2_short_reports_pf022() {
+        let mut b = Board::new("t");
+        let gnd = named(&mut b, &["GND"]);
+        let vcc = named(&mut b, &["VCC"]);
+        let prims = vec![
+            tagged(&mut b, rect(0, 6 * MM), gnd),
+            tagged(&mut b, rect(5 * MM, 12 * MM), vcc),
+        ];
+        copper(&mut b, 1, 1, prims);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+        assert!(fs[0].title.contains("GND") && fs[0].title.contains("VCC"));
+    }
+
+    #[test]
+    fn x2_no_connect_short_reports_pf022() {
+        let mut b = Board::new("t");
+        let gnd = named(&mut b, &["GND"]);
+        let prims = vec![
+            tagged(&mut b, rect(0, 6 * MM), gnd),
+            tagged(&mut b, rect(5 * MM, 12 * MM), NetRef::NoConnect),
+        ];
+        copper(&mut b, 1, 1, prims);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+        assert!(fs[0].title.contains("N/C"));
+    }
+
+    #[test]
+    fn x2_net_tie_is_not_a_short() {
+        let mut b = Board::new("t");
+        let gnd = named(&mut b, &["GND"]);
+        let agnd = named(&mut b, &["AGND"]);
+        let tie = named(&mut b, &["GND", "AGND"]);
+        let prims = vec![
+            tagged(&mut b, rect(0, 4 * MM), gnd),
+            tagged(&mut b, rect(8 * MM, 12 * MM), agnd),
+            tagged(&mut b, rect(3 * MM, 9 * MM), tie),
+        ];
+        copper(&mut b, 1, 1, prims);
+        assert!(verify(&b, NetlistVerifyTarget::Auto, false).is_empty());
+    }
+
+    #[test]
+    fn detects_both_sources_and_all_runs_both() {
+        let mut b = Board::new("t");
+        let gnd = named(&mut b, &["GND"]);
+        let prims = vec![
+            tagged(&mut b, rect(0, 2 * MM), gnd.clone()),
+            tagged(&mut b, rect(10 * MM, 12 * MM), gnd),
+        ];
+        copper(&mut b, 1, 1, prims);
+        ipc(&mut b, &[("GND", MM), ("GND", 11 * MM)]);
+
+        let detected = detect_logical_sources(&b);
+        assert_eq!(
+            detected,
+            vec![
+                DetectedNetlistSource {
+                    source: LogicalNetlistSource::Ipc356,
+                    net_count: 1
+                },
+                DetectedNetlistSource {
+                    source: LogicalNetlistSource::GerberX2,
+                    net_count: 1
+                },
+            ]
+        );
+
+        let all = verify(&b, NetlistVerifyTarget::All, false);
+        assert_eq!(all.len(), 2);
+        assert!(all[0].title.starts_with("[IPC-D-356]"));
+        assert!(all[1].title.starts_with("[Gerber X2]"));
+
+        let auto = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(auto.len(), 1);
+        assert!(!auto[0].title.starts_with('['));
+    }
+}

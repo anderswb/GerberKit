@@ -7,7 +7,9 @@ pub mod netlist;
 pub mod preflight;
 
 pub use netlist::{
-    ExtractionConfig, ExtractionError, ExtractionProgress, extract_physical_netlist,
+    DetectedNetlistSource, ExtractionConfig, ExtractionError, ExtractionProgress,
+    LogicalNetlistSource, NetlistVerifyTarget, detect_logical_sources, extract_physical_netlist,
+    verify_netlists,
 };
 pub use preflight::{
     PreflightFinding, PreflightQuickAction, PreflightReport, PreflightRuleId, PreflightSeverity,
