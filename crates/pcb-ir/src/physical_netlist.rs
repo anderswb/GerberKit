@@ -50,6 +50,10 @@ pub struct PhysicalNet {
     pub bridge_indices: Vec<u32>,
     /// Sorted, deduplicated 1-based copper layer indices touched by this net.
     pub copper_layers: Vec<u16>,
+    /// Sorted, deduplicated 1-based copper layers carrying active copper (traces, pours,
+    /// SMD/component pads, outer THT pins), excluding pass-through-only via pad layers.
+    #[serde(default)]
+    pub routed_layers: Vec<u16>,
     pub bbox: Option<BBoxNm>,
 }
 

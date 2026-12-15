@@ -9,9 +9,9 @@ use pcb_geom::{
     point_in_polygon, polygon_bbox, segment_to_segment_closest,
 };
 use pcb_ir::{
-    BBoxNm, Board, ContourSegment, CopperIsland, FilePolarity, LayerRole, LayerSpan, NetRef,
-    PhysicalNet, PhysicalNetId, PhysicalNetlist, PointNm, Polarity, PolygonNm, PrimitiveKind,
-    ResolvedLayer, ViaBridge,
+    AperFunction, BBoxNm, Board, ContourSegment, CopperIsland, FilePolarity, LayerRole, LayerSpan,
+    NetRef, PhysicalNet, PhysicalNetId, PhysicalNetlist, PointNm, Polarity, PolygonNm,
+    PrimitiveKind, ResolvedLayer, ViaBridge,
 };
 use rayon::prelude::*;
 use rstar::{AABB, RTree, primitives::GeomWithData, primitives::Rectangle};
@@ -364,6 +364,7 @@ where
     // one chordal tolerance, so allow it on top of the touching tolerance.
     let bridge_tol = touch_tol + arc_tol;
     let mut bridge_touches: Vec<bool> = vec![false; plated.len()];
+    let mut island_bridges: Vec<Vec<usize>> = vec![Vec::new(); n_isl];
     for (b, cand) in plated.iter().enumerate() {
         let Some((from, to)) = bridges_spans[b] else {
             continue;
@@ -387,6 +388,7 @@ where
                 {
                     uf.union(n_isl + b, e.data);
                     bridge_touches[b] = true;
+                    island_bridges[e.data].push(b);
                 }
             }
         }
@@ -406,6 +408,12 @@ where
             groups.entry(root).or_default().1.push(b as u32);
         }
     }
+
+    let island_active: Vec<bool> = (0..n_isl)
+        .into_par_iter()
+        .map(|i| island_is_active(board, &islands[i], &island_bridges[i], &plated, max_copper))
+        .collect();
+    check_cancel()?;
 
     let bridges: Vec<ViaBridge> = plated
         .into_iter()
@@ -431,6 +439,11 @@ where
                 .iter()
                 .map(|&i| islands[i as usize].copper_layer_index)
                 .collect();
+            let routed_layers: BTreeSet<u16> = island_indices
+                .iter()
+                .filter(|&&i| island_active[i as usize])
+                .map(|&i| islands[i as usize].copper_layer_index)
+                .collect();
             let bbox = island_indices
                 .iter()
                 .map(|&i| islands[i as usize].bbox)
@@ -441,6 +454,7 @@ where
                 island_indices,
                 bridge_indices,
                 copper_layers: copper_layers.into_iter().collect(),
+                routed_layers: routed_layers.into_iter().collect(),
                 bbox,
             }
         })
@@ -612,6 +626,73 @@ fn map_source_primitives(
             }
         }
     }
+}
+
+/// Minimum plated hole diameter treated as a through-hole component lead (0.5 mm).
+const THT_PIN_MIN_DIAMETER_NM: i64 = 500_000;
+
+/// `true` if `island` carries active copper (traces, pours, SMD/component pads, outer THT
+/// pins); `false` if it is only a pass-through (non-functional) pad on plated via bridges.
+fn island_is_active(
+    board: &Board,
+    island: &CopperIsland,
+    touching: &[usize],
+    plated: &[PlatedCandidate],
+    max_copper: u16,
+) -> bool {
+    if island.source_primitives.is_empty() || touching.is_empty() {
+        return true;
+    }
+    let layer = &board.layers[island.layer_idx];
+    let active_fn = |f: Option<AperFunction>| {
+        matches!(
+            f,
+            Some(
+                AperFunction::ComponentPad
+                    | AperFunction::SmdPadCuDef
+                    | AperFunction::SmdPadSmDef
+                    | AperFunction::ThermalReliefPad
+                    | AperFunction::HeatsinkPad
+            )
+        )
+    };
+    let has_active_prim = island.source_primitives.iter().any(|&p| {
+        let Some(prim) = layer.primitives.get(p as usize) else {
+            return false;
+        };
+        match &prim.kind {
+            PrimitiveKind::Flash { aperture_id, .. } => {
+                active_fn(board.meta.get(prim.meta_id).aper_function)
+                    || layer
+                        .apertures
+                        .get(aperture_id.0 as usize)
+                        .is_some_and(|ap| active_fn(board.meta.get(ap.meta_id).aper_function))
+            }
+            _ => true,
+        }
+    });
+    if has_active_prim {
+        return true;
+    }
+    let outer = island.copper_layer_index == 1 || island.copper_layer_index == max_copper;
+    if !outer {
+        return false;
+    }
+    if touching
+        .iter()
+        .any(|&b| plated[b].diameter_nm >= THT_PIN_MIN_DIAMETER_NM)
+    {
+        return true;
+    }
+    board.netlist.as_ref().is_some_and(|logical| {
+        logical.padstacks.iter().any(|pad| {
+            if pad.is_via {
+                return false;
+            }
+            let pos = logical.registered_position(pad);
+            island.bbox.contains_point(pos) && point_in_polygon(pos, &island.polygon)
+        })
+    })
 }
 
 /// Populate `resolved_name` where exactly one logical net name maps to a physical net and

@@ -15,6 +15,36 @@ use crate::widgets::secondary_text_color;
 const VIA_ACCENT: Color32 = Color32::from_rgb(255, 244, 158);
 const MAX_SPAN_BARS: usize = 12;
 
+/// Layers with active copper, falling back to all touched layers for older netlists.
+fn active_layers(net: &PhysicalNet) -> &[u16] {
+    if net.routed_layers.is_empty() {
+        &net.copper_layers
+    } else {
+        &net.routed_layers
+    }
+}
+
+/// Compress sorted layer indices into `L2–L7, L9` style runs.
+fn format_layer_runs(layers: &[u16]) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < layers.len() {
+        let start = layers[i];
+        let mut end = start;
+        while i + 1 < layers.len() && layers[i + 1] == end + 1 {
+            i += 1;
+            end = layers[i];
+        }
+        out.push(if end > start {
+            format!("L{start}–L{end}")
+        } else {
+            format!("L{start}")
+        });
+        i += 1;
+    }
+    out.join(", ")
+}
+
 fn net_label(net: &PhysicalNet) -> String {
     net.resolved_name
         .clone()
@@ -82,12 +112,18 @@ pub(super) fn show_physical_net_inspector(
     let name = net_label(net);
     let islands = net.island_indices.len();
     let bridges = net.bridge_indices.len();
-    let layers_str = net
-        .copper_layers
+    let routed = active_layers(net);
+    let layers_str = routed
         .iter()
         .map(|l| format!("L{l}"))
         .collect::<Vec<_>>()
         .join(", ");
+    let via_pad_layers: Vec<u16> = net
+        .copper_layers
+        .iter()
+        .copied()
+        .filter(|l| !routed.contains(l))
+        .collect();
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -129,6 +165,13 @@ pub(super) fn show_physical_net_inspector(
                     kv_text_row(ui, "Vias/Drills", &bridges.to_string(), action);
                     if !layers_str.is_empty() {
                         kv_text_row(ui, "Layers", &layers_str, action);
+                    }
+                    if !via_pad_layers.is_empty() {
+                        let muted = secondary_text_color(ui.visuals().dark_mode);
+                        ui.colored_label(muted, "Via pads");
+                        ui.colored_label(muted, format_layer_runs(&via_pad_layers))
+                            .on_hover_text("Layers with only pass-through via pads (no routing)");
+                        ui.end_row();
                     }
                     if let Some(bb) = net.bbox {
                         kv_point_row(ui, "BBox Min", bb.min, units, action);
@@ -193,6 +236,8 @@ pub(super) fn paint_net_stackup(
     let bar_left = rect.left() + label_w;
     let bar_right = rect.right() - 2.0;
     let row_center = |l: u16| rect.top() + 2.0 + row_h * (f32::from(l) - 0.5);
+    let routed = active_layers(net);
+    let is_pad_only = |l: u16| net.copper_layers.contains(&l) && !routed.contains(&l);
 
     for l in 1..=n_layers {
         let cy = row_center(l);
@@ -203,8 +248,7 @@ pub(super) fn paint_net_stackup(
             egui::FontId::monospace(11.0),
             label_col,
         );
-        let touched = net.copper_layers.contains(&l);
-        let fill = if touched {
+        let fill = if routed.contains(&l) {
             colors.get(&l).copied().unwrap_or(VIA_ACCENT)
         } else {
             muted
@@ -231,12 +275,53 @@ pub(super) fn paint_net_stackup(
             Stroke::new(1.0, Color32::from_black_alpha(140)),
             egui::StrokeKind::Outside,
         );
+        for l in from.max(1)..=to.min(n_layers) {
+            if !is_pad_only(l) {
+                continue;
+            }
+            let collar =
+                egui::Rect::from_center_size(egui::pos2(x, row_center(l)), egui::vec2(11.0, 6.0));
+            painter.rect_filled(
+                collar,
+                CornerRadius::same(2),
+                colors.get(&l).copied().unwrap_or(VIA_ACCENT),
+            );
+            painter.rect_stroke(
+                collar,
+                CornerRadius::same(2),
+                Stroke::new(1.0, Color32::from_black_alpha(120)),
+                egui::StrokeKind::Outside,
+            );
+        }
         tip.push(format!("L{from}–L{to}: {count}"));
     }
     if spans.len() > MAX_SPAN_BARS {
         tip.push(format!("+{} more spans", spans.len() - MAX_SPAN_BARS));
     }
+    let hovered_layer = resp
+        .hover_pos()
+        .filter(|p| rect.contains(*p))
+        .map(|p| ((p.y - rect.top() - 2.0) / row_h).floor() as i32 + 1)
+        .filter(|&l| l >= 1 && l <= i32::from(n_layers))
+        .map(|l| l as u16);
+    let mut text = String::new();
+    if let Some(l) = hovered_layer {
+        let status = if routed.contains(&l) {
+            "Active copper"
+        } else if is_pad_only(l) {
+            "Via pad only (no routing)"
+        } else {
+            "Not used"
+        };
+        text.push_str(&format!("L{l} — {status}"));
+    }
     if !tip.is_empty() {
-        resp.on_hover_text(format!("Via / PTH spans\n{}", tip.join("\n")));
+        if !text.is_empty() {
+            text.push_str("\n\n");
+        }
+        text.push_str(&format!("Via / PTH spans\n{}", tip.join("\n")));
+    }
+    if !text.is_empty() {
+        resp.on_hover_text(text);
     }
 }

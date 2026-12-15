@@ -1,9 +1,9 @@
 use std::sync::atomic::AtomicBool;
 
 use pcb_ir::{
-    Board, CapStyle, Contour, ContourSegment, CopperSide, DrillLayerKind, Layer, LayerId,
-    LayerRole, LayerSpan, MetaId, PhysicalNetId, PhysicalNetlist, PointNm, Polarity, Primitive,
-    PrimitiveKind,
+    ApertureDef, ApertureId, ApertureShape, ApertureTransform, Board, CapStyle, Contour,
+    ContourSegment, CopperSide, DrillLayerKind, Layer, LayerId, LayerRole, LayerSpan, MetaId,
+    PhysicalNetId, PhysicalNetlist, PointNm, Polarity, Primitive, PrimitiveKind,
 };
 
 use super::*;
@@ -250,6 +250,55 @@ fn four_layer_with(drills: Vec<Primitive>) -> Board {
 fn layers_of_bridge(nl: &PhysicalNetlist) -> Vec<u16> {
     let net = nl.bridge_to_net[0].expect("bridge connected");
     nl.nets[net.0 as usize].copper_layers.clone()
+}
+
+fn via_pad_board(drill_d: i64) -> Board {
+    let mut b = Board::new("via_pads");
+    for k in 1..=4u16 {
+        let mut prims = vec![prim(
+            Polarity::Dark,
+            PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: p(0, 0),
+                transform: ApertureTransform::default(),
+            },
+        )];
+        if k == 1 || (k == 4 && drill_d < 500_000) {
+            prims.push(trace(p(0, 0), p(5 * MM, 0), 200_000));
+        }
+        copper(&mut b, k, 4, prims);
+        b.layers.last_mut().unwrap().apertures.push(ApertureDef {
+            id: ApertureId(0),
+            d_code: 10,
+            shape: ApertureShape::Circle {
+                diameter_nm: drill_d + 300_000,
+                hole_diameter_nm: None,
+            },
+            meta_id: MetaId::NONE,
+        });
+    }
+    drill_layer(
+        &mut b,
+        true,
+        vec![drill(p(0, 0), drill_d, true, LayerSpan::ThroughHole, false)],
+    );
+    b
+}
+
+#[test]
+fn via_pads_on_inner_layers_are_not_routed() {
+    let nl = run(&via_pad_board(300_000));
+    assert_eq!(nl.nets.len(), 1);
+    assert_eq!(nl.nets[0].copper_layers, vec![1, 2, 3, 4]);
+    assert_eq!(nl.nets[0].routed_layers, vec![1, 4]);
+}
+
+#[test]
+fn outer_tht_pin_counts_as_routed() {
+    let nl = run(&via_pad_board(800_000));
+    assert_eq!(nl.nets.len(), 1);
+    assert_eq!(nl.nets[0].copper_layers, vec![1, 2, 3, 4]);
+    assert_eq!(nl.nets[0].routed_layers, vec![1, 4]);
 }
 
 #[test]

@@ -229,7 +229,13 @@ fn show_physical_nets(
                 PhysicalNetsFilter::All => true,
                 PhysicalNetsFilter::Named => n.resolved_name.is_some(),
                 PhysicalNetsFilter::Unnamed => n.resolved_name.is_none(),
-                PhysicalNetsFilter::MultiLayer => n.copper_layers.len() > 1,
+                PhysicalNetsFilter::MultiLayer => {
+                    if n.routed_layers.is_empty() {
+                        n.copper_layers.len() >= 2
+                    } else {
+                        n.routed_layers.len() >= 2
+                    }
+                }
             };
             pass && (q_low.is_empty()
                 || physical_net_name(nl, *i)

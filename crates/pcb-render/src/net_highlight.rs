@@ -174,6 +174,7 @@ mod tests {
                 island_indices: vec![0, 1, 2],
                 bridge_indices: vec![0],
                 copper_layers: vec![1, 2],
+                routed_layers: vec![1, 2],
                 bbox: None,
             }],
             islands: vec![
