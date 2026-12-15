@@ -1713,6 +1713,7 @@ impl GerberKitApp {
         }
 
         // Settings dialog modal (Edit -> Settings... / Ctrl+,)
+        let touch_tol_before = self.config.netlist.touch_tolerance_um;
         let settings_outcome = show_settings_dialog(
             &ctx,
             &mut self.settings_dialog,
@@ -1724,6 +1725,9 @@ impl GerberKitApp {
         }
         if settings_outcome.saved {
             let _ = self.config.save();
+            if self.config.netlist.touch_tolerance_um != touch_tol_before && self.board.is_some() {
+                self.reextract_physical_nets(&ctx);
+            }
         }
         if settings_outcome.apply_layer_colors_to_board {
             self.apply_layer_colors_to_loaded_board(settings_outcome.saved);
@@ -1834,6 +1838,7 @@ impl GerberKitApp {
         self.show_welcome_modal(&ctx);
         self.show_shortcuts_modal(&ctx);
         self.show_about_modal(&ctx);
+        self.show_netlist_verify_modal(&ctx);
 
         let active_now = self.camera != camera_before || self.pending_import.is_some();
         if self.last_frame_was_active && active_now && dt_ms > 0.1 && dt_ms < 500.0 {

@@ -6,6 +6,7 @@ mod inspector;
 mod layer_transform;
 mod layers;
 mod net_stackup;
+mod netlist_modal;
 mod nets;
 mod palette;
 mod preflight;
@@ -28,6 +29,7 @@ pub use layers::{
     LayerGroup, LayerPanelAction, LayerPreset, apply_layer_preset, format_drill_span_label,
     layer_preset_available, show_layers_panel,
 };
+pub(crate) use netlist_modal::{NetlistModalAction, NetlistModalState, show_netlist_modal};
 pub use nets::{
     NetsPanelAction, NetsPanelFilter, PhysicalNetsInput, PhysicalNetsPanelState, show_nets_panel,
 };

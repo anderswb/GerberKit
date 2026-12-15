@@ -5,7 +5,9 @@ use egui::{Color32, CornerRadius, Margin, RichText, Sense, Stroke, StrokeKind};
 use pcb_drc::{
     PreflightFinding, PreflightQuickAction, PreflightReport, PreflightRuleId, PreflightSeverity,
 };
-use pcb_ir::{CoordUnits, CoordinateFormat, FormatDialect, PointNm, ZeroSuppression};
+use pcb_ir::{
+    CoordUnits, CoordinateFormat, FormatDialect, PhysicalNetId, PointNm, ZeroSuppression,
+};
 
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, icon_text_button, tinted_icon_button};
@@ -28,6 +30,7 @@ pub(crate) enum PreflightUiAction {
         location_nm: PointNm,
         affected_features: Vec<(usize, usize)>,
         layer_idx: Option<usize>,
+        physical_nets: Vec<PhysicalNetId>,
     },
     OpenExcellonFormatOverride {
         layer_idx: usize,
@@ -297,10 +300,11 @@ pub(crate) fn show_preflight_status_pill(
     ui: &mut egui::Ui,
     report: &PreflightReport,
     active: bool,
+    netlist_progress: Option<&str>,
 ) -> egui::Response {
     let dark = ui.visuals().dark_mode;
     let (errors, warnings, infos) = report.counts();
-    let (label, color) = if errors == 0 && warnings == 0 {
+    let (mut label, color) = if errors == 0 && warnings == 0 {
         if infos > 0 {
             (
                 format!("Pre-Flight: OK · {infos}I"),
@@ -334,6 +338,10 @@ pub(crate) fn show_preflight_status_pill(
         };
         (format!("Pre-Flight: {}", parts.join(" ")), col)
     };
+
+    if let Some(progress) = netlist_progress {
+        label = format!("{label} · {progress}");
+    }
 
     let text_color = if active {
         ui.visuals().selection.stroke.color
@@ -762,6 +770,7 @@ fn show_findings_list(
                             location_nm: loc,
                             affected_features: finding.affected_features.clone(),
                             layer_idx: finding.layer_idx,
+                            physical_nets: finding.physical_nets.clone(),
                         });
                     } else if let Some(layer_idx) = finding.layer_idx {
                         *action = Some(PreflightUiAction::FocusLayer { layer_idx });
@@ -930,6 +939,7 @@ fn show_finding_detail_card(
                                 location_nm: loc,
                                 affected_features: finding.affected_features.clone(),
                                 layer_idx: finding.layer_idx,
+                                physical_nets: finding.physical_nets.clone(),
                             });
                         }
                     });

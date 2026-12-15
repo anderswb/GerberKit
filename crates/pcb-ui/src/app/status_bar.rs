@@ -170,10 +170,22 @@ impl GerberKitApp {
                             self.diagnostics_tab = DiagnosticsTab::ParseWarnings;
                         }
                     }
+                    let netlist_progress = self.physical_nets.status_label();
+                    if let Some(label) = &netlist_progress {
+                        ui.spinner();
+                        if self.preflight_report.is_none() {
+                            ui.weak(label);
+                        }
+                    }
                     if let Some(report) = &self.preflight_report {
                         let pf_active = self.diagnostics_open
                             && self.diagnostics_tab == DiagnosticsTab::PreFlight;
-                        if show_preflight_status_pill(ui, report, pf_active).clicked() {
+                        if show_preflight_status_pill(
+                            ui,
+                            report,
+                            pf_active,
+                            netlist_progress.as_deref(),
+                        ).clicked() {
                             if pf_active {
                                 self.diagnostics_open = false;
                             } else {

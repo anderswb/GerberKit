@@ -524,6 +524,7 @@ impl GerberKitApp {
                 location_nm,
                 affected_features,
                 layer_idx,
+                physical_nets,
             } => {
                 self.exit_diff_mode();
                 self.jump_camera_to(location_nm);
@@ -531,6 +532,12 @@ impl GerberKitApp {
                 self.highlighted_features = affected_features;
                 if let Some(li) = layer_idx {
                     self.solo_layer_index(li);
+                }
+                if let Some(&id) = physical_nets.first()
+                    && self.physical_netlist().is_some()
+                {
+                    self.render_mode = RenderMode::CamXRay;
+                    self.highlight_physical_net(id);
                 }
             }
             PreflightUiAction::OpenExcellonFormatOverride { layer_idx } => {

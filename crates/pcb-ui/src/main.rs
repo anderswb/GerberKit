@@ -9,6 +9,7 @@ mod config;
 mod diff_mode;
 mod icons;
 mod import_dialog;
+mod netlist_worker;
 mod panels;
 mod project;
 mod settings_dialog;

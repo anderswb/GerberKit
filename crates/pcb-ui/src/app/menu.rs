@@ -717,6 +717,16 @@ impl GerberKitApp {
                     self.run_preflight_audit();
                 }
                 if ui
+                    .add_enabled(
+                        has_board && !in_diff_mode && !self.physical_nets.is_extracting(),
+                        egui::Button::new("Extract Physical Nets"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.reextract_physical_nets(ui.ctx());
+                }
+                if ui
                     .add_enabled(has_board, egui::Button::new("Compare Revisions..."))
                     .clicked()
                 {
