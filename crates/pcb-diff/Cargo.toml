@@ -13,7 +13,6 @@ pcb-geom.workspace = true
 rayon.workspace = true
 rstar.workspace = true
 serde.workspace = true
-thiserror.workspace = true
 
 [dev-dependencies]
 pcb-import.workspace = true

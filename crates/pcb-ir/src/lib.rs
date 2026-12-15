@@ -11,6 +11,7 @@ pub mod intern;
 pub mod layer;
 pub mod meta;
 pub mod netlist;
+pub mod physical_netlist;
 pub mod stats;
 pub mod transform;
 
@@ -42,6 +43,7 @@ pub use netlist::{
     NetlistRegistration, NetlistSourceKind, PanelImageTransform, RawNetlistRecord, ResolvedLayer,
     SolderMaskCode, SolderMaskConvention,
 };
+pub use physical_netlist::{CopperIsland, PhysicalNet, PhysicalNetId, PhysicalNetlist, ViaBridge};
 pub use stats::{
     DrillCodeStats, DrillToolStats, GerberCodeStats, LayerParseStats, LegacyGerberMeta,
 };

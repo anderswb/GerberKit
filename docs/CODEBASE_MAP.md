@@ -18,6 +18,7 @@ Format-agnostic PCB data model (`i64` nanometers, interned symbols, lossless con
 - `src/stats.rs` (2.9 KB) — `LayerParseStats`, `GerberCodeStats`, `DrillCodeStats`, `DrillToolStats` sidecars.
 - `src/board.rs` (3.9 KB) — Top-level `Board` container, `BoardProfile`, stackup.
 - `src/netlist.rs` (13.4 KB) — Format-agnostic `LogicalNetlist` + lossless `NetlistExtras::Ipc356`, `NetlistRegistration`.
+- `src/physical_netlist.rs` (5.0 KB) — Extracted `PhysicalNetlist` / `PhysicalNet` / `CopperIsland` / `ViaBridge` + `net_for_primitive` / `net_at_point` lookups.
 
 ## `crates/pcb-geom` — Shared 2D Geometry & Spatial Engine
 Single source of truth for geometry operations shared by `pcb-ui`, `pcb-render`, `pcb-diff`, and `pcb-drc`.
@@ -28,6 +29,7 @@ Single source of truth for geometry operations shared by `pcb-ui`, `pcb-render`,
 - `src/netlist_spatial.rs` (14.1 KB) — `NetlistSpatialIndex` for IPC-D-356 pads/vias/test points.
 - `src/snap.rs` (10.5 KB) — R-tree-backed magnetic snapping (`find_nearest_snap_indexed`).
 - `src/distance.rs` (29.3 KB) — Pairwise minimum edge-to-edge clearance / ruler gap & center-to-center distance math.
+- `src/flatten.rs` (26 KB) — Painter's-order `flatten_layer` to `i_overlay` polygons (moved from `pcb-diff`), `flatten_primitive`, `flatten_drill_primitive`.
 
 ## `crates/pcb-import` — CAM & Netlist Parsers
 Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP, and IPC-D-356 into `pcb-ir`. Never touches `wgpu`.
@@ -62,6 +64,7 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 
 ## `crates/pcb-drc` — Pre-Flight Audit & DRC
 - `src/lib.rs` (0.4 KB) — Thin re-export facade.
+- `src/netlist/mod.rs`, `src/netlist/extract.rs` (22 KB), `src/netlist/tests.rs` — Physical net extraction (`extract_physical_netlist`): parallel flattening, NPTH cutting, backdrill trimming, tolerance merging, plated stitching.
 - `src/preflight/mod.rs` (0.4 KB) — Pre-Flight Audit re-export facade.
 - `src/preflight/rules.rs` (14.4 KB) — `PreflightRuleId` (`PF001`–`PF020`), severities, plain-language summaries & "Why it matters", quick actions, and report types.
 - `src/preflight/checks.rs` (44.2 KB) — Load-time CAM Intake Pre-Flight Audit checks (`run_preflight`) and painted-pad detection.
@@ -72,7 +75,7 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/lib.rs` (4.0 KB) — Diff API facade & summary types.
 - `src/matching.rs` (17.7 KB) — Automatic Old vs. New layer pairing.
 - `src/align.rs` (3.9 KB) — Board registration / alignment offset calculation.
-- `src/flatten.rs` (24.0 KB) — Polarity-aware vector flattening to `i_overlay` polygons.
+- `src/flatten.rs` (0.1 KB) — Re-export of `pcb_geom::flatten`.
 - `src/xor.rs` (13.8 KB) — Vector XOR change region extraction & clustering (`N`/`P` navigation).
 - `src/drill_diff.rs` (9.7 KB) — Drill hit & tool table diffing.
 - `tests/diff_tests.rs` (16.7 KB) — Diff unit & integration tests.
