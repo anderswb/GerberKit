@@ -1,4 +1,4 @@
-//! Execution of CAM Intake Pre-Flight checks (`PF001`–`PF020`) and painted-pad detection.
+//! Execution of CAM Intake Pre-Flight checks (`PF001`–`PF023`) and painted-pad detection.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
@@ -20,7 +20,7 @@ const PAINTED_PAD_MAX_SPAN_NM: i128 = 5 * (MM_NM as i128);
 /// Maximum number of painted-pad findings reported per copper layer.
 const MAX_PAINTED_PAD_SAMPLES_PER_LAYER: usize = 10;
 
-/// Run the full CAM Intake Pre-Flight Audit (`PF001`–`PF020`) against `board`.
+/// Run the full CAM Intake Pre-Flight Audit (`PF001`–`PF023`) against `board`.
 ///
 /// This function is pure, deterministic, and side-effect-free. `spatial_indices` should be
 /// aligned with `board.layers` (if shorter or empty, spatial checks gracefully fall back).

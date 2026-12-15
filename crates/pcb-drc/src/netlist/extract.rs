@@ -61,6 +61,76 @@ impl From<FlattenError> for ExtractionError {
 }
 
 type IslandEnvelope = GeomWithData<Rectangle<[i64; 2]>, usize>;
+type EdgeEnvelope = GeomWithData<Rectangle<[i64; 2]>, (PointNm, PointNm)>;
+
+/// Optional edge R-tree for polygons with many edges (e.g. GND/power pours) so
+/// local edge proximity queries run in O(log E) instead of scanning every edge.
+struct PolyIndex {
+    edges: Option<RTree<EdgeEnvelope>>,
+}
+
+impl PolyIndex {
+    const TREE_THRESHOLD: usize = 128;
+
+    fn build(poly: &PolygonNm) -> Self {
+        let total_edges: usize = rings(poly).map(Vec::len).sum();
+        if total_edges <= Self::TREE_THRESHOLD {
+            return Self { edges: None };
+        }
+        let items: Vec<EdgeEnvelope> = rings(poly)
+            .flat_map(|r| ring_edges(r))
+            .map(|(s, e)| {
+                let b = BBoxNm::from_point(s).expand_point(e);
+                GeomWithData::new(rect(b), (s, e))
+            })
+            .collect();
+        Self {
+            edges: Some(RTree::bulk_load(items)),
+        }
+    }
+
+    fn contains_point(&self, poly: &PolygonNm, p: PointNm) -> bool {
+        let Some(tree) = &self.edges else {
+            return point_in_polygon(p, poly);
+        };
+        let ray = AABB::from_corners([p.x, p.y], [i64::MAX, p.y]);
+        let mut inside = false;
+        for entry in tree.locate_in_envelope_intersecting(&ray) {
+            let (a, b) = entry.data;
+            if point_on_segment_i128(p, a, b) {
+                return true;
+            }
+            if (a.y > p.y) != (b.y > p.y) {
+                let lhs = i128::from(p.x - a.x) * i128::from(b.y - a.y);
+                let rhs = i128::from(p.y - a.y) * i128::from(b.x - a.x);
+                if (b.y > a.y && lhs < rhs) || (b.y < a.y && lhs > rhs) {
+                    inside = !inside;
+                }
+            }
+        }
+        inside
+    }
+
+    fn edges_in(&self, poly: &PolygonNm, window: BBoxNm) -> Vec<(PointNm, PointNm)> {
+        if let Some(tree) = &self.edges {
+            tree.locate_in_envelope_intersecting(&aabb(window))
+                .map(|e| e.data)
+                .collect()
+        } else {
+            rings(poly)
+                .flat_map(|r| {
+                    ring_edges(r).filter(move |&(s, e)| {
+                        let eb = BBoxNm::from_point(s).expand_point(e);
+                        !(eb.max.x < window.min.x
+                            || eb.max.y < window.min.y
+                            || window.max.x < eb.min.x
+                            || window.max.y < eb.min.y)
+                    })
+                })
+                .collect()
+        }
+    }
+}
 
 /// Non-plated hole/slot (or routed cutout) that removes copper on its span.
 struct NpthCut {
@@ -324,6 +394,11 @@ where
 
     let islands: Vec<CopperIsland> = per_layer.into_iter().flatten().collect();
     let n_isl = islands.len();
+    let island_indices: Vec<PolyIndex> = islands
+        .par_iter()
+        .map(|isl| PolyIndex::build(&isl.polygon))
+        .collect();
+    check_cancel()?;
 
     // ---- 3./4. Tolerance merging & plated stitching ----
     let mut trees: BTreeMap<u16, RTree<IslandEnvelope>> = BTreeMap::new();
@@ -340,19 +415,31 @@ where
         }
     }
 
-    let candidates: Vec<(usize, usize)> = islands
-        .par_iter()
-        .enumerate()
-        .flat_map_iter(|(i, isl)| {
-            let env = aabb(isl.bbox.expand_by(touch_tol));
-            let tree = &trees[&isl.copper_layer_index];
-            tree.locate_in_envelope_intersecting(&env)
-                .filter(|e| e.data > i)
-                .filter(|e| polygons_within(&isl.polygon, &islands[e.data].polygon, touch_tol))
-                .map(|e| (i, e.data))
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let candidates: Vec<(usize, usize)> = if touch_tol > 0 {
+        islands
+            .par_iter()
+            .enumerate()
+            .flat_map_iter(|(i, isl)| {
+                let env = aabb(isl.bbox.expand_by(touch_tol));
+                let tree = &trees[&isl.copper_layer_index];
+                tree.locate_in_envelope_intersecting(&env)
+                    .filter(|e| e.data > i)
+                    .filter(|e| {
+                        polygons_within(
+                            &isl.polygon,
+                            Some(&island_indices[i]),
+                            &islands[e.data].polygon,
+                            Some(&island_indices[e.data]),
+                            touch_tol,
+                        )
+                    })
+                    .map(|e| (i, e.data))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     check_cancel()?;
 
     let mut uf = UnionFind::new(n_isl + plated.len());
@@ -363,35 +450,45 @@ where
     // Plated drill polygons vs. independently linearized copper rings may differ by up to
     // one chordal tolerance, so allow it on top of the touching tolerance.
     let bridge_tol = touch_tol + arc_tol;
-    let mut bridge_touches: Vec<bool> = vec![false; plated.len()];
-    let mut island_bridges: Vec<Vec<usize>> = vec![Vec::new(); n_isl];
-    for (b, cand) in plated.iter().enumerate() {
-        let Some((from, to)) = bridges_spans[b] else {
-            continue;
-        };
-        let Some(bbox) = cand
-            .polys
-            .iter()
-            .filter_map(polygon_bbox)
-            .reduce(BBoxNm::union)
-        else {
-            continue;
-        };
-        let env = aabb(bbox.expand_by(bridge_tol));
-        for (_, tree) in trees.range(from..=to) {
-            for e in tree.locate_in_envelope_intersecting(&env) {
-                let isl = &islands[e.data].polygon;
-                if cand
-                    .polys
-                    .iter()
-                    .any(|p| polygons_within(p, isl, bridge_tol))
-                {
-                    uf.union(n_isl + b, e.data);
-                    bridge_touches[b] = true;
-                    island_bridges[e.data].push(b);
+    let bridge_hits: Vec<(usize, usize)> = plated
+        .par_iter()
+        .enumerate()
+        .flat_map_iter(|(b, cand)| {
+            let mut hits = Vec::new();
+            let Some((from, to)) = bridges_spans[b] else {
+                return hits;
+            };
+            let Some(bbox) = cand
+                .polys
+                .iter()
+                .filter_map(polygon_bbox)
+                .reduce(BBoxNm::union)
+            else {
+                return hits;
+            };
+            let env = aabb(bbox.expand_by(bridge_tol));
+            for (_, tree) in trees.range(from..=to) {
+                for e in tree.locate_in_envelope_intersecting(&env) {
+                    let isl = &islands[e.data].polygon;
+                    let isl_idx = Some(&island_indices[e.data]);
+                    if cand
+                        .polys
+                        .iter()
+                        .any(|p| polygons_within(p, None, isl, isl_idx, bridge_tol))
+                    {
+                        hits.push((b, e.data));
+                    }
                 }
             }
-        }
+            hits
+        })
+        .collect();
+    let mut bridge_touches: Vec<bool> = vec![false; plated.len()];
+    let mut island_bridges: Vec<Vec<usize>> = vec![Vec::new(); n_isl];
+    for (b, isl_idx) in bridge_hits {
+        uf.union(n_isl + b, isl_idx);
+        bridge_touches[b] = true;
+        island_bridges[isl_idx].push(b);
     }
     report("Stitching layers");
     check_cancel()?;
@@ -411,7 +508,16 @@ where
 
     let island_active: Vec<bool> = (0..n_isl)
         .into_par_iter()
-        .map(|i| island_is_active(board, &islands[i], &island_bridges[i], &plated, max_copper))
+        .map(|i| {
+            island_is_active(
+                board,
+                &islands[i],
+                &island_indices[i],
+                &island_bridges[i],
+                &plated,
+                max_copper,
+            )
+        })
         .collect();
     check_cancel()?;
 
@@ -487,7 +593,14 @@ where
         bridge_to_net,
         touch_tolerance_nm: touch_tol,
     };
-    resolve_net_names(board, &copper, max_copper, &mut netlist);
+    resolve_net_names(
+        board,
+        &copper,
+        max_copper,
+        &trees,
+        &island_indices,
+        &mut netlist,
+    );
     report("Finalizing nets");
     Ok(netlist)
 }
@@ -532,6 +645,19 @@ fn trim_span(s: (u16, u16), bd: (u16, u16)) -> Option<(u16, u16)> {
     }
 }
 
+fn point_on_segment_i128(p: PointNm, a: PointNm, b: PointNm) -> bool {
+    let min_x = a.x.min(b.x);
+    let max_x = a.x.max(b.x);
+    let min_y = a.y.min(b.y);
+    let max_y = a.y.max(b.y);
+    if p.x < min_x || p.x > max_x || p.y < min_y || p.y > max_y {
+        return false;
+    }
+    let cross = i128::from(b.x - a.x) * i128::from(p.y - a.y)
+        - i128::from(b.y - a.y) * i128::from(p.x - a.x);
+    cross == 0
+}
+
 fn rect(b: BBoxNm) -> Rectangle<[i64; 2]> {
     Rectangle::from_corners([b.min.x, b.min.y], [b.max.x, b.max.y])
 }
@@ -554,7 +680,13 @@ fn ring_edges(ring: &[PointNm]) -> impl Iterator<Item = (PointNm, PointNm)> + '_
 }
 
 /// `true` if polygons `a` and `b` overlap or their boundaries are within `tol_nm`.
-fn polygons_within(a: &PolygonNm, b: &PolygonNm, tol_nm: i64) -> bool {
+fn polygons_within(
+    a: &PolygonNm,
+    a_idx: Option<&PolyIndex>,
+    b: &PolygonNm,
+    b_idx: Option<&PolyIndex>,
+    tol_nm: i64,
+) -> bool {
     let (Some(ba), Some(bb)) = (polygon_bbox(a), polygon_bbox(b)) else {
         return false;
     };
@@ -563,37 +695,84 @@ fn polygons_within(a: &PolygonNm, b: &PolygonNm, tol_nm: i64) -> bool {
     if ea.max.x < bb.min.x || ea.max.y < bb.min.y || bb.max.x < ea.min.x || bb.max.y < ea.min.y {
         return false;
     }
-    if a.outer.first().is_some_and(|&p| point_in_polygon(p, b))
-        || b.outer.first().is_some_and(|&p| point_in_polygon(p, a))
-    {
+    let a_in_b = a.outer.first().is_some_and(|&p| match b_idx {
+        Some(ix) => ix.contains_point(b, p),
+        None => point_in_polygon(p, b),
+    });
+    if a_in_b {
         return true;
     }
-    let tol_sq = (tol_nm as f64) * (tol_nm as f64);
-    let edges_near = |ring: &[PointNm], window: BBoxNm| -> Vec<(PointNm, PointNm)> {
-        ring_edges(ring)
-            .filter(|&(s, e)| {
-                let eb = BBoxNm::from_point(s).expand_point(e);
-                !(eb.max.x < window.min.x
-                    || eb.max.y < window.min.y
-                    || window.max.x < eb.min.x
-                    || window.max.y < eb.min.y)
-            })
-            .collect()
+    let b_in_a = b.outer.first().is_some_and(|&p| match a_idx {
+        Some(ix) => ix.contains_point(a, p),
+        None => point_in_polygon(p, a),
+    });
+    if b_in_a {
+        return true;
+    }
+    let tol = tol_nm as f64;
+    let edges_near = |poly: &PolygonNm, idx: Option<&PolyIndex>, window: BBoxNm| {
+        if let Some(ix) = idx {
+            ix.edges_in(poly, window)
+        } else {
+            rings(poly)
+                .flat_map(|r| {
+                    ring_edges(r).filter(move |&(s, e)| {
+                        let eb = BBoxNm::from_point(s).expand_point(e);
+                        !(eb.max.x < window.min.x
+                            || eb.max.y < window.min.y
+                            || window.max.x < eb.min.x
+                            || window.max.y < eb.min.y)
+                    })
+                })
+                .collect()
+        }
     };
-    let a_edges: Vec<_> = rings(a).flat_map(|r| edges_near(r, eb)).collect();
+    let a_edges = edges_near(a, a_idx, eb);
     if a_edges.is_empty() {
         return false;
     }
-    let b_edges: Vec<_> = rings(b).flat_map(|r| edges_near(r, ea)).collect();
+    // When `b` has an edge R-tree, query only `b` edges within `tol` of each `a` edge
+    // (O(E_a log E_b)) instead of O(E_a * E_b) when two board-spanning pours share a bbox.
+    if let Some(tree) = b_idx.and_then(|ix| ix.edges.as_ref()) {
+        return a_edges.iter().any(|&(a0, a1)| {
+            let seg_box = BBoxNm::from_point(a0).expand_point(a1).expand_by(tol_nm);
+            tree.locate_in_envelope_intersecting(&aabb(seg_box))
+                .any(|entry| {
+                    let (b0, b1) = entry.data;
+                    let (_, _, dist_nm, hit) = segment_to_segment_closest(a0, a1, b0, b1);
+                    hit || dist_nm <= tol
+                })
+        });
+    }
+    let b_edges = edges_near(b, b_idx, ea);
+    if b_edges.is_empty() {
+        return false;
+    }
+    if let Some(tree) = a_idx.and_then(|ix| ix.edges.as_ref()) {
+        return b_edges.iter().any(|&(b0, b1)| {
+            let seg_box = BBoxNm::from_point(b0).expand_point(b1).expand_by(tol_nm);
+            tree.locate_in_envelope_intersecting(&aabb(seg_box))
+                .any(|entry| {
+                    let (a0, a1) = entry.data;
+                    let (_, _, dist_nm, hit) = segment_to_segment_closest(a0, a1, b0, b1);
+                    hit || dist_nm <= tol
+                })
+        });
+    }
     a_edges.iter().any(|&(a0, a1)| {
         b_edges.iter().any(|&(b0, b1)| {
-            let (_, _, d_sq, hit) = segment_to_segment_closest(a0, a1, b0, b1);
-            hit || d_sq <= tol_sq
+            let (_, _, dist_nm, hit) = segment_to_segment_closest(a0, a1, b0, b1);
+            hit || dist_nm <= tol
         })
     })
 }
 
 /// Record which dark copper primitives contribute to each island.
+///
+/// Walks `layer.primitives` in reverse painter's order (topmost first). Once a `Clear`
+/// primitive completely covers an island (e.g., an anti-pad cut out of a copper plane
+/// before a `Dark` via pad is flashed inside it), no earlier `Dark` primitive could have
+/// contributed copper to that island and is skipped.
 fn map_source_primitives(
     board: &Board,
     layer_idx: usize,
@@ -611,20 +790,59 @@ fn map_source_primitives(
             .map(|(i, isl)| GeomWithData::new(rect(isl.bbox), i))
             .collect(),
     );
-    for (prim_idx, prim) in layer.primitives.iter().enumerate() {
-        if prim.polarity != Polarity::Dark {
-            continue;
-        }
+    let edge_indices: Vec<PolyIndex> = islands
+        .iter()
+        .map(|isl| PolyIndex::build(&isl.polygon))
+        .collect();
+    let mut cleared = vec![false; islands.len()];
+    for (prim_idx, prim) in layer.primitives.iter().enumerate().rev() {
         let polys = flatten_primitive(layer, prim, arc_tol);
         let Some(pb) = polys.iter().filter_map(polygon_bbox).reduce(BBoxNm::union) else {
             continue;
         };
+        if prim.polarity == Polarity::Clear {
+            let clear_data: Vec<(&PolygonNm, BBoxNm, PolyIndex)> = polys
+                .iter()
+                .filter_map(|p| polygon_bbox(p).map(|b| (p, b, PolyIndex::build(p))))
+                .collect();
+            for e in tree.locate_in_envelope_intersecting(&aabb(pb)) {
+                if cleared[e.data] {
+                    continue;
+                }
+                let isl = &islands[e.data];
+                if clear_data.iter().any(|(p, cb, c_idx)| {
+                    cb.min.x <= isl.bbox.min.x
+                        && cb.min.y <= isl.bbox.min.y
+                        && cb.max.x >= isl.bbox.max.x
+                        && cb.max.y >= isl.bbox.max.y
+                        && !isl.polygon.outer.is_empty()
+                        && isl
+                            .polygon
+                            .outer
+                            .iter()
+                            .all(|&pt| c_idx.contains_point(p, pt))
+                }) {
+                    cleared[e.data] = true;
+                }
+            }
+            continue;
+        }
         for e in tree.locate_in_envelope_intersecting(&aabb(pb)) {
+            if cleared[e.data] {
+                continue;
+            }
             let isl = &islands[e.data];
-            if polys.iter().any(|p| polygons_within(p, &isl.polygon, 0)) {
+            let isl_idx = Some(&edge_indices[e.data]);
+            if polys
+                .iter()
+                .any(|p| polygons_within(p, None, &isl.polygon, isl_idx, 0))
+            {
                 islands[e.data].source_primitives.push(prim_idx as u32);
             }
         }
+    }
+    for isl in islands.iter_mut() {
+        isl.source_primitives.reverse();
     }
 }
 
@@ -636,6 +854,7 @@ const THT_PIN_MIN_DIAMETER_NM: i64 = 500_000;
 fn island_is_active(
     board: &Board,
     island: &CopperIsland,
+    index: &PolyIndex,
     touching: &[usize],
     plated: &[PlatedCandidate],
     max_copper: u16,
@@ -690,7 +909,7 @@ fn island_is_active(
                 return false;
             }
             let pos = logical.registered_position(pad);
-            island.bbox.contains_point(pos) && point_in_polygon(pos, &island.polygon)
+            island.bbox.contains_point(pos) && index.contains_point(&island.polygon, pos)
         })
     })
 }
@@ -701,6 +920,8 @@ fn resolve_net_names(
     board: &Board,
     copper: &[(usize, u16)],
     max_copper: u16,
+    trees: &BTreeMap<u16, RTree<IslandEnvelope>>,
+    island_indices: &[PolyIndex],
     netlist: &mut PhysicalNetlist,
 ) {
     let mut names: Vec<BTreeSet<String>> = vec![BTreeSet::new(); netlist.nets.len()];
@@ -729,6 +950,15 @@ fn resolve_net_names(
                 m.entry(k).or_insert_with(Vec::new).push(li);
                 m
             });
+        let bridge_tree: RTree<IslandEnvelope> = RTree::bulk_load(
+            netlist
+                .bridges
+                .iter()
+                .enumerate()
+                .filter_map(|(i, b)| polygon_bbox(&b.polygon).map(|bb| (i, bb)))
+                .map(|(i, bb)| GeomWithData::new(rect(bb), i))
+                .collect(),
+        );
         for pad in &logical.padstacks {
             let Some(net) = logical.nets.get(pad.net_idx as usize) else {
                 continue;
@@ -762,7 +992,29 @@ fn resolve_net_names(
             }
             for k in targets {
                 for &li in cu_layers.get(&k).into_iter().flatten() {
-                    if let Some(id) = netlist.net_at_point(li, pos) {
+                    let island_hit = trees.get(&k).and_then(|tree| {
+                        tree.locate_all_at_point(&[pos.x, pos.y]).find_map(|e| {
+                            let isl = &netlist.islands[e.data];
+                            (isl.layer_idx == li
+                                && isl.bbox.contains_point(pos)
+                                && island_indices[e.data].contains_point(&isl.polygon, pos))
+                            .then(|| netlist.island_to_net[e.data])
+                        })
+                    });
+                    let hit = island_hit.or_else(|| {
+                        bridge_tree
+                            .locate_all_at_point(&[pos.x, pos.y])
+                            .find_map(|e| {
+                                let b = &netlist.bridges[e.data];
+                                let (from, to) = b.effective_span;
+                                if from <= k && k <= to && point_in_polygon(pos, &b.polygon) {
+                                    netlist.bridge_to_net[e.data]
+                                } else {
+                                    None
+                                }
+                            })
+                    });
+                    if let Some(id) = hit {
                         names[id.0 as usize].insert(name.to_owned());
                     }
                 }

@@ -156,8 +156,7 @@ gerberkit/
 
 ### Milestone 2 — Rich Formats & Physical Net Extraction
 - **IPC-D-356 / 356A / 356B, ODB++ & IPC-2581 Importers**: Structured stackup, logical netlist (`LogicalNetlist` + `NetlistExtras`), component, and test-point import into `pcb-ir` (IPC-D-356/356A/356B implemented per [IPC356_SPEC.md](./IPC356_SPEC.md)).
-- **Physical Netlist Extraction (`pcb-drc`)**: R-tree (`rstar`) broad-phase + `i_overlay` boolean-resolved positive/negative copper + Union-Find connectivity across copper layers and PTH/blind/buried/backdrilled drill spans.
-- **Interactive Net Highlighting & X2 Netlist Check**: Click any trace/pad/via to highlight the full physical net across all layers + cross-sectional stackup sidebar, and verify physical connectivity directly against Gerber X2 `%TO.N`/`%TO.P` attributes even without external netlist files.
+- **Physical Netlist Extraction, Highlighting & Verification** (*detailed in [NETLIST_SPEC.md](./NETLIST_SPEC.md)*): R-tree (`rstar`) broad-phase + `i_overlay` boolean-resolved positive/negative copper (with NPTH cutting & configurable touching tolerance) + Union-Find connectivity across copper layers and PTH/blind/buried/backdrilled drill spans, GPU CAM X-Ray net dimming/highlighting (`Ctrl+Click` & right-click menu), Inspector net stackup cross-section, and Pre-Flight (`PF021`–`PF023`) physical-vs-logical verification against IPC-D-356 and Gerber X2 (`%TO.N`/`%TO.P`).
 
 ### Milestone 3 — Exact Vector DRC / DFM Engine
 Split into two phases by geometric complexity:

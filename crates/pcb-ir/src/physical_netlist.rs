@@ -112,6 +112,40 @@ impl PhysicalNetlist {
                     .and_then(|(_, &net)| net)
             })
     }
+
+    /// Net at `point_nm` on copper layer `layer_idx` (1-based `copper_layer_index`).
+    ///
+    /// Checks copper islands on `layer_idx` first, then falls back to plated bridges whose
+    /// effective span covers `copper_layer_index` (bridges live on drill layers, so
+    /// [`Self::net_at_point`] cannot match them for copper-layer queries).
+    pub fn net_at_copper_layer(
+        &self,
+        layer_idx: usize,
+        copper_layer_index: u16,
+        point_nm: PointNm,
+    ) -> Option<PhysicalNetId> {
+        self.islands
+            .iter()
+            .zip(&self.island_to_net)
+            .find(|(isl, _)| {
+                isl.layer_idx == layer_idx
+                    && isl.bbox.contains_point(point_nm)
+                    && polygon_contains(&isl.polygon, point_nm)
+            })
+            .map(|(_, &net)| net)
+            .or_else(|| {
+                self.bridges
+                    .iter()
+                    .zip(&self.bridge_to_net)
+                    .find(|(b, _)| {
+                        let (from, to) = b.effective_span;
+                        from <= copper_layer_index
+                            && copper_layer_index <= to
+                            && polygon_contains(&b.polygon, point_nm)
+                    })
+                    .and_then(|(_, &net)| net)
+            })
+    }
 }
 
 fn polygon_contains(poly: &PolygonNm, p: PointNm) -> bool {

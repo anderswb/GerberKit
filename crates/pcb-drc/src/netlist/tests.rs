@@ -661,4 +661,248 @@ mod verification {
         assert_eq!(auto.len(), 1);
         assert!(!auto[0].title.starts_with('['));
     }
+
+    #[test]
+    fn ipc_multiple_nc_pads_on_one_island_are_not_a_short() {
+        let mut b = one_island();
+        ipc(&mut b, &[("N/C", MM), ("N/C", 11 * MM)]);
+        let nl = b.netlist.as_ref().unwrap();
+        assert_eq!(nl.nets.len(), 2, "each N/C pad gets its own $NC_n net");
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert!(
+            !rules(&fs).contains(&PreflightRuleId::PF022NetlistShort),
+            "{fs:?}"
+        );
+
+        let mut b = one_island();
+        ipc(&mut b, &[("N/C", MM), ("GND", 11 * MM)]);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+    }
+
+    #[test]
+    fn ipc_non_identity_registration_is_applied() {
+        // File-space pads at (1, 0) and (11, 0) mm -> 90° CW -> (0, -1) / (0, -11) mm
+        // -> offset (+5, +5) mm -> board-space (5, 4) / (5, -6) mm.
+        let mut b = Board::new("t");
+        copper(
+            &mut b,
+            1,
+            1,
+            vec![
+                rect_region(Polarity::Dark, 4 * MM, 3 * MM, 6 * MM, 5 * MM),
+                rect_region(Polarity::Dark, 4 * MM, -7 * MM, 6 * MM, -5 * MM),
+            ],
+        );
+        let registration = pcb_ir::NetlistRegistration {
+            offset_nm: p(5 * MM, 5 * MM),
+            rotation_cw_deg: 90,
+            ..pcb_ir::NetlistRegistration::identity()
+        };
+
+        ipc(&mut b, &[("GND", MM), ("VCC", 11 * MM)]);
+        b.netlist.as_mut().unwrap().registration = registration;
+        assert!(verify(&b, NetlistVerifyTarget::Auto, false).is_empty());
+
+        ipc(&mut b, &[("GND", MM), ("GND", 11 * MM)]);
+        b.netlist.as_mut().unwrap().registration = registration;
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF021NetlistOpen]);
+
+        // Without registration the pads miss the copper entirely.
+        b.netlist.as_mut().unwrap().registration = pcb_ir::NetlistRegistration::identity();
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(
+            rules(&fs),
+            vec![PreflightRuleId::PF023UnmatchedNetlistPad; 2]
+        );
+    }
+
+    #[test]
+    fn pf022_names_are_capped_in_title_and_detail() {
+        let mut b = one_island();
+        let names: Vec<String> = (0..25).map(|i| format!("N{i:02}")).collect();
+        let pads: Vec<(&str, i64)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.as_str(), MM / 2 + i as i64 * 400_000))
+            .collect();
+        ipc(&mut b, &pads);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+        let f = &fs[0];
+        assert!(
+            f.title.contains("N00, N01, N02, N03, … (+21 more)"),
+            "{}",
+            f.title
+        );
+        assert!(!f.title.contains("N04"));
+        assert!(f.detail.contains("N19, … (+5 more)"), "{}", f.detail);
+        assert!(!f.detail.contains("N20"));
+        assert!(f.detail.contains("connects 25"));
+    }
+
+    #[test]
+    fn x2_trace_split_by_npth_reports_pf021() {
+        let mut b = Board::new("t");
+        let gnd = named(&mut b, &["GND"]);
+        let t = tagged(&mut b, trace(p(0, 0), p(10 * MM, 0), 200_000), gnd);
+        copper(&mut b, 1, 1, vec![t]);
+        drill_layer(
+            &mut b,
+            false,
+            vec![drill(
+                p(5 * MM, 0),
+                MM,
+                false,
+                LayerSpan::ThroughHole,
+                false,
+            )],
+        );
+        let fs = verify(&b, NetlistVerifyTarget::GerberX2Only, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF021NetlistOpen]);
+        assert_eq!(fs[0].physical_nets.len(), 2);
+    }
+
+    #[test]
+    fn all_target_with_single_source_has_no_prefix() {
+        let mut b = two_islands();
+        ipc(&mut b, &[("GND", MM), ("GND", 11 * MM)]);
+        let fs = verify(&b, NetlistVerifyTarget::All, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF021NetlistOpen]);
+        assert!(!fs[0].title.starts_with('['), "{}", fs[0].title);
+    }
+
+    #[test]
+    fn net_at_copper_layer_falls_back_to_plated_bridge() {
+        // Annular rings (copper removed inside r = 0.2 mm) bridged by a 0.6 mm plated hole.
+        let mut b = Board::new("t");
+        for k in 1..=2 {
+            copper(
+                &mut b,
+                k,
+                2,
+                vec![
+                    rect_region(Polarity::Dark, -MM, -MM, MM, MM),
+                    rect_region(Polarity::Clear, -200_000, -200_000, 200_000, 200_000),
+                ],
+            );
+        }
+        drill_layer(
+            &mut b,
+            true,
+            vec![drill(p(0, 0), 600_000, true, LayerSpan::ThroughHole, false)],
+        );
+        ipc(&mut b, &[("GND", 0)]);
+        let nl = run(&b);
+        assert_eq!(nl.nets.len(), 1);
+        let bridge_net = nl.bridge_to_net[0].expect("bridge connected");
+
+        let li = 0;
+        assert_eq!(nl.net_at_point(li, p(0, 0)), None);
+        assert_eq!(nl.net_at_copper_layer(li, 1, p(0, 0)), Some(bridge_net));
+        assert_eq!(nl.net_at_copper_layer(1, 2, p(0, 0)), Some(bridge_net));
+        // Outside the hole and the copper ring.
+        assert_eq!(nl.net_at_copper_layer(li, 1, p(5 * MM, 0)), None);
+        // Name resolution uses the bridge fallback for the IPC-D-356 pad inside the hole.
+        assert_eq!(nl.nets[0].resolved_name.as_deref(), Some("GND"));
+    }
+
+    #[test]
+    fn gap_50um_with_1um_tolerance_stays_separate() {
+        // Regression test: segment_to_segment_closest returns linear distance_nm (not squared),
+        // so a 50 µm gap must NEVER merge under a 1 µm (1_000 nm) tolerance.
+        let mut b = Board::new("linear_tol");
+        copper(
+            &mut b,
+            1,
+            1,
+            vec![
+                rect_region(Polarity::Dark, 0, 0, MM, MM),
+                rect_region(Polarity::Dark, MM + 50_000, 0, 2 * MM + 50_000, MM),
+            ],
+        );
+        let nl = extract_physical_netlist(
+            &b,
+            ExtractionConfig {
+                arc_tol_nm: 1_000,
+                touch_tolerance_nm: 1_000,
+            },
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(nl.nets.len(), 2, "50 µm gap must remain two separate nets");
+    }
+
+    #[test]
+    fn inner_via_pad_inside_plane_antipad_is_not_routed() {
+        // Regression test: an inner-layer plane drawn as Dark Region -> Clear anti-pad Flash
+        // -> Dark via-pad Flash must NOT attribute the plane Region to the via-pad island.
+        let mut b = Board::new("plane_antipad");
+        copper(&mut b, 1, 3, vec![trace(p(0, 0), p(2 * MM, 0), 200_000)]);
+        copper(
+            &mut b,
+            2,
+            3,
+            vec![
+                rect_region(Polarity::Dark, -5 * MM, -5 * MM, 5 * MM, 5 * MM),
+                prim(
+                    Polarity::Clear,
+                    PrimitiveKind::Flash {
+                        position: p(0, 0),
+                        aperture_id: ApertureId(0),
+                        transform: ApertureTransform::IDENTITY,
+                    },
+                ),
+                prim(
+                    Polarity::Dark,
+                    PrimitiveKind::Flash {
+                        position: p(0, 0),
+                        aperture_id: ApertureId(1),
+                        transform: ApertureTransform::IDENTITY,
+                    },
+                ),
+            ],
+        );
+        b.layers[1].apertures.push(ApertureDef {
+            id: ApertureId(0),
+            d_code: 10,
+            shape: ApertureShape::Circle {
+                diameter_nm: 900_000,
+                hole_diameter_nm: None,
+            },
+            meta_id: MetaId::NONE,
+        });
+        b.layers[1].apertures.push(ApertureDef {
+            id: ApertureId(1),
+            d_code: 11,
+            shape: ApertureShape::Circle {
+                diameter_nm: 400_000,
+                hole_diameter_nm: None,
+            },
+            meta_id: MetaId::NONE,
+        });
+        copper(&mut b, 3, 3, vec![trace(p(0, 0), p(0, 2 * MM), 200_000)]);
+        drill_layer(
+            &mut b,
+            true,
+            vec![drill(p(0, 0), 200_000, true, LayerSpan::ThroughHole, false)],
+        );
+
+        let nl = extract_physical_netlist(
+            &b,
+            ExtractionConfig::default(),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        let via_net = nl
+            .nets
+            .iter()
+            .find(|n| !n.bridge_indices.is_empty())
+            .expect("via net");
+        assert_eq!(via_net.copper_layers, vec![1, 2, 3]);
+        assert_eq!(via_net.routed_layers, vec![1, 3]);
+    }
 }

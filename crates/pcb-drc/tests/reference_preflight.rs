@@ -199,3 +199,69 @@ fn adi_allegro_ad9081_mils_drills_scale_and_preflight() {
         "Expected zero IPC-356 warnings on ad9081-ad9082, got: {ipc_warnings:?}"
     );
 }
+
+#[test]
+fn allegro_3306707_physical_netlist_extract_and_verify() {
+    use pcb_drc::netlist::{
+        ExtractionConfig, NetlistVerifyTarget, extract_physical_netlist, verify_netlists,
+    };
+    use std::sync::atomic::AtomicBool;
+
+    let path = repo_root().join("reference/samples/3306707-12.zip");
+    if !path.exists() {
+        eprintln!("Skipping missing local fixture: {}", path.display());
+        return;
+    }
+
+    let plan = stage_paths(&[path]).expect("stage_paths failed");
+    let board = import_plan(&plan).expect("import_plan failed");
+
+    let t0 = Instant::now();
+    let physical = extract_physical_netlist(
+        &board,
+        ExtractionConfig::default(),
+        &AtomicBool::new(false),
+        |p| {
+            eprintln!(
+                "  [{:7.1} ms] stage {}/{}: {}",
+                t0.elapsed().as_secs_f64() * 1000.0,
+                p.completed,
+                p.total,
+                p.stage
+            );
+        },
+    )
+    .expect("extract_physical_netlist failed");
+    let extract_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+    let t1 = Instant::now();
+    let findings = verify_netlists(&board, &physical, NetlistVerifyTarget::Auto, false);
+    let verify_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+    let filtered_nets = physical
+        .nets
+        .iter()
+        .filter(|n| n.routed_layers.len() < n.copper_layers.len())
+        .count();
+    eprintln!(
+        "[netlist] 3306707-12: {} nets ({filtered_nets} with via-pad-only layers filtered), {} islands, {} bridges in {extract_ms:.1} ms; verify: {} findings in {verify_ms:.1} ms",
+        physical.nets.len(),
+        physical.islands.len(),
+        physical.bridges.len(),
+        findings.len()
+    );
+    assert!(
+        physical.nets.len() > 100,
+        "Expected >100 distinct physical nets on 3306707-12, got {}",
+        physical.nets.len()
+    );
+    assert!(
+        filtered_nets > 50,
+        "Expected >50 nets with pass-through via-pad layers filtered on 3306707-12, got {filtered_nets}"
+    );
+    let count = |rule| findings.iter().filter(|f| f.rule_id == rule).count();
+    let opens = count(pcb_drc::PreflightRuleId::PF021NetlistOpen);
+    let shorts = count(pcb_drc::PreflightRuleId::PF022NetlistShort);
+    assert_eq!(opens, 0, "Expected 0 PF021 opens on 3306707-12");
+    assert_eq!(shorts, 0, "Expected 0 PF022 shorts on 3306707-12");
+}

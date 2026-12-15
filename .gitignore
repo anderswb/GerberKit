@@ -9,6 +9,9 @@
 # Local reference docs & private board test fixtures (used locally for testing, not committed)
 /reference/
 
+# Local external-agent task prompts (never committed)
+/prompts/
+
 # Visual regression / test scratch outputs
 /target-test/
 /test-output/

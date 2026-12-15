@@ -110,7 +110,7 @@ pub fn verify_netlists(
             .collect(),
         NetlistVerifyTarget::All => detected.clone(),
     };
-    let tag = target == NetlistVerifyTarget::All;
+    let tag = target == NetlistVerifyTarget::All && sources.len() > 1;
 
     let mut findings = Vec::new();
     for source in sources {
@@ -169,8 +169,17 @@ fn fmt_mm(p: PointNm) -> String {
     )
 }
 
-fn join_names(names: &BTreeSet<String>) -> String {
-    names.iter().cloned().collect::<Vec<_>>().join(", ")
+fn join_names_capped(names: &BTreeSet<String>, max_show: usize) -> String {
+    if names.len() <= max_show {
+        return names.iter().cloned().collect::<Vec<_>>().join(", ");
+    }
+    let head = names
+        .iter()
+        .take(max_show)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("{head}, … (+{} more)", names.len() - max_show)
 }
 
 // ---------------------------------------------------------------------------
@@ -215,37 +224,42 @@ fn seg_dist_sq(p: PointNm, a: PointNm, b: PointNm) -> f64 {
     cx * cx + cy * cy
 }
 
-fn polygon_within(poly: &PolygonNm, p: PointNm, tol: i64) -> bool {
-    let tol_sq = (tol as f64) * (tol as f64);
-    std::iter::once(&poly.outer).chain(&poly.holes).any(|ring| {
-        let n = ring.len();
-        (0..n).any(|i| seg_dist_sq(p, ring[i], ring[(i + 1) % n]) <= tol_sq)
-    })
+/// Minimum squared distance from `p` to any edge of `poly`.
+fn polygon_dist_sq(poly: &PolygonNm, p: PointNm) -> f64 {
+    std::iter::once(&poly.outer)
+        .chain(&poly.holes)
+        .flat_map(|ring| {
+            let n = ring.len();
+            (0..n).map(move |i| seg_dist_sq(p, ring[i], ring[(i + 1) % n]))
+        })
+        .fold(f64::INFINITY, f64::min)
 }
 
-/// Physical net at `p` on `layer_idx`, falling back to the nearest island within `tol`.
+/// Physical net at `p` on copper layer `layer_idx` (1-based `copper_index`), falling back
+/// to the nearest island within `tol`.
 fn lookup_net(
     physical: &PhysicalNetlist,
     layer_idx: usize,
+    copper_index: u16,
     p: PointNm,
     tol: i64,
 ) -> Option<PhysicalNetId> {
-    if let Some(net) = physical.net_at_point(layer_idx, p) {
+    if let Some(net) = physical.net_at_copper_layer(layer_idx, copper_index, p) {
         return Some(net);
     }
     if tol <= 0 {
         return None;
     }
+    let tol_sq = (tol as f64) * (tol as f64);
     physical
         .islands
         .iter()
         .zip(&physical.island_to_net)
-        .find(|(isl, _)| {
-            isl.layer_idx == layer_idx
-                && isl.bbox.expand_by(tol).contains_point(p)
-                && polygon_within(&isl.polygon, p, tol)
-        })
-        .map(|(_, &net)| net)
+        .filter(|(isl, _)| isl.layer_idx == layer_idx && isl.bbox.expand_by(tol).contains_point(p))
+        .map(|(isl, &net)| (polygon_dist_sq(&isl.polygon, p), net))
+        .filter(|&(d, _)| d <= tol_sq)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, net)| net)
 }
 
 fn ipc_net_name(board: &Board, nl: &LogicalNetlist, net_idx: u32) -> String {
@@ -285,6 +299,11 @@ fn verify_ipc356(
     for ps in &nl.padstacks {
         let pos = nl.registered_position(ps);
         let mut layers: Vec<(u16, i64)> = Vec::new();
+        let hole_radius = ps
+            .hole
+            .map(|h| h.diameter_nm / 2)
+            .filter(|&r| r > 0)
+            .unwrap_or(0);
         if ps.points.is_empty() {
             let span = ps
                 .span
@@ -295,11 +314,14 @@ fn verify_ipc356(
             layers.extend(
                 copper_indices_for(span, max_copper)
                     .into_iter()
-                    .map(|c| (c, 0)),
+                    .map(|c| (c, hole_radius)),
             );
         }
         for pt in &ps.points {
-            let r = pad_radius_nm(pt.pad_shape);
+            let r = match pad_radius_nm(pt.pad_shape) {
+                0 => hole_radius,
+                r => r,
+            };
             layers.extend(
                 copper_indices_for(pt.resolved_layer, max_copper)
                     .into_iter()
@@ -312,7 +334,7 @@ fn verify_ipc356(
                 continue;
             };
             let tol = physical.touch_tolerance_nm.max(0) + radius;
-            if let Some(net) = lookup_net(physical, li, pos, tol) {
+            if let Some(net) = lookup_net(physical, li, cu, pos, tol) {
                 hits.insert(net);
             }
         }
@@ -358,18 +380,30 @@ fn verify_ipc356(
     }
 
     for (&net, nets) in &phys_to_nets {
-        if nets.len() < 2 {
+        // All `$NC_n` (unconnected) nets collapse into one canonical "N/C" group.
+        let groups: BTreeSet<Option<u32>> = nets
+            .keys()
+            .map(|&n| {
+                let unconnected = nl
+                    .nets
+                    .get(n as usize)
+                    .is_some_and(|ln| ln.kind == NetKind::Unconnected);
+                (!unconnected).then_some(n)
+            })
+            .collect();
+        if groups.len() < 2 {
             continue;
         }
         let names: BTreeSet<String> = nets.keys().map(|&n| ipc_net_name(board, nl, n)).collect();
-        let joined = join_names(&names);
+        let title_names = join_names_capped(&names, 4);
+        let detail_names = join_names_capped(&names, 20);
         findings.push(finding(
             PreflightRuleId::PF022NetlistShort,
             PreflightSeverity::Error,
-            format!("Short between {joined}"),
+            format!("Short between {title_names}"),
             format!(
-                "One copper island connects {} {src} nets that should be separate: {joined}.",
-                nets.len()
+                "One copper island connects {} {src} nets that should be separate: {detail_names}.",
+                groups.len()
             ),
             nets.values().nth(1).copied(),
             vec![net],
@@ -444,6 +478,26 @@ fn verify_x2(board: &Board, physical: &PhysicalNetlist) -> Vec<PreflightFinding>
         BTreeMap::new();
     let mut phys: BTreeMap<PhysicalNetId, X2Phys> = BTreeMap::new();
 
+    // (layer_idx, prim_idx) -> every physical net containing a piece of that primitive
+    // (a trace split by an NPTH cutout contributes to several islands).
+    let mut prim_nets: HashMap<(usize, u32), Vec<PhysicalNetId>> = HashMap::new();
+    for (isl, &net) in physical.islands.iter().zip(&physical.island_to_net) {
+        for &p in &isl.source_primitives {
+            let v = prim_nets.entry((isl.layer_idx, p)).or_default();
+            if !v.contains(&net) {
+                v.push(net);
+            }
+        }
+    }
+    for (b, net) in physical.bridges.iter().zip(&physical.bridge_to_net) {
+        if let Some(net) = *net {
+            let v = prim_nets.entry((b.layer_idx, b.prim_idx)).or_default();
+            if !v.contains(&net) {
+                v.push(net);
+            }
+        }
+    }
+
     for (li, layer) in copper_layers(board) {
         for (pi, prim) in layer.primitives.iter().enumerate() {
             if prim.polarity != Polarity::Dark {
@@ -453,36 +507,37 @@ fn verify_x2(board: &Board, physical: &PhysicalNetlist) -> Vec<PreflightFinding>
             if !matches!(nets, NetRef::Nets(_) | NetRef::NoConnect) {
                 continue;
             }
-            let Some(pid) = u32::try_from(pi)
-                .ok()
-                .and_then(|p| physical.net_for_primitive(li, p))
-            else {
+            let Some(pids) = u32::try_from(pi).ok().and_then(|p| prim_nets.get(&(li, p))) else {
                 continue;
             };
-            let entry = phys.entry(pid).or_default();
-            entry.features.push((li, pi));
-            match nets {
-                NetRef::Nets(syms) => {
-                    for &s in syms {
-                        parent.entry(s).or_insert(s);
-                        entry.named.insert(s);
-                        net_to_phys
-                            .entry(s)
-                            .or_default()
-                            .entry(pid)
-                            .or_insert((li, pi));
-                    }
-                    // Multi-name primitive = intentional net-tie.
-                    if let Some((&first, rest)) = syms.split_first() {
-                        for &s in rest {
-                            let (a, b) = (uf_find(&mut parent, first), uf_find(&mut parent, s));
-                            if a != b {
-                                parent.insert(b, a);
-                            }
+            for &pid in pids {
+                let entry = phys.entry(pid).or_default();
+                entry.features.push((li, pi));
+                match nets {
+                    NetRef::Nets(syms) => {
+                        for &s in syms {
+                            parent.entry(s).or_insert(s);
+                            entry.named.insert(s);
+                            net_to_phys
+                                .entry(s)
+                                .or_default()
+                                .entry(pid)
+                                .or_insert((li, pi));
                         }
                     }
+                    _ => entry.no_connect = true,
                 }
-                _ => entry.no_connect = true,
+            }
+            // Multi-name primitive = intentional net-tie.
+            if let NetRef::Nets(syms) = nets
+                && let Some((&first, rest)) = syms.split_first()
+            {
+                for &s in rest {
+                    let (a, b) = (uf_find(&mut parent, first), uf_find(&mut parent, s));
+                    if a != b {
+                        parent.insert(b, a);
+                    }
+                }
             }
         }
     }
@@ -545,14 +600,15 @@ fn verify_x2(board: &Board, physical: &PhysicalNetlist) -> Vec<PreflightFinding>
         if info.no_connect {
             names.insert("N/C".to_owned());
         }
-        let joined = join_names(&names);
+        let title_names = join_names_capped(&names, 4);
+        let detail_names = join_names_capped(&names, 20);
         let feat = info.features[0];
         let mut f = finding(
             PreflightRuleId::PF022NetlistShort,
             PreflightSeverity::Error,
-            format!("Short between {joined}"),
+            format!("Short between {title_names}"),
             format!(
-                "One copper island connects {groups} {src} nets that should be separate: {joined}."
+                "One copper island connects {groups} {src} nets that should be separate: {detail_names}."
             ),
             location(pid, feat),
             vec![pid],

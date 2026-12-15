@@ -1,4 +1,4 @@
-//! CPU tessellation + GPU upload of a single highlighted [`PhysicalNet`] for CAM X-Ray mode.
+//! CPU tessellation + GPU upload of a single highlighted [`pcb_ir::PhysicalNet`] for CAM X-Ray mode.
 //!
 //! Built on demand when the highlighted net changes; the normal layer passes are dimmed by
 //! [`NET_HIGHLIGHT_DIM_FACTOR`] and this net is drawn on top at full opacity.

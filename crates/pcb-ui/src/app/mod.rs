@@ -536,6 +536,9 @@ impl GerberKitApp {
                 if let Some(&id) = physical_nets.first()
                     && self.physical_netlist().is_some()
                 {
+                    if self.render_mode == RenderMode::Realistic2D {
+                        self.show_toast("Switched to CAM X-Ray mode to highlight net");
+                    }
                     self.render_mode = RenderMode::CamXRay;
                     self.highlight_physical_net(id);
                 }

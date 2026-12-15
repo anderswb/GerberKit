@@ -95,6 +95,7 @@ impl GerberKitApp {
             st.netlist = None;
             st.key = None;
             st.highlighted = None;
+            st.context_menu_net = None;
             st.netlist_gen = st.netlist_gen.wrapping_add(1);
             st.verify_findings.clear();
             st.modal = None;
@@ -144,7 +145,15 @@ impl GerberKitApp {
                         format!("Netlist verification: {n} finding(s)")
                     });
                 }
-                Err(()) => {}
+                Err(()) => {
+                    // Worker channel closed without a result (e.g. thread panic).
+                    // Keep `auto_attempted` set so auto-extract does not spin in a crash loop;
+                    // the user can still retry manually via Tools → Extract Physical Nets.
+                    self.show_toast(
+                        "Netlist worker stopped unexpectedly — retry via Tools → Extract Physical Nets"
+                            .to_owned(),
+                    );
+                }
             }
         }
 

@@ -99,8 +99,10 @@ struct RenderKey {
     msaa: bool,
     render_mode: RenderMode,
     visible_layers: Vec<VisibleLayerKey>,
-    /// `(generation, per-layer visibility)` of the active net highlight, if any.
-    net_highlight: Option<(u64, Vec<bool>)>,
+    /// `(generation, per-layer state)` of the active net highlight, if any. Per-layer state is
+    /// `None` for visible layers and `Some(rgb)` for hidden layers (whose highlight color is
+    /// not otherwise captured by `visible_layers`).
+    net_highlight: Option<(u64, Vec<Option<[u8; 3]>>)>,
 }
 
 struct FrameTargets {

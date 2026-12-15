@@ -245,11 +245,12 @@ fn show_physical_nets(
         .map(|(i, _)| i)
         .collect();
 
+    let row_height = ui.spacing().interact_size.y;
     egui::ScrollArea::vertical()
         .id_salt("physical_nets_scroll")
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
-        .show(ui, |ui| {
-            for &idx in matching.iter().take(400) {
+        .show_rows(ui, row_height, matching.len(), |ui, range| {
+            for &idx in &matching[range] {
                 let net = &nl.nets[idx];
                 let id = net.id;
                 let is_sel = input.highlighted == Some(id);
@@ -267,21 +268,34 @@ fn show_physical_nets(
                         });
                     }
                     let badge_col = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
+                    let routed_count = if net.routed_layers.is_empty() {
+                        net.copper_layers.len()
+                    } else {
+                        net.routed_layers.len()
+                    };
+                    let via_pad_only = net.copper_layers.len().saturating_sub(routed_count);
+                    let tip = if via_pad_only > 0 {
+                        format!(
+                            "{routed_count} routed layers (+{via_pad_only} via-pad only), {} islands, {} vias/drills",
+                            net.island_indices.len(),
+                            net.bridge_indices.len()
+                        )
+                    } else {
+                        format!(
+                            "{routed_count} copper layers, {} islands, {} vias/drills",
+                            net.island_indices.len(),
+                            net.bridge_indices.len()
+                        )
+                    };
                     ui.label(
                         egui::RichText::new(format!(
-                            "({}L/{}v)",
-                            net.copper_layers.len(),
+                            "({routed_count}L/{}v)",
                             net.bridge_indices.len()
                         ))
                         .size(11.0)
                         .color(badge_col),
                     )
-                    .on_hover_text(format!(
-                        "{} copper layers, {} islands, {} vias/drills",
-                        net.copper_layers.len(),
-                        net.island_indices.len(),
-                        net.bridge_indices.len()
-                    ));
+                    .on_hover_text(tip);
                     if is_sel
                         && ui
                             .add_enabled(net.bbox.is_some(), egui::Button::new("Fit").small())
@@ -291,12 +305,6 @@ fn show_physical_nets(
                         action = Some(NetsPanelAction::FitPhysicalNet(id));
                     }
                 });
-            }
-            if matching.len() > 400 {
-                ui.weak(format!(
-                    "Showing 400 of {} matching nets — narrow search to see more.",
-                    matching.len()
-                ));
             }
         });
     action

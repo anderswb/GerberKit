@@ -1,3 +1,5 @@
+use std::sync::Mutex;
+
 use pcb_ir::{
     BBoxNm, Board, Contour, ContourSegment, CopperSide, Layer, LayerDisplay, LayerId, LayerRole,
     MM_NM, MetaId, PointNm, Polarity, Primitive, PrimitiveKind,
@@ -39,8 +41,13 @@ fn rect_layer(id: u32, role: LayerRole, rects: &[(i64, i64, i64, i64)]) -> Layer
     layer
 }
 
+/// Serialize GPU adapter enumeration / device creation across parallel test threads
+/// to avoid Windows Vulkan/DX12 loader races (`STATUS_ACCESS_VIOLATION`).
+static GPU_LOCK: Mutex<()> = Mutex::new(());
+
 #[test]
 fn diff_pipelines_compile_on_all_available_gpu_backends() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
     let mut tested = 0usize;
@@ -69,6 +76,7 @@ fn diff_pipelines_compile_on_all_available_gpu_backends() {
 
 #[test]
 fn diff_overlay_and_diff_only_golden_pixels() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut hr) = HeadlessRenderer::new() else {
         return;
     };
@@ -194,6 +202,7 @@ fn diff_overlay_and_diff_only_golden_pixels() {
 
 #[test]
 fn diff_interleaved_sdf_and_mesh_multi_pair_does_not_panic() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut hr) = HeadlessRenderer::new() else {
         return;
     };
@@ -319,6 +328,7 @@ fn diff_interleaved_sdf_and_mesh_multi_pair_does_not_panic() {
 
 #[test]
 fn diff_reference_3305546_old_vs_new_renders_without_validation_error() {
+    let _gpu = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .join("..")

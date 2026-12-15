@@ -89,15 +89,14 @@ impl egui_wgpu::CallbackTrait for BoardViewportCallback {
             }
         }
 
-        let want_highlight = self
+        // The GPU net highlight is only drawn in CAM X-Ray; skip tessellation elsewhere.
+        let highlight = self
             .highlighted_physical_net
             .as_ref()
-            .map(|(_, gen_, id)| (self.board_gen, *gen_, *id));
+            .filter(|_| self.render_mode == RenderMode::CamXRay);
+        let want_highlight = highlight.map(|(_, gen_, id)| (self.board_gen, *gen_, *id));
         if res.synced_net_highlight != want_highlight {
-            let net = self
-                .highlighted_physical_net
-                .as_ref()
-                .map(|(nl, _, id)| (nl.as_ref(), *id));
+            let net = highlight.map(|(nl, _, id)| (nl.as_ref(), *id));
             res.renderer
                 .set_highlighted_physical_net(device, &self.board, net);
             res.synced_net_highlight = want_highlight;

@@ -128,7 +128,10 @@ impl BoardRenderer {
                     .layers
                     .iter()
                     .enumerate()
-                    .map(|(i, l)| display_for(i, l).visible)
+                    .map(|(i, l)| {
+                        let disp = display_for(i, l);
+                        (!disp.visible).then_some(disp.color_rgb)
+                    })
                     .collect();
                 (h.generation, vis)
             }),
