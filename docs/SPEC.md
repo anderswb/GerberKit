@@ -71,6 +71,7 @@ gerberkit/
 │   ├── DIFF_SPEC.md          # Milestone 1.5 Gerber Revision Diff specification (Implemented)
 │   ├── SETTINGS_SPEC.md      # Persistent config.toml settings & keybindings specification (Implemented)
 │   ├── PARITY_AND_UX_SPEC.md # CAM parser parity, .gkproj, per-layer transforms & UX specification (Implemented)
+│   ├── EXPORT_AND_SESSIONS_SPEC.md # UI PNG/SVG export, auto-save sessions & session-based Recent specification (Implemented)
 │   ├── PNP_SPEC.md           # Pick & Place (PnP) parser & component overlay specification (Planned)
 │   ├── CORPUS_TEST_SPEC.md   # Importer & Pre-Flight corpus test harness specification (Implemented)
 │   ├── GUI_STYLE_GUIDE.md    # Authoritative desktop UI & theme conventions for pcb-ui
@@ -152,6 +153,7 @@ gerberkit/
 - **Realistic 2D PCB Preview Mode**: WGSL composite shader rendering FR4 substrate, `.gbrjob` solder mask colors, ENIG/HASL pad finishes, clipped silkscreen, and through-board drill holes.
 - **Gerber X3 & PnP Component Overlay**: Render Gerber X3 component courtyards, centroids, reference designators, and pin-1 orientation markers for assembly verification (full multi-EDA Pick & Place parser and world-space overlay planned in [PNP_SPEC.md](./PNP_SPEC.md)).
 - **CAM Parser Parity, `.gkproj` Projects & Workbench UX** (*detailed in [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md)*): Real-world Gerber RS-274X/RS-274D and Excellon/XNC parser parity, native TOML `.gkproj` project persistence, per-layer transforms & negative inversion, single-layer reload/unload, two-object alignment, marquee multi-select, Gerber/Drill code statistics reports, `Inch` display units, and Import live mini-preview.
+- **UI Image/Vector Export & Auto-Save Sessions** (*detailed in [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md)*): High-DPI tiled PNG export (CAM X-Ray, Realistic 2D, Diff, transparent background, `pHYs` DPI metadata), 1:1 physical-scale layered SVG vector export (native `<mask>` polarity + optional `i_overlay` boolean flattening), debounced auto-save `.gkproj` sessions with SHA-256 source integrity checks, dirty-close confirmation guard, and session-based Recent list.
 - **GPU + Vector Gerber Diff** (*detailed in [DIFF_SPEC.md](./DIFF_SPEC.md)*): Single-pass channel-packed `Rgba8Unorm` Overlay & A/B Blink diffing, board alignment (origin, profile-bbox, manual / 2-point snap), `pcb-diff` `i_overlay` boolean XOR change list with keyboard `N`/`P` navigation, and drill/layer summary diff.
 
 ### Milestone 2 — Rich Formats & Physical Net Extraction

@@ -1,14 +1,18 @@
 //! Native versioned TOML project persistence (`.gkproj`, §6.1).
 
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::io::Write as _;
+use std::path::{Component, Path, PathBuf, Prefix};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use pcb_ir::{
     Board, CoordinateFormat, FilePolarity, LayerDisplay, LayerRole, LayerTransform, MirrorMode,
     PointNm,
 };
-use pcb_render::RenderMode;
+use pcb_render::{RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 use serde::{Deserialize, Serialize};
+
+use crate::config::{DefaultMaskColor, DefaultSilkscreenColor, DefaultSurfaceFinish, DisplayUnit};
 
 pub const GKPROJ_SCHEMA_VERSION: u32 = 1;
 
@@ -91,9 +95,79 @@ impl From<ProjectLayerTransform> for LayerTransform {
     }
 }
 
+/// Recorded top-level import source (archive, directory, or standalone file) with integrity hash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectSourceEntry {
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+/// Optional Realistic 2D appearance overrides stored in a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct ProjectRealisticStyle {
+    #[serde(default)]
+    pub mask_color: DefaultMaskColor,
+    #[serde(default)]
+    pub surface_finish: DefaultSurfaceFinish,
+    #[serde(default)]
+    pub silkscreen_color: DefaultSilkscreenColor,
+}
+
+impl From<RealisticStyle> for ProjectRealisticStyle {
+    fn from(style: RealisticStyle) -> Self {
+        let mask_color = match style.mask_color {
+            None => DefaultMaskColor::Auto,
+            Some(SolderMaskColor::Green) => DefaultMaskColor::Green,
+            Some(SolderMaskColor::Black) => DefaultMaskColor::Black,
+            Some(SolderMaskColor::MatteBlack) => DefaultMaskColor::MatteBlack,
+            Some(SolderMaskColor::Blue) => DefaultMaskColor::Blue,
+            Some(SolderMaskColor::Red) => DefaultMaskColor::Red,
+            Some(SolderMaskColor::White) => DefaultMaskColor::White,
+            Some(SolderMaskColor::Yellow) => DefaultMaskColor::Yellow,
+            Some(SolderMaskColor::Purple) => DefaultMaskColor::Purple,
+        };
+        let surface_finish = match style.surface_finish {
+            None => DefaultSurfaceFinish::Auto,
+            Some(SurfaceFinish::EnigGold) => DefaultSurfaceFinish::EnigGold,
+            Some(SurfaceFinish::HaslSilver) => DefaultSurfaceFinish::HaslSilver,
+            Some(SurfaceFinish::BareCopper) => DefaultSurfaceFinish::BareCopper,
+        };
+        let silkscreen_color = match style.silkscreen_color {
+            SilkscreenColor::Auto => DefaultSilkscreenColor::Auto,
+            SilkscreenColor::White => DefaultSilkscreenColor::White,
+            SilkscreenColor::Black => DefaultSilkscreenColor::Black,
+            SilkscreenColor::Yellow => DefaultSilkscreenColor::Yellow,
+        };
+        Self {
+            mask_color,
+            surface_finish,
+            silkscreen_color,
+        }
+    }
+}
+
+impl From<ProjectRealisticStyle> for RealisticStyle {
+    fn from(style: ProjectRealisticStyle) -> Self {
+        Self {
+            mask_color: style.mask_color.to_mask_color(),
+            surface_finish: style.surface_finish.to_surface_finish(),
+            silkscreen_color: style.silkscreen_color.to_silkscreen_color(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectLayerEntry {
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_member: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_sha256: Option<String>,
     pub role: LayerRole,
     #[serde(default = "default_true")]
     pub visible: bool,
@@ -155,8 +229,18 @@ pub struct GkProject {
     pub user_datum_nm: [i64; 2],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub external_tool_table: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_roots: Vec<ProjectSourceEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_unit: Option<DisplayUnit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub realistic_style: Option<ProjectRealisticStyle>,
     #[serde(default)]
     pub layers: Vec<ProjectLayerEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<toml::Value>,
 }
 
 const fn default_schema_version() -> u32 {
@@ -168,6 +252,13 @@ const fn default_schema_version() -> u32 {
 pub struct MissingProjectFile {
     pub recorded_path: String,
     pub entry: ProjectLayerEntry,
+}
+
+/// A project source file whose size or SHA-256 changed on disk since the session was saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedProjectFile {
+    pub filename: String,
+    pub path: PathBuf,
 }
 
 impl GkProject {
@@ -203,6 +294,9 @@ impl GkProject {
             };
             layers.push(ProjectLayerEntry {
                 path: stored_path,
+                archive_member: None,
+                source_size: None,
+                source_sha256: None,
                 role: layer.role,
                 visible: disp.visible,
                 opacity: disp.opacity,
@@ -223,7 +317,12 @@ impl GkProject {
             user_datum_nm: [user_datum_nm.x, user_datum_nm.y],
             external_tool_table: external_tool_table
                 .map(|p| path_to_portable_string(&make_relative_or_abs(base_dir, p))),
+            source_roots: Vec::new(),
+            excluded_files: Vec::new(),
+            display_unit: None,
+            realistic_style: None,
             layers,
+            diff: None,
         }
     }
 
@@ -245,7 +344,32 @@ impl GkProject {
 
     pub fn save_to_file(&self, path: &Path) -> Result<(), String> {
         let body = self.to_toml_string()?;
-        fs::write(path, body).map_err(|e| format!("Failed to write {}: {e}", path.display()))
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("project.gkproj");
+        static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_path = parent.join(format!(".{file_name}.{}.{seq}.tmp", std::process::id()));
+        let mut file = fs::File::create(&tmp_path)
+            .map_err(|e| format!("Failed to create temp file {}: {e}", tmp_path.display()))?;
+        if let Err(e) = file
+            .write_all(body.as_bytes())
+            .and_then(|()| file.sync_all())
+        {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("Failed to write {}: {e}", tmp_path.display()));
+        }
+        drop(file);
+        if let Err(e) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("Failed to replace {}: {e}", path.display()));
+        }
+        Ok(())
     }
 
     pub fn load_from_file(path: &Path) -> Result<Self, String> {
@@ -268,11 +392,59 @@ impl GkProject {
         }
         None
     }
+    /// Resolve a recorded source root path (file or directory) relative to the `.gkproj`
+    /// directory first, falling back to the recorded path directly.
+    pub fn resolve_source_path(project_path: &Path, recorded: &str) -> Option<PathBuf> {
+        let base_dir = project_path.parent().unwrap_or_else(|| Path::new("."));
+        let rel_candidate = base_dir.join(recorded);
+        if rel_candidate.exists() {
+            return Some(rel_candidate);
+        }
+        let abs_candidate = PathBuf::from(recorded);
+        if abs_candidate.exists() {
+            return Some(abs_candidate);
+        }
+        None
+    }
+}
+
+/// Convert `abs` to a portable path string relative to `base_dir` (when `use_relative` is true
+/// and both paths share a root/drive prefix). Returns `(stored_string, fell_back_to_abs)`.
+pub fn store_path_for_project(base_dir: &Path, abs: &Path, use_relative: bool) -> (String, bool) {
+    if !use_relative {
+        return (path_to_portable_string(abs), false);
+    }
+    let (stored, fell_back) = make_relative_or_abs_checked(base_dir, abs);
+    (path_to_portable_string(&stored), fell_back)
 }
 
 /// Compute a relative path from `base_dir` to `target` when both share a root/prefix,
 /// otherwise return `target` unchanged.
 pub fn make_relative_or_abs(base_dir: &Path, target: &Path) -> PathBuf {
+    make_relative_or_abs_checked(base_dir, target).0
+}
+
+fn prefixes_match(a: Prefix<'_>, b: Prefix<'_>) -> bool {
+    match (a, b) {
+        (Prefix::Disk(da), Prefix::Disk(db))
+        | (Prefix::VerbatimDisk(da), Prefix::VerbatimDisk(db))
+        | (Prefix::Disk(da), Prefix::VerbatimDisk(db))
+        | (Prefix::VerbatimDisk(da), Prefix::Disk(db)) => da.eq_ignore_ascii_case(&db),
+        (Prefix::UNC(sa, sha), Prefix::UNC(sb, shb))
+        | (Prefix::VerbatimUNC(sa, sha), Prefix::VerbatimUNC(sb, shb))
+        | (Prefix::UNC(sa, sha), Prefix::VerbatimUNC(sb, shb))
+        | (Prefix::VerbatimUNC(sa, sha), Prefix::UNC(sb, shb)) => {
+            sa.eq_ignore_ascii_case(sb) && sha.eq_ignore_ascii_case(shb)
+        }
+        (Prefix::Verbatim(va), Prefix::Verbatim(vb)) => va == vb,
+        (Prefix::DeviceNS(da), Prefix::DeviceNS(db)) => da.eq_ignore_ascii_case(db),
+        _ => false,
+    }
+}
+
+/// Compute a relative path from `base_dir` to `target` when both share a root/prefix,
+/// otherwise return `(target, true)` indicating a cross-drive/root absolute fallback.
+pub fn make_relative_or_abs_checked(base_dir: &Path, target: &Path) -> (PathBuf, bool) {
     let base_norm = normalize_lexical(base_dir);
     let target_norm = normalize_lexical(target);
 
@@ -280,15 +452,32 @@ pub fn make_relative_or_abs(base_dir: &Path, target: &Path) -> PathBuf {
     let target_comps: Vec<Component<'_>> = target_norm.components().collect();
 
     if base_comps.is_empty() || target_comps.is_empty() {
-        return target_norm;
+        return (target_norm, true);
     }
 
-    // Must share drive/root prefix to construct a clean relative path.
-    if base_comps[0] != target_comps[0] {
-        return target_norm;
-    }
+    // Must share drive/root prefix and rootedness to construct a clean relative path.
+    let mut common = match (&base_comps[0], &target_comps[0]) {
+        (Component::Prefix(pa), Component::Prefix(pb)) => {
+            if !prefixes_match(pa.kind(), pb.kind()) {
+                return (target_norm, true);
+            }
+            let base_has_root = matches!(base_comps.get(1), Some(Component::RootDir));
+            let target_has_root = matches!(target_comps.get(1), Some(Component::RootDir));
+            if !base_has_root || !target_has_root {
+                return (target_norm, true);
+            }
+            2
+        }
+        (Component::RootDir, Component::RootDir) => 1,
+        (Component::Prefix(_), _)
+        | (_, Component::Prefix(_))
+        | (Component::RootDir, _)
+        | (_, Component::RootDir) => {
+            return (target_norm, true);
+        }
+        _ => 0,
+    };
 
-    let mut common = 0usize;
     while common < base_comps.len()
         && common < target_comps.len()
         && base_comps[common] == target_comps[common]
@@ -304,9 +493,9 @@ pub fn make_relative_or_abs(base_dir: &Path, target: &Path) -> PathBuf {
         rel.push(comp.as_os_str());
     }
     if rel.as_os_str().is_empty() {
-        PathBuf::from(".")
+        (PathBuf::from("."), false)
     } else {
-        rel
+        (rel, false)
     }
 }
 
@@ -431,7 +620,139 @@ mod tests {
 
     #[test]
     fn relative_path_handles_parent_traversal() {
-        let rel = make_relative_or_abs(Path::new("/a/b/c"), Path::new("/a/d/file.gbr"));
+        let (rel, fell_back) =
+            make_relative_or_abs_checked(Path::new("/a/b/c"), Path::new("/a/d/file.gbr"));
+        assert!(!fell_back);
         assert_eq!(path_to_portable_string(&rel), "../../d/file.gbr");
+    }
+
+    #[test]
+    fn legacy_v1_toml_loads_and_future_schema_rejected() {
+        let legacy = r#"
+schema_version = 1
+board_name = "legacy-board"
+render_mode = "cam_xray"
+origin_mode = "gerber_zero"
+user_datum_nm = [0, 0]
+
+[[layers]]
+path = "art/TOP.art"
+role = { Copper = { index = 1, side = "Top", kind = "Signal" } }
+visible = true
+opacity = 0.85
+color_rgb = [220, 68, 55]
+"#;
+        let proj = GkProject::from_toml_str(legacy).expect("legacy v1 should parse");
+        assert_eq!(proj.schema_version, 1);
+        assert_eq!(proj.board_name, "legacy-board");
+        assert!(proj.source_roots.is_empty());
+        assert!(proj.excluded_files.is_empty());
+        assert!(proj.display_unit.is_none());
+        assert!(proj.realistic_style.is_none());
+        assert!(proj.diff.is_none());
+        assert!(proj.layers[0].archive_member.is_none());
+        assert!(proj.layers[0].source_size.is_none());
+        assert!(proj.layers[0].source_sha256.is_none());
+
+        let future = "schema_version = 99\nboard_name = \"future\"\n";
+        let err = GkProject::from_toml_str(future).unwrap_err();
+        assert!(err.contains("99"));
+    }
+
+    #[test]
+    fn extended_v1_fields_roundtrip() {
+        let proj = GkProject {
+            schema_version: GKPROJ_SCHEMA_VERSION,
+            board_name: "ext-board".into(),
+            render_mode: ProjectRenderMode::Realistic2D,
+            origin_mode: ProjectOriginMode::BoardLowerLeft,
+            user_datum_nm: [0, 0],
+            external_tool_table: None,
+            source_roots: vec![ProjectSourceEntry {
+                path: "Rev_B.zip".into(),
+                size: Some(12345),
+                sha256: Some("0".repeat(64)),
+            }],
+            excluded_files: vec!["notes.gbr".into()],
+            display_unit: Some(DisplayUnit::Mil),
+            realistic_style: Some(ProjectRealisticStyle::from(RealisticStyle {
+                mask_color: Some(SolderMaskColor::Blue),
+                surface_finish: Some(SurfaceFinish::HaslSilver),
+                silkscreen_color: SilkscreenColor::Yellow,
+            })),
+            layers: vec![ProjectLayerEntry {
+                path: "Rev_B.zip".into(),
+                archive_member: Some("gerbers/TOP.gbr".into()),
+                source_size: Some(12345),
+                source_sha256: Some("0".repeat(64)),
+                role: LayerRole::Copper {
+                    index: 1,
+                    side: CopperSide::Top,
+                    kind: Some(CopperKind::Signal),
+                },
+                visible: true,
+                opacity: 0.9,
+                color_rgb: [220, 68, 55],
+                file_polarity: FilePolarity::Positive,
+                render_mask_film: false,
+                inverted: false,
+                format_override: None,
+                transform: None,
+            }],
+            diff: Some(toml::Value::Table(toml::map::Map::new())),
+        };
+        let toml_text = proj.to_toml_string().unwrap();
+        let decoded = GkProject::from_toml_str(&toml_text).unwrap();
+        assert_eq!(decoded, proj);
+        let style: RealisticStyle = decoded.realistic_style.unwrap().into();
+        assert_eq!(style.mask_color, Some(SolderMaskColor::Blue));
+        assert_eq!(style.surface_finish, Some(SurfaceFinish::HaslSilver));
+        assert_eq!(style.silkscreen_color, SilkscreenColor::Yellow);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cross_drive_and_unc_paths_fall_back_to_absolute() {
+        let (stored, fell_back) =
+            make_relative_or_abs_checked(Path::new(r"C:\proj\board"), Path::new(r"D:\cam\TOP.gbr"));
+        assert!(fell_back);
+        assert_eq!(path_to_portable_string(&stored), "D:/cam/TOP.gbr");
+
+        let (unc_stored, unc_fell_back) = make_relative_or_abs_checked(
+            Path::new(r"C:\proj\board"),
+            Path::new(r"\\server\share\cam\TOP.gbr"),
+        );
+        assert!(unc_fell_back);
+        assert_eq!(
+            path_to_portable_string(&unc_stored),
+            "//server/share/cam/TOP.gbr"
+        );
+
+        // UNC server/share case-insensitivity
+        let (unc_rel, unc_same_fb) = make_relative_or_abs_checked(
+            Path::new(r"\\SERVER\Share\proj\board"),
+            Path::new(r"\\server\share\cam\TOP.gbr"),
+        );
+        assert!(!unc_same_fb);
+        assert_eq!(path_to_portable_string(&unc_rel), "../../cam/TOP.gbr");
+
+        // Verbatim disk prefix matches normal disk prefix case-insensitively
+        let (verb_rel, verb_fb) = make_relative_or_abs_checked(
+            Path::new(r"\\?\c:\proj\board"),
+            Path::new(r"C:\cam\TOP.gbr"),
+        );
+        assert!(!verb_fb);
+        assert_eq!(path_to_portable_string(&verb_rel), "../../cam/TOP.gbr");
+
+        // Drive-relative vs rooted paths must fall back to absolute instead of bogus ".."
+        let (drv_rel, drv_fb) =
+            make_relative_or_abs_checked(Path::new(r"C:\proj\board"), Path::new(r"C:file.gbr"));
+        assert!(drv_fb);
+        assert_eq!(path_to_portable_string(&drv_rel), "C:file.gbr");
+
+        let (drv_rel_rev, drv_fb_rev) =
+            make_relative_or_abs_checked(Path::new(r"C:proj"), Path::new(r"C:\cam\TOP.gbr"));
+        assert!(drv_fb_rev);
+        assert_eq!(path_to_portable_string(&drv_rel_rev), "C:/cam/TOP.gbr");
     }
 }

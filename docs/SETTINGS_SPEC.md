@@ -98,14 +98,14 @@ All customizable bindings in `KeybindingsConfig`:
   - Duplicate bindings across actions show a subtle amber conflict warning badge next to both rows.
 
 #### 6. Sessions (`[sessions]`)
-**Status:** Planned (see `ROADMAP_PROPOSAL.md` §4.1)
+**Status:** Implemented (see [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md) §3 and `ROADMAP_PROPOSAL.md` §4.1)
 
 | Control | Field | Default | Range / Options |
 | --- | --- | --- | --- |
-| Auto-save sessions | `autosave` | `true` | Checkbox. When on, each board's session is saved automatically to the per-user app data folder (`%APPDATA%\GerberKit\sessions\`, absolute paths) until the user saves it with Save Session As…. Turning it off stops new writes; existing auto-saves are kept until Clear Recent. |
+| Auto-save sessions | `autosave` | `true` | Checkbox. When on, each board's session is saved automatically to the per-user app data folder (`%APPDATA%\gerberkit\sessions\`, absolute paths) until the user saves it with Save Project As…. Turning it off stops new writes; existing auto-saves are kept until Clear Auto-Saves or Clear Recent. |
 
 - `save_session` (`Ctrl+S`) is added to `[keybindings]`.
-- The `recent_imports` list is replaced by session-based Recent entries (max 20) and is not migrated.
+- The `recent_imports` list is replaced by `recent_sessions` (max 20) and is not migrated.
 
 ---
 
@@ -254,9 +254,9 @@ cycle_overlap_prev = "Shift+Tab"
 command_palette = "Ctrl+K"
 search = "Ctrl+F"
 cancel = "Escape"
-save_session = "Ctrl+S"       # Planned
+save_session = "Ctrl+S"
 
-[sessions]                    # Planned
+[sessions]
 autosave = true
 ```
 

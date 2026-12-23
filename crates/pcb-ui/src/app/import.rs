@@ -309,6 +309,9 @@ impl GerberKitApp {
                     || done.mode == ImportMode::Replace
                     || self.board.is_none()
                 {
+                    if !done.is_edit_loaded && self.board.is_some() {
+                        self.flush_autosave_sync();
+                    }
                     if let Some(prev) = &mut self.diff_session {
                         prev.cancel_worker();
                     }
@@ -327,6 +330,20 @@ impl GerberKitApp {
                     }
                     let n = done.board.layers.len();
                     self.board = Some(Arc::new(done.board));
+                    if !done.is_edit_loaded {
+                        self.project_path = None;
+                        self.project_dirty = false;
+                        self.session.clear_autosave_state();
+                        self.missing_project_files.clear();
+                        self.layer_source_paths.clear();
+                        self.excluded_files = done
+                            .plan
+                            .files
+                            .iter()
+                            .filter(|sf| !sf.include)
+                            .map(|sf| sf.relative_path.clone())
+                            .collect();
+                    }
                     self.active_plan = Some(Arc::new(done.plan));
                     clear_viewport_overlay_caches();
                     self.board_gen = self.board_gen.wrapping_add(1);
@@ -355,8 +372,8 @@ impl GerberKitApp {
                     } else {
                         self.needs_fit_on_next_frame = true;
                         if !imported_paths.is_empty() {
-                            self.last_import_paths = imported_paths.clone();
-                            self.config.record_recent(board_label, imported_paths);
+                            self.last_import_paths = imported_paths;
+                            self.schedule_autosave_on_import(ctx.clone());
                         }
                     }
                 } else if let Some(board_arc) = &mut self.board {

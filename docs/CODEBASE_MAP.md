@@ -1,7 +1,7 @@
 # GerberKit — Codebase Module Map
 
 Quick reference for locating code without scanning the workspace.
-Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them.
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(Currently 0 files exceed 50 KB; near-50 KB watch list: `pcb-import/src/plan.rs` 48.6 KB, `pcb-import/src/classify.rs` 48.4 KB, `pcb-render/src/mesh.rs` 45.3 KB, `pcb-drc/src/preflight/checks.rs` 44.2 KB.)*
 
 ---
 
@@ -36,7 +36,10 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/lib.rs` (1.2 KB) — Thin re-export facade.
 - `src/lines.rs` (2.1 KB) — Unified line-ending normalizer (`\r\n`, `\n\r`, `\r`, `\n`) with 1-based line tracking.
 - `src/plan.rs` (48.6 KB) — Import staging, `ImportPlan`, provenance, row-linked advisor notes, mixed PTH/NPTH split, primary outline selection.
-- `src/loader.rs` (50.2 KB) **`[SPLIT-ON-TOUCH]`** — Parallel (`rayon`) board loading, archive extraction, single-layer reload, copper side promotion, drill span refinement.
+- `src/loader/mod.rs` (22.7 KB) — `stage_paths` and `stage_raw_files` multi-pass staging orchestration, parallel (`rayon`) board loading, and single-layer reload.
+- `src/loader/advisor.rs` (17.4 KB) — `collect_staging_advisor_notes` and companion summary builders (`gbrjob`, `art_param`, `nc_param`, `ipc356`).
+- `src/loader/sources.rs` (4.0 KB) — Directory/ZIP source collection, ignored-file filters, and drill layer-pair extraction.
+- `src/loader/tests.rs` (6.2 KB) — Unit tests for staging, Allegro provenance, and PADS `.rep` detection.
 - `src/classify.rs` (48.4 KB) — Multi-EDA filename & whole-file content classification (KiCad, Altium, Allegro, PADS, Eagle, Mentor, RF) with binary guard.
 - `src/gerber/mod.rs` (24.0 KB) — Gerber RS-274X / RS-274D / X2 / X3 parser orchestration, state, coordinate decoding, `%IF` include files.
 - `src/gerber/lexer.rs` (10.8 KB) — Header `%MO`/`%FS` format detection, EDA comment scanning, byte lexing helpers.
@@ -48,15 +51,19 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/excellon/mod.rs` (0.5 KB) — Excellon / XNC / `.rou` parser re-export facade.
 - `src/excellon/header.rs` (12.0 KB) — Header unit flags, `ICI`/`FMAT`/`FILE_FORMAT`, tool table (`TnnC...`), and Allegro comment parsing.
 - `src/excellon/format.rs` (21.2 KB) — `Auto-fit` (`AutoBBox`) format inference, bbox scoring, and coordinate decoding (incl. comma decimals).
-- `src/excellon/body.rs` (64.4 KB) **`[SPLIT-ON-TOUCH]`** — Drill/rout body execution (`G87`, `G32`/`G33`, `G93`, `M25`/`M01`/`M02` patterns, `M70`/`M80`/`M90` transforms, modal routing, `M14`, `TnnX..Y..`).
+- `src/excellon/body/mod.rs` (15.0 KB) — Public `parse_excellon*` entrypoints, `ExcellonState`, `AxisTransform`, `RoutInterp`, and `PatternOp`.
+- `src/excellon/body/commands.rs` (26.0 KB) — `ExcellonState::process_line`, unit switching, tool commands, and `M02` pattern replay.
+- `src/excellon/body/emit.rs` (25.1 KB) — `ExcellonState::execute_body_command`, rout/arc/slot/hit primitive emission, and coordinate/meta helpers.
 - `src/excellon/tooltable.rs` (4.7 KB) — External generic drill tool table parser & undefined-tool default sizing.
 - `src/excellon/tests.rs` (8.5 KB) — Unit tests for Excellon parser.
 - `src/allegro.rs` (23.5 KB) — Cadence Allegro `.art` header/comment & `G04 Layer:` heuristics (incl. `Cutout` / `KeepOut`).
 - `src/gbrjob.rs` (16.2 KB) — Gerber Job (`.gbrjob`) JSON parser & partial `FilesAttributes` enrichment.
 - `src/profile.rs` (19.9 KB) — Board outline (`BoardProfile`) loop reconstruction, `Cutout` merging, & exterior annotation filtering.
 - `src/pnp.rs` (8.6 KB) — Pick-and-place centroid parser.
-- `src/ipc356/mod.rs` (55.7 KB) **`[SPLIT-ON-TOUCH]`** — IPC-D-356 / 356A / 356B parser orchestration, padstack grouping, mask convention detection.
+- `src/ipc356/mod.rs` (10.3 KB) — IPC-D-356 / 356A / 356B parser orchestration, options, header scan, and `DiagCollector`.
 - `src/ipc356/pass1.rs` (18.3 KB) — Pass-1 header/units/`P  NNAME` alias table extraction.
+- `src/ipc356/pass2.rs` (28.5 KB) — Pass-2 data-record streaming (`3x7`, `099`, `309`, `378`, `379`, `389`, `370`/`380`, `390`) and draft collection.
+- `src/ipc356/pass3.rs` (19.6 KB) — Pass-3 finalization (alias resolution, bottom-layer/mask-convention inference, net/bbox construction).
 - `src/ipc356/records.rs` (29.1 KB) — 3-level tolerant record parser (fixed-column → anchor fallback → raw capture).
 - `src/ipc356/tests.rs` (6.8 KB) — Unit tests for IPC-356.
 - `src/corpus.rs` (16.7 KB) — Corpus ground-truth JSON manifest schema & verifier.
@@ -87,8 +94,20 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/mesh.rs` (45.3 KB) — SDF instance packing, Morton sorting/chunking, `lyon` region/macro tessellation.
 - `src/realistic.rs` (21.0 KB) — Realistic 2D material presets & uniforms.
 - `src/diff.rs` (6.6 KB) — GPU diff mode render parameters & state.
-- `src/headless.rs` (12.1 KB) — Offscreen `wgpu` headless renderer for golden tests.
-- `src/pipeline/mod.rs` (50.7 KB) **`[SPLIT-ON-TOUCH]`** — `BoardRenderer`, GPU resources, render-pass dispatch, WGSL pipelines.
+- `src/headless/mod.rs` (3.4 KB) — Re-export facade, export constants, config structs, and `HeadlessRenderError`.
+- `src/headless/layout.rs` (6.0 KB) — Export bounding-box resolution and DPI/pixel `PngExportLayout` computation.
+- `src/headless/png.rs` (5.9 KB) — Background clear color, alpha unpremultiplication, PNG encoding, and `pHYs` DPI chunk injection.
+- `src/headless/renderer.rs` (26.1 KB) — `HeadlessRenderer` offscreen `wgpu` rendering, tiled high-DPI export, and `render_board_to_rgba`.
+- `src/headless/tests.rs` (20.0 KB) — Unit tests for tiled export, alpha unpremultiplication, `pHYs` chunks, and bounds.
+- `src/svg/mod.rs` (11.1 KB) — `SvgExportOptions`, `SvgViewport`, `export_board_svg` orchestrator, and layer polarity/bbox helpers.
+- `src/svg/layers.rs` (6.1 KB) — Native `<mask>`-based and boolean-flattened (`evenodd`) SVG layer emission.
+- `src/svg/apertures.rs` (9.7 KB) — Reusable `<defs>` aperture shape emission (circles, rects, obrounds, polygons, outlines).
+- `src/svg/primitives.rs` (15.6 KB) — Recursive primitive stream emission (`Flash`, `Trace`, `Region`, `Drill`, `BlockInstance`).
+- `src/svg/path_fmt.rs` (9.5 KB) — SVG contour/arc path formatting, compact number/color formatting, and XML/slug helpers.
+- `src/svg/tests.rs` (20.2 KB) — Unit tests for XML balance, number formatting, apertures, masks, and flattened export.
+- `src/pipeline/mod.rs` (16.9 KB) — Core `BoardRenderer` state, uniforms/keys, board/layer sync, and frame render entry points.
+- `src/pipeline/init.rs` (29.8 KB) — `BoardRenderer::new` bind group layout, shader, and GPU pipeline initialization.
+- `src/pipeline/resources.rs` (7.1 KB) — Offscreen MSAA/stencil target allocation (`ensure_targets`) and GPU buffer upload helpers.
 - `src/pipeline/cam_pass.rs` (29.1 KB) — Reverse-order `Stencil8` CAM X-Ray pass, arbitrary layer inversion, & blit.
 - `src/pipeline/realistic_pass.rs` (30.1 KB) — Additive channel-packed (`R`/`G`/`B`/`A`) Realistic 2D pass.
 - `src/pipeline/diff_pass.rs` (37.1 KB) — Overlay & A/B Blink GPU diff pass.
@@ -97,27 +116,50 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 ## `crates/pcb-ui` — Native `egui` Desktop Application (`gerberkit`)
 - `build.rs` (0.6 KB) — Windows executable icon resource embedding.
 - `src/main.rs` (7.0 KB) — Entry point, CLI `--capture-ui` flag parsing, panic hook, `eframe` bootstrap.
-- `src/config.rs` (26.0 KB) — `UserConfig`, `config.toml` persistence, `DisplayUnit` (`Mm`/`Mil`/`Inch`), theme & `CanvasBgPreset::AutoTheme`, `LoadLayerPreset`, layer palette, keybindings.
+- `src/config.rs` (42.2 KB) — `UserConfig`, `config.toml` persistence, `DisplayUnit` (`Mm`/`Mil`/`Inch`), theme & `CanvasBgPreset::AutoTheme`, `LoadLayerPreset`, `SessionsConfig`, session-based `recent_sessions`, layer palette, keybindings.
+- `src/hash.rs` (9.6 KB) — Pure-Rust FIPS 180-4 streaming SHA-256 hasher (`hash_file`, `session_key_for_sources`).
+- `src/session.rs` (6.2 KB) — Auto-save session state, deterministic session path helper, safe deletion guard, and `PendingBoardAction`.
 - `src/project.rs` (13.4 KB) — Native `.gkproj` TOML project save/load & relative path resolution.
 - `src/icons.rs` (6.9 KB) — Embedded Lucide SVG icons & helpers.
 - `src/widgets.rs` (14.2 KB) — Shared reusable `egui` widget helpers (`primary_button`, `danger_outline_button`, `toolbar_toggle_button`, scroll edge fade).
 - `src/component.rs` (15.4 KB) — Component/refdes data & lookup helpers.
 - `src/viewport/mod.rs` (5.2 KB) — `egui-wgpu` canvas callback (`BoardViewportCallback`), GPU resource init, re-export facade.
 - `src/viewport/input.rs` (1.5 KB) — Screen ↔ world coordinate projection helpers (`screen_to_world`, `world_to_screen`).
-- `src/viewport/overlays.rs` (54.2 KB) **`[SPLIT-ON-TOUCH]`** — Canvas background, CAD grid, feature/netlist/diff/marquee/Pre-Flight markers, snap & ruler overlays.
-- `src/import_dialog/mod.rs` (63.6 KB) **`[SPLIT-ON-TOUCH]`** — Unified multi-source `File → Import...` dialog state, staging, source bar, and window orchestration.
+- `src/viewport/overlays/mod.rs` (0.5 KB) — Thin re-export facade for all viewport overlay functions.
+- `src/viewport/overlays/canvas.rs` (9.1 KB) — Canvas background, vertical gradient, CAD grid, magnetic snap indicator, and P2P/edge-gap rulers.
+- `src/viewport/overlays/highlights.rs` (28.4 KB) — Feature highlight dispatch and segment, arc, aperture, convex, and holed-polygon stroking helpers.
+- `src/viewport/overlays/netlist.rs` (7.9 KB) — IPC-D-356 netlist overlay, HUD pills, and thread-local region/MST caches.
+- `src/viewport/overlays/annotations.rs` (9.4 KB) — Diff Mode highlights, dashed rect helper, preflight issue markers, and component RefDes labels.
+- `src/import_dialog/mod.rs` (17.6 KB) — Unified multi-source `File → Import...` dialog state, lifecycle/staging methods, and window orchestration.
+- `src/import_dialog/header.rs` (16.6 KB) — Top source-selection bar, bulk/per-file format popovers, source chips, error banner, and target mode selector.
+- `src/import_dialog/body.rs` (20.3 KB) — Empty drop zone, EDA/outline strips, 65/35 table+side-pane split, and review-gate footer.
+- `src/import_dialog/helpers.rs` (5.2 KB) — Smart mode selection, theme-aware secondary label helpers, file kind/source badges, and `auto_link_staged_files`.
+- `src/import_dialog/tests.rs` (3.8 KB) — Unit tests for `ImportDialogState` and smart mode selection.
 - `src/import_dialog/table.rs` (38.4 KB) — Staged file review table (Fabrication Stackup + Companion Files), stackup reordering, primary outline selector, and layer role presets.
 - `src/import_dialog/side_pane.rs` (34.8 KB) — Right-docked side pane (Live Mini-Preview with alignment metrics, row-linked Advisor, Layer Info, inline Format card).
 - `src/import_dialog/format_popover.rs` (1.5 KB) — Anchored Gerber / NC Drill coordinate format override popover wrapper.
-- `src/settings_dialog.rs` (38.0 KB) — Live-preview Settings window (Appearance, Viewport, Units, Palette, Shortcuts) with Revert/Save.
+- `src/settings_dialog.rs` (42.8 KB) — Live-preview Settings window (General, Navigation, Appearance, Layer Colors, Netlist, Sessions, Keybindings) with Revert/Save.
 - `src/diff_mode/mod.rs` (0.4 KB) — Revision Diff UI re-export facade.
 - `src/diff_mode/state.rs` (15.6 KB) — `DiffSessionState`, pair matching, and background `rayon` XOR worker.
 - `src/diff_mode/toolbar.rs` (16.2 KB) — Replacement single-row Diff Toolbar (Old/New names, View, Filter, Tools, Navigate, first-use coach mark).
 - `src/diff_mode/drawer.rs` (31.4 KB) — Diff Layers panel, Drill & Rout Diff panel, and bottom Changes drawer.
 - `src/capture.rs` (35.5 KB) — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`).
-- `src/app/mod.rs` (56.1 KB) **`[SPLIT-ON-TOUCH]`** — `GerberKitApp` state, unified `ActiveSelection`, theme/scrollbar setup, constructors, camera/selection/preflight helpers, `eframe::App`.
-- `src/app/layout.rs` (92.0 KB) **`[SPLIT-ON-TOUCH]`** — Main workbench panel layout, central viewport wiring, inline drill-format fix card, and modal orchestration (`render_ui`).
-- `src/app/project_ops.rs` (48.3 KB) — `.gkproj` save/open/new, single-layer reload/unload, per-layer transform apply/reset, two-object layer alignment.
+- `src/app/mod.rs` (13.9 KB) — Core `GerberKitApp` state, constructors, `eframe::App` impl, OS path launcher, and module declarations.
+- `src/app/board_ops.rs` (15.8 KB) — Board envelope/origin/layer display helpers, preflight audit & action dispatch, solo mode, selection clearing, camera fit/jump, and board close.
+- `src/app/viewport.rs` (16.0 KB) — Diff mode exit/swap/actions, fit bbox/net, viewport zoom/pan, theme/ruler/clipboard/config helpers, layer colors/opacity, camera roam, and hit-testing.
+- `src/app/capture_api.rs` (13.7 KB) — Headless synchronous loaders (`load_board_sync`, `start_diff_sync`) and `capture_*` UI visual-capture helpers.
+- `src/app/layout/mod.rs` (6.9 KB) — `render_ui` top-level orchestration (frame timing, polling, drag-and-drop, shortcuts, menu/toolbar/status bars).
+- `src/app/layout/bottom_drawers.rs` (14.0 KB) — Collapsible bottom Diff Changes and Diagnostics (Pre-Flight / Parse Warnings) drawers.
+- `src/app/layout/side_panels.rs` (19.5 KB) — Left activity rail, compact left drawer, right Inspector dock, and inline drill format fix card.
+- `src/app/layout/canvas.rs` (21.6 KB) — Central GPU viewport `CentralPanel`, wgpu `BoardViewportCallback` scheduling, 2D vector overlays, and drop overlay.
+- `src/app/layout/canvas_input.rs` (21.4 KB) — Canvas pointer input, Camera Roam, magnetic snap tracking, smooth zoom, pan, marquee box-select, click/double-click, and context menu.
+- `src/app/layout/popups.rs` (11.8 KB) — Overlapping hits popup, Command Palette, Settings dialog, deferred diff actions, Import/Stackup modal, and secondary modals.
+- `src/app/project_ops/mod.rs` (7.9 KB) — Project worker result types, dirty tracking, unsaved-changes modal, window title sync, and `new_project` / board action lifecycle.
+- `src/app/project_ops/io.rs` (26.8 KB) — `.gkproj` open/save dialogs, async polling, project snapshot building, hash population, and debounced autosave lifecycle.
+- `src/app/project_ops/layer_ops.rs` (29.3 KB) — Missing file relocation, single-layer invert/reload/unload, inline drill format fix, transform baking, and two-object per-layer alignment.
+- `src/app/project_ops/worker.rs` (14.4 KB) — Background project/layer loading workers, source-integrity hash checks, and board profile rebuild helpers.
+- `src/app/project_ops/tests.rs` (6.1 KB) — Unit tests for `.gkproj` ZIP roundtrip and changed-source warnings.
+- `src/app/export_ops.rs` (16.7 KB) — Background PNG/SVG export worker dispatch, progress pill, and Export modal integration.
 - `src/app/sample_board.rs` (2.9 KB) — Built-in synthetic 2-layer demo board for Welcome / Empty workspace quick start.
 - `src/app/toolbar.rs` (9.0 KB) — Compact top action toolbar (`View → Toolbar`), board W×H display, `Compare` button, Realistic finish selector.
 - `src/app/status_bar.rs` (8.7 KB) — Bottom status bar (origin datum selector, coordinates, `mm`/`mil`/`in` units, input mode, render mode, zoom, Pre-Flight pill, optional debug FPS).
@@ -129,8 +171,13 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/panels/layers.rs` (37.7 KB) — Layers rail (stackup groups + Overlays & Companions, Top/Bottom/All presets, Shift+Click solo+adjacent, transform badges, invert/reload/unload menus, `?` legend).
 - `src/panels/layer_transform.rs` (15.4 KB) — Per-layer Transform dialog (translate, rotate, mirror, scale, active/visible scope, live preview).
 - `src/panels/code_report.rs` (17.6 KB) — Gerber & Drill Code Statistics report window (G/D/M histograms, aperture D01/D03 usage, per-tool drill breakdown, comment/machine note log).
-- `src/panels/inspector.rs` (66.1 KB) **`[SPLIT-ON-TOUCH]`** — Right-hand Inspector (unified `ActiveSelection` for primitive/multi-select aggregate/C2C distance/net/Pre-Flight finding, arc sweep, region vertices, slot length, macro breakdown).
+- `src/panels/inspector/mod.rs` (12.7 KB) — `ActiveSelection`, `InspectorAction`, `show_inspector_panel` entry point, and re-exports.
+- `src/panels/inspector/primitive.rs` (25.7 KB) — Hero badges, layer chip, raw primitive geometry/X2/X3 sections, and spatial IPC-D-356 netlist section.
+- `src/panels/inspector/selections.rs` (15.6 KB) — Multi-selection, slot path length, physical/IPC net, and preflight finding inspector views.
+- `src/panels/inspector/summary.rs` (10.0 KB) — `format_selected_feature_summary`, `primitive_kind_title`, and `aperture_summary`.
+- `src/panels/inspector/widgets.rs` (5.1 KB) — Shared inspector cards, section eyebrows, key-value grids/rows, right-click copy labels, badges, and formatters.
 - `src/panels/drills_apertures.rs` (35.5 KB) — Cached `DrillsAndAperturesStats` with Drill Span Stackup Bar, aspect ratio/slot columns, flat sortable Apertures table, & highlight controls.
 - `src/panels/nets.rs` (14.7 KB) — Nets & test points browser panel (Named vs. auto-generated Unnamed classification, Inspector sync).
 - `src/panels/preflight.rs` (40.9 KB) — Pre-Flight Audit banner (6 s auto-collapse), status pill, expandable `PF001`–`PF020` checklist, findings drawer, plain-language copy, & inline fix triggers.
 - `src/panels/palette.rs` (16.0 KB) — Command Palette & Find/Jump-to modal.
+- `src/panels/export_dialog.rs` (29.8 KB) — UI PNG/SVG export configuration modal (region, sizing/DPI, background, SVG polarity mode).

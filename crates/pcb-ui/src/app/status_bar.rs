@@ -170,6 +170,15 @@ impl GerberKitApp {
                             self.diagnostics_tab = DiagnosticsTab::ParseWarnings;
                         }
                     }
+                    let export_progress = self.export_status_pill();
+                    if let Some(label) = &export_progress {
+                        ui.separator();
+                        ui.spinner();
+                        ui.colored_label(
+                            crate::widgets::secondary_text_color(ui.visuals().dark_mode),
+                            label,
+                        );
+                    }
                     let netlist_progress = self.physical_nets.status_label();
                     if let Some(label) = &netlist_progress {
                         ui.spinner();

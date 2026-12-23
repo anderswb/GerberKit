@@ -4,6 +4,7 @@ use egui::Key;
 use pcb_render::RenderMode;
 
 use crate::diff_mode::SnapAlignState;
+use crate::session::PendingBoardAction;
 
 use super::{GerberKitApp, RulerMode};
 
@@ -12,23 +13,31 @@ impl GerberKitApp {
         if ctx.egui_wants_keyboard_input() || self.settings_dialog.is_capturing_key() {
             return;
         }
-        // Block main-window shortcuts while Welcome or About modal is open.
-        if self.welcome_modal_open || self.about_modal_open {
+        // Block main-window shortcuts while Welcome, About, Export, or Unsaved Changes modal is open.
+        if self.welcome_modal_open
+            || self.about_modal_open
+            || self.export_dialog.open
+            || self.session.pending_unsaved_action.is_some()
+        {
             return;
         }
         let kb = self.config.keybindings.clone();
 
         // Standard desktop application shortcuts
         if shortcut_pressed(ctx, "Ctrl+Shift+O") {
-            self.open_project_dialog(ctx.clone());
+            self.request_board_action(PendingBoardAction::OpenProjectDialog, ctx);
             return;
         }
         if shortcut_pressed(ctx, "Ctrl+Shift+S") && self.board.is_some() {
-            self.save_project_as();
+            self.save_project_as(ctx.clone());
             return;
         }
-        if shortcut_pressed(ctx, "Ctrl+S") && self.board.is_some() {
-            self.save_project();
+        if shortcut_pressed(ctx, "Ctrl+Shift+E") && self.board.is_some() {
+            self.open_export_dialog(crate::panels::ExportFormat::Png);
+            return;
+        }
+        if shortcut_pressed(ctx, &kb.save_session) && self.board.is_some() {
+            self.save_project(ctx.clone());
             return;
         }
         if shortcut_pressed(ctx, "Ctrl+Shift+I")
@@ -62,11 +71,11 @@ impl GerberKitApp {
             return;
         }
         if shortcut_pressed(ctx, "Ctrl+W") && self.board.is_some() {
-            self.close_board();
+            self.request_board_action(PendingBoardAction::CloseBoard, ctx);
             return;
         }
         if shortcut_pressed(ctx, "Ctrl+Q") {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.request_board_action(PendingBoardAction::CloseApp, ctx);
             return;
         }
         if shortcut_pressed(ctx, "Ctrl+Shift+C") && self.board.is_some() {

@@ -1,0 +1,389 @@
+use egui::RichText;
+use pcb_drc::PreflightSeverity;
+use pcb_geom::{center_to_center_distance, compute_primitive_bbox};
+use pcb_ir::{BBoxNm, Board, ContourSegment, NetRef, PrimitiveKind};
+
+use crate::config::UnitsConfig;
+use crate::widgets::secondary_text_color;
+
+use super::InspectorAction;
+use super::widgets::{
+    badge_pill, inspector_card, kv_grid, kv_point_row, kv_text_row, section_eyebrow,
+};
+
+/// Aggregate Inspector view when `multi_selection.len() > 1` (§6.5, `#74`, `#75`).
+pub(super) fn show_multi_selection_inspector(
+    ui: &mut egui::Ui,
+    board: &Board,
+    multi_selection: &[(usize, usize)],
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    use std::collections::BTreeSet;
+
+    let mut traces = 0usize;
+    let mut arcs = 0usize;
+    let mut flashes = 0usize;
+    let mut regions = 0usize;
+    let mut drills = 0usize;
+    let mut slots = 0usize;
+    let mut blocks = 0usize;
+    let mut total_trace_len_nm: f64 = 0.0;
+    let mut combined_bbox: Option<BBoxNm> = None;
+    let mut distinct_layers: BTreeSet<usize> = BTreeSet::new();
+    let mut distinct_nets: BTreeSet<String> = BTreeSet::new();
+
+    for &(li, pi) in multi_selection {
+        let Some(layer) = board.layers.get(li) else {
+            continue;
+        };
+        let Some(prim) = layer.primitives.get(pi) else {
+            continue;
+        };
+        distinct_layers.insert(li);
+        if !prim.meta_id.is_none()
+            && let NetRef::Nets(syms) = &board.meta.get(prim.meta_id).nets
+        {
+            for &sym in syms {
+                if let Some(name) = board.interner.resolve(sym) {
+                    distinct_nets.insert(name.to_owned());
+                }
+            }
+        }
+        if let Some(bb) = compute_primitive_bbox(prim, layer) {
+            combined_bbox = Some(match combined_bbox {
+                Some(acc) => acc.union(bb),
+                None => bb,
+            });
+        }
+        match &prim.kind {
+            PrimitiveKind::TraceSegment { start, end, .. } => {
+                traces += 1;
+                let dx = (end.x - start.x) as f64;
+                let dy = (end.y - start.y) as f64;
+                total_trace_len_nm += dx.hypot(dy);
+            }
+            PrimitiveKind::TraceArc {
+                start,
+                end,
+                center,
+                clockwise,
+                full_circle,
+                ..
+            } => {
+                arcs += 1;
+                let r = ((start.x - center.x) as f64).hypot((start.y - center.y) as f64);
+                let sweep = if *full_circle {
+                    std::f64::consts::TAU
+                } else {
+                    let a0 = ((start.y - center.y) as f64).atan2((start.x - center.x) as f64);
+                    let a1 = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
+                    let mut d = if *clockwise { a0 - a1 } else { a1 - a0 };
+                    while d <= 0.0 {
+                        d += std::f64::consts::TAU;
+                    }
+                    d
+                };
+                total_trace_len_nm += r * sweep;
+            }
+            PrimitiveKind::Flash { .. } => flashes += 1,
+            PrimitiveKind::Region { .. } => regions += 1,
+            PrimitiveKind::DrillHit { .. } => drills += 1,
+            PrimitiveKind::DrillSlot { .. } => slots += 1,
+            PrimitiveKind::BlockInstance { .. } => blocks += 1,
+        }
+    }
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(2.0);
+            inspector_card(ui, |ui| {
+                ui.label(
+                    RichText::new(format!("{} Objects Selected", multi_selection.len()))
+                        .size(15.0)
+                        .strong(),
+                );
+                let mut breakdown = Vec::new();
+                if traces > 0 {
+                    breakdown.push(format!("{traces} Traces"));
+                }
+                if arcs > 0 {
+                    breakdown.push(format!("{arcs} Arcs"));
+                }
+                if flashes > 0 {
+                    breakdown.push(format!("{flashes} Flashes"));
+                }
+                if regions > 0 {
+                    breakdown.push(format!("{regions} Regions"));
+                }
+                if drills > 0 {
+                    breakdown.push(format!("{drills} Drills"));
+                }
+                if slots > 0 {
+                    breakdown.push(format!("{slots} Slots"));
+                }
+                if blocks > 0 {
+                    breakdown.push(format!("{blocks} Blocks"));
+                }
+                if !breakdown.is_empty() {
+                    ui.label(breakdown.join(", "));
+                }
+            });
+
+            // Center-to-Center Flash / Drill Distance card when exactly 2 flashes/drills selected (§6.5)
+            if multi_selection.len() == 2 {
+                let (la, pa) = multi_selection[0];
+                let (lb, pb) = multi_selection[1];
+                if let (Some(layer_a), Some(layer_b)) = (board.layers.get(la), board.layers.get(lb))
+                    && let Some(c2c) = center_to_center_distance(layer_a, pa, layer_b, pb)
+                {
+                    section_eyebrow(ui, "SELECTION DISTANCE");
+                    inspector_card(ui, |ui| {
+                        kv_grid(ui, "inspector_c2c_grid", |ui| {
+                            let d_str = units.format_len(c2c.distance_nm.round() as i64);
+                            kv_text_row(ui, "Center-to-Center D", &d_str, action);
+                            let dx_str = units.format_len(c2c.dx_nm);
+                            kv_text_row(ui, "ΔX", &dx_str, action);
+                            let dy_str = units.format_len(c2c.dy_nm);
+                            kv_text_row(ui, "ΔY", &dy_str, action);
+                            let ang_str = format!("{:.2}°", c2c.angle_deg);
+                            kv_text_row(ui, "Angle", &ang_str, action);
+                            if let Some(gap) = c2c.edge_gap {
+                                let gap_str = if gap.overlapping {
+                                    "Overlapping (0)".to_owned()
+                                } else {
+                                    units.format_len(gap.gap_nm.round() as i64)
+                                };
+                                kv_text_row(ui, "Edge-to-Edge Gap", &gap_str, action);
+                            }
+                        });
+                    });
+                }
+            }
+
+            section_eyebrow(ui, "AGGREGATE METRICS");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_multi_metrics_grid", |ui| {
+                    if total_trace_len_nm > 0.0 {
+                        let len_str = units.format_len(total_trace_len_nm.round() as i64);
+                        kv_text_row(ui, "Total Trace/Arc Len", &len_str, action);
+                    }
+                    if let Some(bb) = combined_bbox {
+                        let w = bb.width().clamp(0, i128::from(i64::MAX)) as i64;
+                        let h = bb.height().clamp(0, i128::from(i64::MAX)) as i64;
+                        let wh = format!(
+                            "{} × {} {}",
+                            units.format_val(w),
+                            units.format_val(h),
+                            units.suffix()
+                        );
+                        kv_text_row(ui, "Combined W × H", &wh, action);
+                        kv_point_row(ui, "Min X/Y", bb.min, units, action);
+                        kv_point_row(ui, "Max X/Y", bb.max, units, action);
+                    }
+                    let layers_str = format!("{}", distinct_layers.len());
+                    kv_text_row(ui, "Distinct Layers", &layers_str, action);
+                    let nets_str = if distinct_nets.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        let list: Vec<&str> =
+                            distinct_nets.iter().take(6).map(String::as_str).collect();
+                        if distinct_nets.len() > 6 {
+                            format!("{} (+{} more)", list.join(", "), distinct_nets.len() - 6)
+                        } else {
+                            list.join(", ")
+                        }
+                    };
+                    kv_text_row(ui, "Distinct Nets", &nets_str, action);
+                });
+            });
+        });
+}
+
+pub(super) fn slot_path_length_nm(path: &[ContourSegment]) -> i64 {
+    let mut total = 0.0f64;
+    for seg in path {
+        match *seg {
+            ContourSegment::Line { start, end } => {
+                total += ((end.x - start.x) as f64).hypot((end.y - start.y) as f64);
+            }
+            ContourSegment::Arc {
+                start,
+                end,
+                center,
+                clockwise,
+                full_circle,
+            } => {
+                let r = ((start.x - center.x) as f64).hypot((start.y - center.y) as f64);
+                if full_circle {
+                    total += std::f64::consts::TAU * r;
+                } else {
+                    let a0 = ((start.y - center.y) as f64).atan2((start.x - center.x) as f64);
+                    let a1 = ((end.y - center.y) as f64).atan2((end.x - center.x) as f64);
+                    let mut sweep = if clockwise { a0 - a1 } else { a1 - a0 };
+                    if sweep <= 0.0 {
+                        sweep += std::f64::consts::TAU;
+                    }
+                    total += sweep * r;
+                }
+            }
+        }
+    }
+    total.round() as i64
+}
+
+pub(super) fn show_net_selection_inspector(
+    ui: &mut egui::Ui,
+    board: &Board,
+    net_idx: u32,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let Some(nl) = &board.netlist else {
+        return;
+    };
+    let Some(net) = nl.nets.get(net_idx as usize) else {
+        return;
+    };
+    let net_name = board.interner.resolve(net.name).unwrap_or("?");
+    let vias = net
+        .padstack_indices
+        .iter()
+        .filter(|&&pi| nl.padstacks.get(pi as usize).is_some_and(|p| p.is_via))
+        .count();
+    let pins = net.padstack_indices.len().saturating_sub(vias);
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            inspector_card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(net_name).size(15.0).strong());
+                    badge_pill(ui, "Net");
+                });
+                ui.add_space(2.0);
+                ui.label(format!("{pins} pins · {vias} vias"));
+            });
+
+            section_eyebrow(ui, "NET SUMMARY");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_net_summary_grid", |ui| {
+                    kv_text_row(ui, "Name", net_name, action);
+                    kv_text_row(ui, "Pins", &pins.to_string(), action);
+                    kv_text_row(ui, "Vias", &vias.to_string(), action);
+                    kv_text_row(
+                        ui,
+                        "Total Nodes",
+                        &net.padstack_indices.len().to_string(),
+                        action,
+                    );
+                });
+            });
+
+            if !net.padstack_indices.is_empty() {
+                section_eyebrow(ui, "CONNECTED NODES");
+                inspector_card(ui, |ui| {
+                    for &pi in net.padstack_indices.iter().take(40) {
+                        let Some(ps) = nl.padstacks.get(pi as usize) else {
+                            continue;
+                        };
+                        let node_lbl = if ps.is_via {
+                            "VIA".to_owned()
+                        } else if let Some(cs) = ps.component {
+                            let c = board.interner.resolve(cs).unwrap_or("?");
+                            let p = ps
+                                .pin
+                                .and_then(|s| board.interner.resolve(s))
+                                .unwrap_or("—");
+                            format!("{c}.{p}")
+                        } else {
+                            "Node".to_owned()
+                        };
+                        let pos = nl.registered_position(ps);
+                        if ui
+                            .link(format!("{node_lbl}  {}", units.format_point(pos)))
+                            .on_hover_text("Click to jump to node")
+                            .clicked()
+                        {
+                            *action = Some(InspectorAction::JumpToPoint(pos));
+                        }
+                    }
+                    if net.padstack_indices.len() > 40 {
+                        ui.colored_label(
+                            secondary_text_color(ui.visuals().dark_mode),
+                            format!("... +{} more nodes", net.padstack_indices.len() - 40),
+                        );
+                    }
+                });
+            }
+        });
+}
+
+pub(super) fn show_preflight_finding_inspector(
+    ui: &mut egui::Ui,
+    finding: &pcb_drc::PreflightFinding,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let sev_label = match finding.severity {
+        PreflightSeverity::Error => "Error",
+        PreflightSeverity::Warning => "Warning",
+        PreflightSeverity::Info => "Info",
+    };
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            inspector_card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(finding.rule_id.code()).size(15.0).strong());
+                    badge_pill(ui, sev_label);
+                });
+                ui.add_space(4.0);
+                ui.label(RichText::new(&finding.title).strong());
+            });
+
+            section_eyebrow(ui, "PRE-FLIGHT FINDING");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_pf_finding_grid", |ui| {
+                    kv_text_row(ui, "Rule", finding.rule_id.code(), action);
+                    kv_text_row(ui, "Severity", sev_label, action);
+                    if let Some(file) = &finding.file {
+                        kv_text_row(ui, "File", file, action);
+                    }
+                    if let Some(loc) = finding.location_nm {
+                        kv_point_row(ui, "Location", loc, units, action);
+                    }
+                });
+                ui.add_space(6.0);
+                ui.label(RichText::new(finding.plain_summary()).strong());
+                if finding.detail != finding.plain_summary() {
+                    ui.add_space(2.0);
+                    ui.label(&finding.detail);
+                }
+                ui.add_space(4.0);
+                let muted = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new("Why it matters:")
+                            .size(11.5)
+                            .strong()
+                            .color(muted),
+                    );
+                    ui.label(
+                        RichText::new(finding.why_it_matters())
+                            .size(11.5)
+                            .color(muted),
+                    );
+                });
+                if let Some(loc) = finding.location_nm {
+                    ui.add_space(6.0);
+                    if ui.small_button("Jump to Location").clicked() {
+                        *action = Some(InspectorAction::JumpToPoint(loc));
+                    }
+                }
+            });
+        });
+}

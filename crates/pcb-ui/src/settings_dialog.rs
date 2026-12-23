@@ -8,12 +8,13 @@ use crate::config::{
     AppearanceConfig, CanvasBackgroundMode, CanvasBgPreset, DefaultDiffPalette, DefaultMaskColor,
     DefaultRenderMode, DefaultSilkscreenColor, DefaultSurfaceFinish, DisplayUnit, FitMode,
     InputDeviceMode, KeybindingsConfig, LayerColorsConfig, LoadLayerPreset, MultiNetlistPolicy,
-    NetlistConfig, PanMode, ThemeMode, UnitsConfig, UserConfig, ViewportConfig,
+    NetlistConfig, PanMode, SessionsConfig, ThemeMode, UnitsConfig, UserConfig, ViewportConfig,
 };
 use crate::icons::{Icon, sidebar_icon_button};
 use crate::viewport::paint_canvas_background;
 use crate::widgets::{
-    centered_tool_viewport_builder, danger_outline_button, paint_scroll_bottom_fade, primary_button,
+    centered_tool_viewport_builder, danger_outline_button, paint_scroll_bottom_fade,
+    primary_button, secondary_text_color,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -24,16 +25,18 @@ pub enum SettingsCategory {
     Appearance,
     LayerColors,
     Netlist,
+    Sessions,
     Keybindings,
 }
 
 impl SettingsCategory {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::General,
         Self::Navigation,
         Self::Appearance,
         Self::LayerColors,
         Self::Netlist,
+        Self::Sessions,
         Self::Keybindings,
     ];
 
@@ -44,6 +47,7 @@ impl SettingsCategory {
             Self::Appearance => "Appearance",
             Self::LayerColors => "Layer Colors",
             Self::Netlist => "Netlist",
+            Self::Sessions => "Sessions",
             Self::Keybindings => "Keybindings",
         }
     }
@@ -55,6 +59,7 @@ impl SettingsCategory {
             Self::Appearance => Icon::Palette,
             Self::LayerColors => Icon::Layers,
             Self::Netlist => Icon::CircuitBoard,
+            Self::Sessions => Icon::Copy,
             Self::Keybindings => Icon::Keyboard,
         }
     }
@@ -62,6 +67,7 @@ impl SettingsCategory {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeybindingField {
+    SaveSession,
     FitView,
     FlipView,
     ToggleGrid,
@@ -77,7 +83,8 @@ pub enum KeybindingField {
 }
 
 impl KeybindingField {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
+        Self::SaveSession,
         Self::FitView,
         Self::FlipView,
         Self::ToggleGrid,
@@ -94,6 +101,7 @@ impl KeybindingField {
 
     const fn label(self) -> &'static str {
         match self {
+            Self::SaveSession => "Save Project",
             Self::FitView => "Fit Board to View",
             Self::FlipView => "Flip View (Top / Bottom)",
             Self::ToggleGrid => "Toggle Grid",
@@ -111,6 +119,7 @@ impl KeybindingField {
 
     fn get(self, kb: &KeybindingsConfig) -> &str {
         match self {
+            Self::SaveSession => &kb.save_session,
             Self::FitView => &kb.fit_view,
             Self::FlipView => &kb.flip_view,
             Self::ToggleGrid => &kb.toggle_grid,
@@ -128,6 +137,7 @@ impl KeybindingField {
 
     fn get_mut(self, kb: &mut KeybindingsConfig) -> &mut String {
         match self {
+            Self::SaveSession => &mut kb.save_session,
             Self::FitView => &mut kb.fit_view,
             Self::FlipView => &mut kb.flip_view,
             Self::ToggleGrid => &mut kb.toggle_grid,
@@ -156,9 +166,16 @@ pub struct SettingsDialogState {
     capturing_binding: Option<KeybindingField>,
     /// Snapshot of `UserConfig` taken when Settings was opened, restored on Cancel (`Flow-4`).
     saved_config: Option<UserConfig>,
+    /// Cached count of stored auto-save `.gkproj` files (avoids per-frame directory scans).
+    cached_autosave_count: Option<usize>,
 }
 
 impl SettingsDialogState {
+    /// Invalidate the cached auto-save session count so it refreshes on the next render.
+    pub fn invalidate_autosave_count(&mut self) {
+        self.cached_autosave_count = None;
+    }
+
     /// Returns `true` when actively waiting for a keypress to rebind a shortcut.
     pub fn is_capturing_key(&self) -> bool {
         self.open && self.capturing_binding.is_some()
@@ -168,9 +185,9 @@ impl SettingsDialogState {
     pub fn cancel_and_restore(&mut self, config: &mut UserConfig) -> bool {
         let mut restored = false;
         if let Some(saved) = self.saved_config.take() {
-            let recent = config.recent_imports.clone();
+            let recent = config.recent_sessions.clone();
             *config = saved;
-            config.recent_imports = recent;
+            config.recent_sessions = recent;
             restored = true;
         }
         self.open = false;
@@ -207,6 +224,7 @@ pub struct SettingsDialogOutcome {
     pub realistic_defaults_changed: bool,
     pub diff_defaults_changed: bool,
     pub open_config_file: bool,
+    pub clear_autosaves: bool,
 }
 
 /// Format an `egui::Key` + modifiers into canonical `config.toml` binding syntax
@@ -248,9 +266,9 @@ pub fn show_settings_dialog(
             let prev_theme = config.appearance.theme;
             let prev_colors = config.layer_colors.clone();
             let prev_opacity = config.appearance.default_layer_opacity;
-            let recent = config.recent_imports.clone();
+            let recent = config.recent_sessions.clone();
             *config = saved;
-            config.recent_imports = recent;
+            config.recent_sessions = recent;
             if config.appearance.theme != prev_theme {
                 outcome.theme_changed = Some(config.appearance.theme);
             }
@@ -269,6 +287,7 @@ pub fn show_settings_dialog(
 
     if state.saved_config.is_none() {
         state.saved_config = Some(config.clone());
+        state.cached_autosave_count = None;
     }
 
     let before_theme = config.appearance.theme;
@@ -365,6 +384,9 @@ pub fn show_settings_dialog(
                             SettingsCategory::Netlist => {
                                 config.netlist = NetlistConfig::default();
                             }
+                            SettingsCategory::Sessions => {
+                                config.sessions = SessionsConfig::default();
+                            }
                             SettingsCategory::Keybindings => {
                                 config.keybindings = KeybindingsConfig::default();
                                 state.capturing_binding = None;
@@ -373,9 +395,9 @@ pub fn show_settings_dialog(
                     }
                     ui.separator();
                     if danger_outline_button(ui, "Reset All").clicked() {
-                        let recent = config.recent_imports.clone();
+                        let recent = config.recent_sessions.clone();
                         *config = UserConfig::default();
-                        config.recent_imports = recent;
+                        config.recent_sessions = recent;
                         state.capturing_binding = None;
                     }
 
@@ -409,6 +431,9 @@ pub fn show_settings_dialog(
                     {
                         state.category = cat;
                         state.capturing_binding = None;
+                        if cat == SettingsCategory::Sessions {
+                            state.cached_autosave_count = None;
+                        }
                     }
                 }
             });
@@ -444,6 +469,12 @@ pub fn show_settings_dialog(
                         }
                         SettingsCategory::Netlist => {
                             show_netlist_tab(ui, &mut config.netlist);
+                        }
+                        SettingsCategory::Sessions => {
+                            let count = *state
+                                .cached_autosave_count
+                                .get_or_insert_with(UserConfig::count_autosave_sessions);
+                            show_sessions_tab(ui, &mut config.sessions, count, &mut outcome);
                         }
                         SettingsCategory::Keybindings => {
                             show_keybindings_tab(
@@ -979,6 +1010,63 @@ fn show_netlist_tab(ui: &mut egui::Ui, nl: &mut NetlistConfig) {
         ui.weak(
             "Copper features closer than the touching tolerance are treated as connected. Multiple-netlist policy applies when both IPC-D-356 and Gerber X2 net attributes are present.",
         );
+    });
+}
+
+fn show_sessions_tab(
+    ui: &mut egui::Ui,
+    sessions: &mut SessionsConfig,
+    autosave_count: usize,
+    outcome: &mut SettingsDialogOutcome,
+) {
+    ui.heading("Sessions");
+    let sec_col = secondary_text_color(ui.visuals().dark_mode);
+
+    settings_card(ui, "Auto-Save Sessions", |ui| {
+        ui.checkbox(&mut sessions.autosave, "Auto-save board sessions");
+        ui.add_space(2.0);
+        ui.colored_label(
+            sec_col,
+            "Saves layer visibility, colors, transforms, and format overrides to your app data folder automatically until you use Save Project As...",
+        );
+    });
+
+    let sessions_dir = UserConfig::sessions_dir();
+    settings_card(ui, "Auto-Save Storage", |ui| {
+        egui::Grid::new("settings_sessions_storage_grid")
+            .num_columns(2)
+            .min_col_width(140.0)
+            .spacing([16.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Auto-Save Folder:");
+                let path_text = sessions_dir
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "Unavailable".to_owned());
+                ui.monospace(path_text);
+                ui.end_row();
+
+                ui.label("Stored Sessions:");
+                let count_label = if autosave_count == 1 {
+                    "1 auto-saved session".to_owned()
+                } else {
+                    format!("{autosave_count} auto-saved sessions")
+                };
+                ui.label(count_label);
+                ui.end_row();
+            });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(autosave_count > 0, |ui| {
+                if danger_outline_button(ui, "Clear Auto-Saves").clicked() {
+                    outcome.clear_autosaves = true;
+                }
+            });
+            ui.colored_label(
+                sec_col,
+                "Removes auto-save files only; user .gkproj files are never deleted.",
+            );
+        });
     });
 }
 

@@ -14,10 +14,17 @@ pub mod mesh;
 pub mod net_highlight;
 pub mod pipeline;
 pub mod realistic;
+pub mod svg;
 
 pub use camera::Camera2D;
 pub use diff::{DiffPalette, DiffRenderItem, DiffStyle, DiffStyleUniform, DiffViewMode};
-pub use headless::{HeadlessRenderError, HeadlessRenderer, render_board_to_rgba};
+pub use headless::{
+    EXPORT_TILE_SIZE, ExportBackground, ExportRegion, HeadlessRenderError, HeadlessRenderer,
+    MAX_EXPORT_DIM, PngExportLayout, PngExportOptions, PngExportOutput, PngSizing,
+    background_clear_color, board_export_bbox, compute_png_export_layout, diff_export_bbox,
+    encode_png_with_dpi, inject_png_phys_chunk, render_board_to_rgba, save_png_with_dpi,
+    unpremultiply_rgba_in_place,
+};
 pub use mesh::{
     Affine2D, BlockGpuData, DrawItem, DrawRun, DrawRunKind, LayerGpuData, MeshInstance, MeshVertex,
     ProfileGpuData, SdfInstance, build_all_layers_gpu_data, build_layer_gpu_data,
@@ -28,3 +35,4 @@ pub use net_highlight::{
 };
 pub use pipeline::BoardRenderer;
 pub use realistic::{RealisticStyle, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
+pub use svg::{SvgExportOptions, export_board_svg};

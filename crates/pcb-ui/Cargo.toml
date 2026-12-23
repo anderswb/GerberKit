@@ -42,3 +42,6 @@ wgpu.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
 winresource.workspace = true
+
+[dev-dependencies]
+zip.workspace = true

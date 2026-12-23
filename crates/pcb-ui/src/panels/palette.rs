@@ -13,6 +13,8 @@ pub enum PaletteAction {
     OpenImport,
     EditStackup,
     OpenDiff,
+    ExportPng,
+    ExportSvg,
     OpenSettings,
     ToggleInputDevice,
     SelectNet(u32),
@@ -89,6 +91,25 @@ pub fn show_command_palette(
                 && palette_row(ui, "Action", "Compare Revisions...", None)
             {
                 action = Some(PaletteAction::OpenDiff);
+            }
+            if board.is_some()
+                && (q_low.is_empty()
+                    || "export".contains(&q_low)
+                    || "png".contains(&q_low)
+                    || "image".contains(&q_low)
+                    || "raster".contains(&q_low))
+                && palette_row(ui, "Action", "Export Image (PNG)...", Some("Ctrl+Shift+E"))
+            {
+                action = Some(PaletteAction::ExportPng);
+            }
+            if board.is_some()
+                && (q_low.is_empty()
+                    || "export".contains(&q_low)
+                    || "svg".contains(&q_low)
+                    || "vector".contains(&q_low))
+                && palette_row(ui, "Action", "Export Vector (SVG)...", None)
+            {
+                action = Some(PaletteAction::ExportSvg);
             }
             if (q_low.is_empty()
                 || "settings".contains(&q_low)

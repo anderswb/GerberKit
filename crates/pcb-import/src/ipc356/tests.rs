@@ -1,5 +1,7 @@
 //! Unit tests for the IPC-D-356 / 356A / 356B parser.
 
+use pcb_ir::{NetKind, NetlistPadShape, PointNm, ResolvedLayer, SolderMaskConvention};
+
 use super::*;
 
 fn parse_str(s: &str) -> (LogicalNetlist, SymbolInterner, Vec<ParseWarning>) {

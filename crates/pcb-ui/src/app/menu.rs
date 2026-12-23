@@ -4,8 +4,10 @@ use pcb_render::{DiffViewMode, RenderMode, SilkscreenColor, SolderMaskColor, Sur
 
 use crate::config::{DisplayUnit, InputDeviceMode, ThemeMode};
 use crate::panels::{
-    CodeReportTab, LayerPanelAction, LayerPreset, ToolHighlight, layer_preset_available,
+    CodeReportTab, ExportFormat, LayerPanelAction, LayerPreset, ToolHighlight,
+    layer_preset_available,
 };
+use crate::session::PendingBoardAction;
 use crate::widgets::{menu_checkbox_with_shortcut, menu_radio_with_shortcut};
 
 use super::{GerberKitApp, LeftTab, RulerMode};
@@ -35,24 +37,24 @@ impl GerberKitApp {
             let file_menu_resp = ui.menu_button("File", |ui| {
                 if ui.button("New Project").clicked() {
                     ui.close();
-                    self.new_project();
+                    self.request_board_action(PendingBoardAction::NewProject, ctx);
                 }
                 if ui
                     .add(egui::Button::new("Open Project...").shortcut_text("Ctrl+Shift+O"))
                     .clicked()
                 {
                     ui.close();
-                    self.open_project_dialog(ctx.clone());
+                    self.request_board_action(PendingBoardAction::OpenProjectDialog, ctx);
                 }
                 if ui
                     .add_enabled(
                         has_board,
-                        egui::Button::new("Save Project").shortcut_text("Ctrl+S"),
+                        egui::Button::new("Save Project").shortcut_text(&kb.save_session),
                     )
                     .clicked()
                 {
                     ui.close();
-                    self.save_project();
+                    self.save_project(ctx.clone());
                 }
                 if ui
                     .add_enabled(
@@ -62,7 +64,7 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    self.save_project_as();
+                    self.save_project_as(ctx.clone());
                 }
 
                 ui.separator();
@@ -81,41 +83,55 @@ impl GerberKitApp {
                     self.open_diff_import_dialog();
                 }
 
-                let recent = self.config.recent_imports.clone();
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Export Image (PNG)...").shortcut_text("Ctrl+Shift+E"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_export_dialog(ExportFormat::Png);
+                }
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Export Vector (SVG)..."))
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_export_dialog(ExportFormat::Svg);
+                }
+
+                let recent = self.config.recent_sessions.clone();
                 ui.menu_button("Open Recent", |ui| {
                     if recent.is_empty() {
-                        ui.weak("No recent imports");
+                        ui.label(
+                            egui::RichText::new("No recent sessions").color(
+                                crate::widgets::secondary_text_color(ui.visuals().dark_mode),
+                            ),
+                        );
                     } else {
                         for entry in &recent {
-                            let hover = entry
-                                .paths
-                                .first()
-                                .map(|p| p.display().to_string())
-                                .unwrap_or_default();
-                            if ui.button(&entry.label).on_hover_text(hover).clicked() {
+                            let display_label = if entry.is_autosave {
+                                format!("{} (auto-save)", entry.label)
+                            } else {
+                                entry.label.clone()
+                            };
+                            let hover = entry.session_path.display().to_string();
+                            if ui.button(display_label).on_hover_text(hover).clicked() {
                                 ui.close();
-                                if entry.paths.len() == 1
-                                    && entry.paths[0]
-                                        .extension()
-                                        .is_some_and(|e| e.eq_ignore_ascii_case("gkproj"))
-                                {
-                                    self.open_project_from_path(
-                                        entry.paths[0].clone(),
-                                        ctx.clone(),
-                                    );
-                                } else {
-                                    self.import_dialog.stage_fresh(
-                                        &entry.paths,
-                                        self.board.as_deref(),
-                                        None,
-                                    );
-                                }
+                                self.request_board_action(
+                                    PendingBoardAction::OpenRecent(entry.session_path.clone()),
+                                    ctx,
+                                );
                             }
                         }
                         ui.separator();
                         if ui.button("Clear Recent").clicked() {
                             ui.close();
-                            self.config.clear_recent();
+                            self.config.clear_recent_sessions();
+                            self.session.clear_autosave_state();
+                            self.settings_dialog.invalidate_autosave_count();
                         }
                     }
                 });
@@ -139,7 +155,7 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    self.close_board();
+                    self.request_board_action(PendingBoardAction::CloseBoard, ctx);
                 }
 
                 ui.separator();
@@ -148,7 +164,7 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.request_board_action(PendingBoardAction::CloseApp, ctx);
                 }
             });
             self.menu_button_rects
@@ -732,6 +748,25 @@ impl GerberKitApp {
                 {
                     ui.close();
                     self.open_diff_import_dialog();
+                }
+
+                ui.separator();
+                if ui
+                    .add_enabled(
+                        has_board,
+                        egui::Button::new("Export Image (PNG)...").shortcut_text("Ctrl+Shift+E"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_export_dialog(ExportFormat::Png);
+                }
+                if ui
+                    .add_enabled(has_board, egui::Button::new("Export Vector (SVG)..."))
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_export_dialog(ExportFormat::Svg);
                 }
             });
             self.menu_button_rects

@@ -2,6 +2,7 @@
 
 mod code_report;
 mod drills_apertures;
+mod export_dialog;
 mod inspector;
 mod layer_transform;
 mod layers;
@@ -15,6 +16,9 @@ pub use code_report::{CodeReportState, CodeReportTab, show_code_report_window};
 pub use drills_apertures::{
     ApertureSortColumn, DrillsAndAperturesStats, ToolHighlight, collect_highlighted_features,
     show_apertures_panel, show_drills_panel,
+};
+pub use export_dialog::{
+    ExportDialogAction, ExportDialogContext, ExportDialogState, ExportFormat, show_export_dialog,
 };
 pub use inspector::{
     ActiveSelection, InspectorAction, format_selected_feature_summary, primitive_kind_title,

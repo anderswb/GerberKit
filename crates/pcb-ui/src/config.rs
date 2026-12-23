@@ -1,8 +1,9 @@
 //! Persistent human-editable `config.toml` settings (`[keybindings]`, `[units]`, `[viewport]`,
-//! `[appearance]`, `[layer_colors]`).
+//! `[appearance]`, `[layer_colors]`, `[netlist]`, `[sessions]`).
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use directories::ProjectDirs;
 use pcb_ir::coords::{nm_to_inch, nm_to_mil, nm_to_mm};
@@ -241,6 +242,7 @@ pub struct KeybindingsConfig {
     pub command_palette: String,
     pub search: String,
     pub cancel: String,
+    pub save_session: String,
 }
 
 impl Default for KeybindingsConfig {
@@ -258,6 +260,7 @@ impl Default for KeybindingsConfig {
             command_palette: "Ctrl+K".into(),
             search: "Ctrl+F".into(),
             cancel: "Escape".into(),
+            save_session: "Ctrl+S".into(),
         }
     }
 }
@@ -642,14 +645,137 @@ impl NetlistConfig {
     }
 }
 
+/// `[sessions]` — automatic board session persistence preferences.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RecentImport {
-    pub label: String,
-    pub paths: Vec<PathBuf>,
+#[serde(default)]
+pub struct SessionsConfig {
+    /// Automatically save board sessions to the per-user app data directory.
+    pub autosave: bool,
 }
+
+impl Default for SessionsConfig {
+    fn default() -> Self {
+        Self { autosave: true }
+    }
+}
+
+/// Entry in the session-based `Open Recent` list (user `.gkproj` or auto-save session).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecentSession {
+    pub label: String,
+    pub session_path: PathBuf,
+    #[serde(default)]
+    pub is_autosave: bool,
+    #[serde(default)]
+    pub last_opened_unix: u64,
+}
+
+pub const MAX_RECENT_SESSIONS: usize = 20;
 
 fn default_true() -> bool {
     true
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn normalize_path_lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp.as_os_str());
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Compare two paths for equality (canonicalizing when both exist on disk; case-insensitive on Windows).
+pub(crate) fn paths_match(a: &Path, b: &Path) -> bool {
+    if let (Ok(ca), Ok(cb)) = (fs::canonicalize(a), fs::canonicalize(b)) {
+        return ca == cb;
+    }
+    let na = normalize_path_lexical(a);
+    let nb = normalize_path_lexical(b);
+    #[cfg(windows)]
+    {
+        na.to_string_lossy()
+            .eq_ignore_ascii_case(&nb.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        na == nb
+    }
+}
+
+/// Return `true` if `path` resides inside `dir` (canonicalizing when available; case-insensitive on Windows).
+pub(crate) fn is_path_inside_dir(path: &Path, dir: &Path) -> bool {
+    if let (Ok(cp), Ok(cd)) = (fs::canonicalize(path), fs::canonicalize(dir)) {
+        return cp.starts_with(&cd);
+    }
+    let np = normalize_path_lexical(path);
+    let nd = normalize_path_lexical(dir);
+    #[cfg(windows)]
+    {
+        let mut p_comps = np.components();
+        nd.components().all(|dc| {
+            p_comps.next().is_some_and(|pc| {
+                pc.as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&dc.as_os_str().to_string_lossy())
+            })
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        np.starts_with(nd)
+    }
+}
+
+#[derive(Deserialize)]
+struct SessionSourceRootRef {
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct SessionHeader {
+    #[serde(default)]
+    source_roots: Vec<SessionSourceRootRef>,
+}
+
+/// Check whether a `.gkproj` session file parses cleanly and still has at least one existing
+/// source root (returns `true` if `source_roots` is empty for legacy user `.gkproj` files,
+/// and `false` if the file is unreadable or contains invalid TOML).
+fn session_has_existing_source(session_path: &Path) -> bool {
+    let Ok(text) = fs::read_to_string(session_path) else {
+        return false;
+    };
+    let Ok(header) = toml::from_str::<SessionHeader>(&text) else {
+        return false;
+    };
+    if header.source_roots.is_empty() {
+        return true;
+    }
+    let base_dir = session_path.parent().unwrap_or_else(|| Path::new("."));
+    header.source_roots.iter().any(|sr| {
+        let rel = base_dir.join(&sr.path);
+        rel.exists() || Path::new(&sr.path).exists()
+    })
+}
+
+fn is_gkproj_file(path: &Path) -> bool {
+    path.is_file()
+        && path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("gkproj"))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -664,7 +790,8 @@ pub struct UserConfig {
     pub appearance: AppearanceConfig,
     pub layer_colors: LayerColorsConfig,
     pub netlist: NetlistConfig,
-    pub recent_imports: Vec<RecentImport>,
+    pub sessions: SessionsConfig,
+    pub recent_sessions: Vec<RecentSession>,
 }
 
 impl Default for UserConfig {
@@ -678,12 +805,11 @@ impl Default for UserConfig {
             appearance: AppearanceConfig::default(),
             layer_colors: LayerColorsConfig::default(),
             netlist: NetlistConfig::default(),
-            recent_imports: Vec::new(),
+            sessions: SessionsConfig::default(),
+            recent_sessions: Vec::new(),
         }
     }
 }
-
-const MAX_RECENT_IMPORTS: usize = 8;
 
 impl UserConfig {
     /// OS-standard config directory (`%APPDATA%\gerberkit\`, etc.).
@@ -694,6 +820,11 @@ impl UserConfig {
     /// OS-standard config file path (`%APPDATA%\gerberkit\config.toml`, etc.).
     pub fn config_path() -> Option<PathBuf> {
         Self::config_dir().map(|dir| dir.join("config.toml"))
+    }
+
+    /// OS-standard auto-save sessions directory (`%APPDATA%\gerberkit\sessions\`, etc.).
+    pub fn sessions_dir() -> Option<PathBuf> {
+        ProjectDirs::from("", "", "gerberkit").map(|dirs| dirs.data_dir().join("sessions"))
     }
 
     /// Persist `UserConfig` to `config.toml`, creating parent directories as needed.
@@ -726,20 +857,182 @@ impl UserConfig {
         Ok(path)
     }
 
-    /// Record a recently opened board/package, deduplicating and keeping up to [`MAX_RECENT_IMPORTS`].
-    pub fn record_recent(&mut self, label: String, paths: Vec<PathBuf>) {
-        if paths.is_empty() {
-            return;
+    /// Record a recently opened or auto-saved session, deduplicating by `session_path`,
+    /// capping at [`MAX_RECENT_SESSIONS`], and deleting evicted auto-save files inside `sessions_dir`.
+    pub fn record_recent_session_in(
+        &mut self,
+        label: String,
+        session_path: PathBuf,
+        is_autosave: bool,
+        sessions_dir: Option<&Path>,
+    ) {
+        self.recent_sessions
+            .retain(|r| !paths_match(&r.session_path, &session_path));
+        self.recent_sessions.insert(
+            0,
+            RecentSession {
+                label,
+                session_path,
+                is_autosave,
+                last_opened_unix: now_unix_secs(),
+            },
+        );
+        if self.recent_sessions.len() > MAX_RECENT_SESSIONS {
+            let evicted: Vec<RecentSession> =
+                self.recent_sessions.drain(MAX_RECENT_SESSIONS..).collect();
+            if let Some(dir) = sessions_dir {
+                for entry in evicted {
+                    if entry.is_autosave && is_path_inside_dir(&entry.session_path, dir) {
+                        let _ = fs::remove_file(&entry.session_path);
+                    }
+                }
+            }
         }
-        self.recent_imports.retain(|r| r.paths != paths);
-        self.recent_imports.insert(0, RecentImport { label, paths });
-        self.recent_imports.truncate(MAX_RECENT_IMPORTS);
+    }
+
+    /// Record a recently opened or auto-saved session and persist `config.toml`.
+    pub fn record_recent_session(
+        &mut self,
+        label: String,
+        session_path: PathBuf,
+        is_autosave: bool,
+    ) {
+        self.record_recent_session_in(
+            label,
+            session_path,
+            is_autosave,
+            Self::sessions_dir().as_deref(),
+        );
         let _ = self.save();
     }
 
-    /// Clear recent imports list and persist.
-    pub fn clear_recent(&mut self) {
-        self.recent_imports.clear();
+    /// Replace an auto-save entry (if any) with a user `.gkproj` entry in `recent_sessions`.
+    pub fn replace_recent_session_in(
+        &mut self,
+        old_autosave: Option<&Path>,
+        label: String,
+        session_path: PathBuf,
+        is_autosave: bool,
+        sessions_dir: Option<&Path>,
+    ) {
+        if let Some(old_path) = old_autosave {
+            self.recent_sessions
+                .retain(|r| !paths_match(&r.session_path, old_path));
+        }
+        self.record_recent_session_in(label, session_path, is_autosave, sessions_dir);
+    }
+
+    /// Replace an auto-save entry (if any) with a user `.gkproj` entry and persist `config.toml`.
+    pub fn replace_recent_session(
+        &mut self,
+        old_autosave: Option<&Path>,
+        label: String,
+        session_path: PathBuf,
+        is_autosave: bool,
+    ) {
+        self.replace_recent_session_in(
+            old_autosave,
+            label,
+            session_path,
+            is_autosave,
+            Self::sessions_dir().as_deref(),
+        );
+        let _ = self.save();
+    }
+
+    /// Remove stale `recent_sessions` entries (missing `.gkproj` or all-missing `source_roots`)
+    /// and delete orphaned `.gkproj` files in `sessions_dir`. Returns `true` if `recent_sessions` changed.
+    pub fn prune_recent_sessions_in(&mut self, sessions_dir: Option<&Path>) -> bool {
+        let before = self.recent_sessions.len();
+        self.recent_sessions.retain(|entry| {
+            entry.session_path.is_file() && session_has_existing_source(&entry.session_path)
+        });
+        let changed = self.recent_sessions.len() != before;
+
+        if let Some(dir) = sessions_dir
+            && let Ok(entries) = fs::read_dir(dir)
+        {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if is_gkproj_file(&path)
+                    && !self
+                        .recent_sessions
+                        .iter()
+                        .any(|r| paths_match(&r.session_path, &path))
+                {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+        changed
+    }
+
+    /// Run startup pruning against `Self::sessions_dir()`, persisting `config.toml` if entries changed.
+    pub fn prune_recent_sessions_on_startup(&mut self) {
+        if self.prune_recent_sessions_in(Self::sessions_dir().as_deref()) {
+            let _ = self.save();
+        }
+    }
+
+    /// Count stored auto-save `.gkproj` files in `sessions_dir`.
+    pub fn count_autosave_sessions_in(sessions_dir: Option<&Path>) -> usize {
+        let Some(dir) = sessions_dir else {
+            return 0;
+        };
+        let Ok(entries) = fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .filter(|e| is_gkproj_file(&e.path()))
+            .count()
+    }
+
+    /// Count stored auto-save `.gkproj` files in `Self::sessions_dir()`.
+    pub fn count_autosave_sessions() -> usize {
+        Self::count_autosave_sessions_in(Self::sessions_dir().as_deref())
+    }
+
+    /// Delete all auto-save `.gkproj` files in `sessions_dir` and drop auto-save entries from `recent_sessions`.
+    pub fn clear_autosave_sessions_in(&mut self, sessions_dir: Option<&Path>) {
+        self.recent_sessions.retain(|entry| !entry.is_autosave);
+        if let Some(dir) = sessions_dir
+            && let Ok(entries) = fs::read_dir(dir)
+        {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if is_gkproj_file(&path) {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+    }
+
+    /// Delete all auto-save `.gkproj` files and persist `config.toml`.
+    pub fn clear_autosave_sessions(&mut self) {
+        self.clear_autosave_sessions_in(Self::sessions_dir().as_deref());
+        let _ = self.save();
+    }
+
+    /// Clear `recent_sessions` and delete all auto-save `.gkproj` files in `sessions_dir`
+    /// (never touching user `.gkproj` files).
+    pub fn clear_recent_sessions_in(&mut self, sessions_dir: Option<&Path>) {
+        self.recent_sessions.clear();
+        if let Some(dir) = sessions_dir
+            && let Ok(entries) = fs::read_dir(dir)
+        {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if is_gkproj_file(&path) {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+    }
+
+    /// Clear `recent_sessions`, delete all auto-save files, and persist `config.toml`.
+    pub fn clear_recent_sessions(&mut self) {
+        self.clear_recent_sessions_in(Self::sessions_dir().as_deref());
         let _ = self.save();
     }
 
@@ -871,5 +1164,174 @@ default_layer_opacity = 0.75
         assert!(!decoded.viewport.show_fps);
         assert!(!decoded.seen_diff_coach_mark);
         assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
+        assert!(decoded.sessions.autosave);
+        assert_eq!(decoded.keybindings.save_session, "Ctrl+S");
+        assert!(decoded.recent_sessions.is_empty());
+    }
+
+    fn make_temp_dir(label: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let id = SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "gerberkit_cfg_test_{label}_{}_{id}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        dir
+    }
+
+    #[test]
+    fn legacy_recent_imports_ignored_and_sessions_defaults() {
+        let legacy = r#"
+[[recent_imports]]
+label = "old-board"
+paths = ["C:/old/board.zip"]
+"#;
+        let decoded: UserConfig = toml::from_str(legacy).expect("ignore legacy recent_imports");
+        assert!(decoded.sessions.autosave);
+        assert_eq!(decoded.keybindings.save_session, "Ctrl+S");
+        assert!(decoded.recent_sessions.is_empty());
+    }
+
+    #[test]
+    fn recent_cap_eviction_deletes_only_autosave_files() {
+        let root = make_temp_dir("evict");
+        let sessions = root.join("sessions");
+        let user_dir = root.join("user");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+
+        let mut cfg = UserConfig::default();
+
+        // First entry: auto-save (will be evicted at #21)
+        let first_auto = sessions.join("auto_00.gkproj");
+        fs::write(&first_auto, b"board_name = \"a0\"\n").unwrap();
+        cfg.record_recent_session_in("a0".into(), first_auto.clone(), true, Some(&sessions));
+
+        // Second entry: user .gkproj (will be evicted next, must NOT be deleted!)
+        let first_user = user_dir.join("user_00.gkproj");
+        fs::write(&first_user, b"board_name = \"u0\"\n").unwrap();
+        cfg.record_recent_session_in("u0".into(), first_user.clone(), false, Some(&sessions));
+
+        // Fill remaining 18 slots + 2 more to evict both first_auto and first_user
+        for i in 0..20 {
+            let p = sessions.join(format!("fill_{i:02}.gkproj"));
+            fs::write(&p, b"board_name = \"fill\"\n").unwrap();
+            cfg.record_recent_session_in(format!("f{i}"), p, true, Some(&sessions));
+        }
+
+        assert_eq!(cfg.recent_sessions.len(), MAX_RECENT_SESSIONS);
+        assert!(!first_auto.exists(), "evicted auto-save must be deleted");
+        assert!(
+            first_user.exists(),
+            "evicted user .gkproj must NEVER be deleted"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn startup_prune_removes_stale_entries_and_orphans() {
+        let root = make_temp_dir("prune");
+        let sessions = root.join("sessions");
+        let sources = root.join("sources");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::create_dir_all(&sources).unwrap();
+
+        let existing_src = sources.join("rev_a.zip");
+        fs::write(&existing_src, b"zipdata").unwrap();
+        let missing_src = sources.join("deleted.zip");
+
+        let valid_session = sessions.join("valid.gkproj");
+        fs::write(
+            &valid_session,
+            format!(
+                "board_name = \"valid\"\n[[source_roots]]\npath = \"{}\"\n",
+                existing_src.to_string_lossy().replace('\\', "/")
+            ),
+        )
+        .unwrap();
+
+        let stale_src_session = sessions.join("stale_src.gkproj");
+        fs::write(
+            &stale_src_session,
+            format!(
+                "board_name = \"stale\"\n[[source_roots]]\npath = \"{}\"\n",
+                missing_src.to_string_lossy().replace('\\', "/")
+            ),
+        )
+        .unwrap();
+
+        let orphan_auto = sessions.join("orphan.gkproj");
+        fs::write(&orphan_auto, b"board_name = \"orphan\"\n").unwrap();
+
+        let corrupt_auto = sessions.join("corrupt.gkproj");
+        fs::write(&corrupt_auto, b"[[[not valid toml = = =").unwrap();
+
+        let missing_session = sessions.join("does_not_exist.gkproj");
+
+        let mut cfg = UserConfig::default();
+        cfg.record_recent_session_in("valid".into(), valid_session.clone(), true, Some(&sessions));
+        cfg.record_recent_session_in(
+            "stale_src".into(),
+            stale_src_session.clone(),
+            true,
+            Some(&sessions),
+        );
+        cfg.record_recent_session_in(
+            "corrupt".into(),
+            corrupt_auto.clone(),
+            true,
+            Some(&sessions),
+        );
+        cfg.record_recent_session_in("missing".into(), missing_session, false, Some(&sessions));
+
+        assert!(cfg.prune_recent_sessions_in(Some(&sessions)));
+        assert_eq!(cfg.recent_sessions.len(), 1);
+        assert_eq!(cfg.recent_sessions[0].session_path, valid_session);
+        assert!(valid_session.exists());
+        assert!(
+            !stale_src_session.exists(),
+            "pruned auto-save becomes orphan and is deleted"
+        );
+        assert!(
+            !corrupt_auto.exists(),
+            "corrupt auto-save must be pruned and deleted"
+        );
+        assert!(
+            !orphan_auto.exists(),
+            "unreferenced auto-save must be deleted"
+        );
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_recent_deletes_autosaves_and_keeps_user_projects() {
+        let root = make_temp_dir("clear");
+        let sessions = root.join("sessions");
+        let user_dir = root.join("user");
+        fs::create_dir_all(&sessions).unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+
+        let auto_file = sessions.join("a1.gkproj");
+        let user_file = user_dir.join("u1.gkproj");
+        fs::write(&auto_file, b"board_name = \"a\"\n").unwrap();
+        fs::write(&user_file, b"board_name = \"u\"\n").unwrap();
+
+        let mut cfg = UserConfig::default();
+        cfg.record_recent_session_in("a1".into(), auto_file.clone(), true, Some(&sessions));
+        cfg.record_recent_session_in("u1".into(), user_file.clone(), false, Some(&sessions));
+        assert_eq!(UserConfig::count_autosave_sessions_in(Some(&sessions)), 1);
+
+        cfg.clear_recent_sessions_in(Some(&sessions));
+        assert!(cfg.recent_sessions.is_empty());
+        assert!(!auto_file.exists());
+        assert!(user_file.exists(), "user .gkproj must remain untouched");
+        assert_eq!(UserConfig::count_autosave_sessions_in(Some(&sessions)), 0);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

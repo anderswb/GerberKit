@@ -49,6 +49,7 @@ impl GerberKitApp {
                         .show(ui, |ui| {
                             let rows: &[(&str, &str)] = &[
                                 ("Import...", "Ctrl+O"),
+                                ("Save Project", &kb.save_session),
                                 ("Reload Board", "Ctrl+R / F5"),
                                 ("Close Board", "Ctrl+W"),
                                 ("Find / Jump to...", &kb.search),
