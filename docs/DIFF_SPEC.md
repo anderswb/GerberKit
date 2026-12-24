@@ -5,6 +5,20 @@
 
 ---
 
+## Section Index
+| Section | Lines |
+|---|---|
+| 1. Objective & Scope | L22-L54 |
+| 2. Crate Layout & Layering | L55-L86 |
+| 3. Data Model (`pcb-diff`) | L87-L256 |
+| 4. Algorithms & Semantics (`pcb-diff`) | L257-L340 |
+| 5. GPU Visual Diff Architecture (`pcb-render`) | L341-L399 |
+| 6. Execution Lifecycle & Parallelism | L400-L415 |
+| 7. Desktop UI Integration (`pcb-ui`) | L416-L462 |
+| 8. Verification & Acceptance Criteria | L463-L479 |
+
+---
+
 ## 1. Objective & Scope
 
 Provide a fast, accurate **Gerber Revision Diff** workflow allowing hardware engineers to compare two manufacturing packages (**Rev A — Baseline** vs. **Rev B — Target**) at 60–120 FPS on the GPU while backed by an exact integer-polygon boolean XOR engine that produces a navigable, zero-false-positive change list.

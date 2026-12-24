@@ -4,6 +4,30 @@
 
 ---
 
+## Section Index
+| Section | Lines |
+|---|---|
+| 1. Purpose, Scope & Evidence Basis | L31-L58 |
+| 2. Standard Lineage & Revision Support | L59-L79 |
+| 3. File-Level Structure | L80-L114 |
+| 4. Record Type Catalogue | L115-L147 |
+| 5. Parameter & Comment Records | L148-L208 |
+| 6. Test Point Records: Column Map | L209-L262 |
+| 7. Field Semantics & Per-Field Deviations | L263-L316 |
+| 8. Extended Records (IPC-D-356A & IPC-D-356B) | L317-L356 |
+| 9. Units, Scaling & Coordinates | L357-L375 |
+| 10. Tool Dialects & Known Deviations | L376-L396 |
+| 11. Format, Revision & Dialect Detection | L397-L424 |
+| 12. Three-Level Tolerant Parser Pipeline | L425-L443 |
+| 13. Unified `pcb-ir` Data Model | L444-L599 |
+| 14. Toolset Integration | L600-L662 |
+| 15. Diagnostics, Import Summary & Strict Mode | L663-L698 |
+| 16. Test Corpus & Acceptance Criteria | L699-L730 |
+| 17. Open Questions & Clauses Requiring Purchased IPC-D-356B | L731-L757 |
+| 18. Sources | L758-L761 |
+
+---
+
 ## 1. Purpose, Scope & Evidence Basis
 
 The importer reads any file claiming to be **IPC-D-356**, **IPC-D-356A**, or **IPC-D-356B**—or any common vendor dialect thereof—and normalizes it into a canonical `LogicalNetlist` (`pcb-ir`) so `pcb-geom`, `pcb-drc`, `pcb-ui`, and `pcb-cli` can overlay, inspect, pre-flight, and verify bare-board electrical connectivity against Gerber and Excellon/XNC data.

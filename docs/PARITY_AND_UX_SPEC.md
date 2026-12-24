@@ -6,6 +6,21 @@
 
 ---
 
+## Section Index
+| Section | Lines |
+|---|---|
+| 1. Objective, Scope & Architectural Invariants | L24-L61 |
+| 2. Data Model Extensions (`pcb-ir`) | L62-L276 |
+| 3. Workstream A — Excellon / NC Drill & Rout Parser Parity | L277-L368 |
+| 4. Workstream B — Pick & Place (PnP) Parser & Visual Overlay Parity | L369-L374 |
+| 5. Workstream C — Gerber RS-274X / RS-274D Parser Parity | L375-L434 |
+| 6. Workstream D — Native Project Files (`.gkproj`) & Transforms | L435-L551 |
+| 7. Workstream E — Verified UI/UX & CAM Workbench Improvements | L552-L723 |
+| 8. Verification & Test Harness Fixes | L724-L741 |
+| 9. Appendix A — Complete Traceability & Triage Matrix | L742-L870 |
+
+---
+
 ## 1. Objective, Scope & Architectural Invariants
 
 This specification defines the implemented design for closing real-world Gerber and Excellon CAM parser gaps, adding native project persistence and per-layer manipulation, and resolving codebase-verified UI/UX and CAM-ergonomics issues in `pcb-ui`.

@@ -6,6 +6,17 @@
 
 ---
 
+## Section Index
+| Section | Lines |
+|---|---|
+| 1. Objective, Scope & Architectural Invariants | L20-L50 |
+| 2. Part A — UI Image & Vector Export | L51-L270 |
+| 3. Part B — Auto-Save Sessions, Hashing, Guard & Recent | L271-L439 |
+| 4. File & Module Layout | L440-L462 |
+| 5. Implementation Phases & Verification Strategy | L463-L484 |
+
+---
+
 ## 1. Objective, Scope & Architectural Invariants
 
 This specification defines the remaining **Milestone 1.5 / Workflow Features** for GerberKit:
