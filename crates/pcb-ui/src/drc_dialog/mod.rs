@@ -251,6 +251,11 @@ impl DrcRulesDialog {
         self.status_note = None;
     }
 
+    /// Select a category tab in the DRC Rules & Presets sidebar.
+    pub fn set_category(&mut self, category: DrcDialogCategory) {
+        self.selected_category = category;
+    }
+
     fn reload_presets(&mut self, presets_dir: Option<&Path>) {
         if let Some(dir) = presets_dir.filter(|d| d.exists()) {
             let (presets, warnings) = discover_presets(dir);

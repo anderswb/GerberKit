@@ -33,10 +33,13 @@ pub fn show_code_report_window(
     }
 
     let mut open = state.open;
-    let builder = egui::ViewportBuilder::default()
-        .with_title("Gerber & Drill Code Statistics Report")
-        .with_inner_size([760.0, 540.0])
-        .with_min_inner_size([560.0, 380.0]);
+    let builder = crate::widgets::centered_tool_viewport_builder(
+        ctx,
+        "Gerber & Drill Code Statistics Report",
+        [760.0, 540.0],
+        Some([560.0, 380.0]),
+        true,
+    );
 
     ctx.show_viewport_immediate(
         egui::ViewportId::from_hash_of("gerberkit_code_report_viewport"),

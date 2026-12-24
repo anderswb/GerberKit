@@ -9,8 +9,9 @@ use pcb_render::{BoardRenderer, RenderMode};
 
 use crate::app::{GerberKitApp, LeftTab};
 use crate::config::{ThemeMode, UserConfig};
+use crate::drc_dialog::DrcDialogCategory;
 use crate::import_dialog::FormatPopoverKind;
-use crate::panels::DiagnosticsTab;
+use crate::panels::{CodeReportTab, DiagnosticsTab, ExportFormat, NetsPanelView};
 use crate::settings_dialog::SettingsCategory;
 use crate::viewport::PcbGpuResource;
 
@@ -465,13 +466,13 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
         )?;
         app.capture_close_all_modals();
 
-        // ── Settings Dialog (All 5 Categories) ────────────────────────────────────
-        let settings_pages: [(&'static str, SettingsCategory, &'static str, &'static str); 5] = [
+        // ── Settings Dialog (All 7 Categories) ────────────────────────────────────
+        let settings_pages: [(&'static str, SettingsCategory, &'static str, &'static str); 7] = [
             (
                 "05_settings_general.png",
                 SettingsCategory::General,
                 "Settings — General",
-                "General settings page: display units (mm/mil), startup options, and fit/import behavior.",
+                "General settings page: display units (mm/mil/in), startup options, and fit/import behavior.",
             ),
             (
                 "06_settings_navigation.png",
@@ -492,7 +493,19 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 "Layer Colors settings page: customizable default color palette per PCB layer role.",
             ),
             (
-                "09_settings_keybindings.png",
+                "09_settings_netlist.png",
+                SettingsCategory::Netlist,
+                "Settings — Netlist",
+                "Netlist settings page: automatic physical net extraction, touch tolerance, and multi-netlist verification policy.",
+            ),
+            (
+                "10_settings_sessions.png",
+                SettingsCategory::Sessions,
+                "Settings — Sessions",
+                "Sessions settings page: automatic session persistence, retention controls, and clear auto-saves action.",
+            ),
+            (
+                "11_settings_keybindings.png",
                 SettingsCategory::Keybindings,
                 "Settings — Keybindings",
                 "Keybindings settings page: interactive shortcut editor and reset-to-defaults controls.",
@@ -520,7 +533,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
             &mut ctx,
             &mut app,
             CaptureEntry {
-                filename: "10_import_empty.png",
+                filename: "12_import_empty.png",
                 section: "Import & Stackup Editor",
                 title: "Import Dialog — Empty",
                 description: "Unified File -> Import dialog before any files or archives are added, showing the drag-and-drop zone and Add Files / Add Folder actions.",
@@ -536,10 +549,10 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "11_import_staged.png",
+                    filename: "13_import_staged.png",
                     section: "Import & Stackup Editor",
                     title: "Import Dialog — Staged Package",
-                    description: "Staged manufacturing package showing detected EDA summary, stackup order, layer roles, polarity, coordinate format, Format Source, and Role Source columns.",
+                    description: "Staged manufacturing package showing detected EDA summary, stackup order, layer roles, polarity, coordinate format, Format Source, Role Source, and Live Mini-Preview.",
                 },
                 3,
             )?;
@@ -549,10 +562,10 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "12_import_layer_info.png",
+                    filename: "14_import_layer_info.png",
                     section: "Import & Stackup Editor",
                     title: "Import Dialog — Layer Info Drawer",
-                    description: "Layer Info drawer opened directly above the table for the selected filename, showing exact role, polarity, format origin, and collapsible package metadata.",
+                    description: "Layer Info side pane for the selected filename, showing exact role, polarity, format origin, and collapsible package metadata.",
                 },
                 3,
             )?;
@@ -562,10 +575,10 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "13_import_advisor.png",
+                    filename: "15_import_advisor.png",
                     section: "Import & Stackup Editor",
                     title: "Import Dialog — Import Advisor Drawer",
-                    description: "Import Advisor drawer listing all detected quirks, heuristics, and workarounds applied to the package (e.g. Auto-fit drill format, mask polarity inversion, filename classification).",
+                    description: "Import Advisor side pane listing detected quirks, heuristics, and workarounds applied to the package (e.g. Auto-fit drill format, mask polarity inversion, filename classification).",
                 },
                 3,
             )?;
@@ -575,7 +588,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "14_import_gerber_format.png",
+                    filename: "16_import_gerber_format.png",
                     section: "Import & Stackup Editor",
                     title: "Import Dialog — Gerber Format Override",
                     description: "Gerber Coordinate Format override card showing scope selector, units, integer:decimal digits, zero suppression, and quick presets.",
@@ -588,7 +601,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "15_import_drill_format.png",
+                    filename: "17_import_drill_format.png",
                     section: "Import & Stackup Editor",
                     title: "Import Dialog — Drill Format Override",
                     description: "Drill / Rout Coordinate Format override card for configuring Excellon / XNC units, digit precision, and zero suppression.",
@@ -616,7 +629,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "16_import_edit_stackup.png",
+                    filename: "18_import_edit_stackup.png",
                     section: "Import & Stackup Editor",
                     title: "Edit Stackup & Formats (Loaded Board)",
                     description: "Import dialog re-opened in Edit Stackup & Formats mode for the currently loaded board, showing Apply Changes and parse-time resolved formats.",
@@ -634,7 +647,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "17_board_xray_inspector.png",
+                    filename: "19_board_xray_inspector.png",
                     section: "Workbench & Render Modes",
                     title: "CAM X-Ray View + Layers & Inspector",
                     description: "Primary CAM X-Ray translucent multi-layer view with the Layers stackup panel on the left and a selected feature's geometry/netlist details in the right Inspector.",
@@ -649,7 +662,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "18_board_realistic_top.png",
+                    filename: "20_board_realistic_top.png",
                     section: "Workbench & Render Modes",
                     title: "Realistic 2D PCB Preview — Top Side",
                     description: "Realistic 2D shaded PCB render of the top side showing FR-4 substrate, solder mask resist, copper/surface finish, silkscreen, and punched drills.",
@@ -662,7 +675,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "19_board_realistic_bottom.png",
+                    filename: "21_board_realistic_bottom.png",
                     section: "Workbench & Render Modes",
                     title: "Realistic 2D PCB Preview — Bottom Side (Flipped)",
                     description: "Realistic 2D shaded PCB render mirrored to inspect the bottom side copper, solder mask, and silkscreen.",
@@ -671,17 +684,17 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
             )?;
             app.capture_set_flipped(false);
 
-            // Left Drawer Panels: Drills, Apertures, Nets
+            // Left Drawer Panels: Drills, Apertures, Nets (Logical & Physical)
             app.capture_set_render_mode(RenderMode::CamXRay);
             app.capture_set_left_tab(LeftTab::Drills);
             save(
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "20_panel_drills.png",
+                    filename: "22_panel_drills.png",
                     section: "Side & Bottom Panels",
                     title: "Drills Panel",
-                    description: "Left drawer Drills tab listing drill tool diameters, PTH/NPTH plating, hit counts, and interactive tool highlighting.",
+                    description: "Left drawer Drills tab listing drill tool diameters, PTH/NPTH plating, span stackup bar, aspect ratios, hit counts, and interactive tool highlighting.",
                 },
                 3,
             )?;
@@ -691,7 +704,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "21_panel_apertures.png",
+                    filename: "23_panel_apertures.png",
                     section: "Side & Bottom Panels",
                     title: "Apertures Panel",
                     description: "Left drawer Apertures tab listing Gerber D-codes, aperture shapes/dimensions, and flash/stroke usage counts.",
@@ -700,27 +713,42 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
             )?;
 
             app.capture_set_left_tab(LeftTab::Nets);
+            app.capture_set_nets_view(NetsPanelView::Logical);
             app.capture_select_first_named_net();
             save(
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "22_panel_nets.png",
+                    filename: "24_panel_nets_logical.png",
                     section: "Side & Bottom Panels",
-                    title: "Nets & Test Points Panel",
-                    description: "Left drawer Nets tab showing IPC-D-356 logical netlist search, net list, and canvas highlighting for the selected net.",
+                    title: "Nets Panel — IPC-D-356 Logical Netlist",
+                    description: "Left drawer Nets tab in Logical mode showing IPC-D-356 netlist search, net list, Inspector net details, and canvas highlighting.",
                 },
                 4,
             )?;
 
-            // Bottom Drawers: Pre-Flight Audit & Parse Warnings
+            app.capture_set_left_tab(LeftTab::Nets);
+            app.capture_extract_and_select_physical_net();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "25_panel_nets_physical.png",
+                    section: "Side & Bottom Panels",
+                    title: "Nets Panel — Physical Nets",
+                    description: "Left drawer Nets tab in Physical mode showing extracted copper connectivity nets, layer stackup connectivity, and highlighted physical net on canvas.",
+                },
+                4,
+            )?;
+
+            // Bottom Drawers: Pre-Flight Audit, Pre-Flight Checklist, Geometric DRC, Parse Log
             app.capture_set_left_tab(LeftTab::Layers);
             app.capture_show_sample_preflight();
             save(
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "23_drawer_preflight.png",
+                    filename: "26_drawer_preflight.png",
                     section: "Side & Bottom Panels",
                     title: "Pre-Flight Audit Drawer & Banner",
                     description: "CAM Intake Pre-Flight Audit showing the top summary banner, status-bar pill, severity filters, and bottom findings drawer.",
@@ -728,32 +756,283 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 3,
             )?;
 
+            app.capture_set_preflight_checklist(true);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "27_drawer_preflight_checklist.png",
+                    section: "Side & Bottom Panels",
+                    title: "Pre-Flight Audit Checklist",
+                    description: "Expanded Pre-Flight Audit pass/fail checklist displaying all 20 CAM intake checks.",
+                },
+                3,
+            )?;
+            app.capture_set_preflight_checklist(false);
+            app.capture_restore_preflight();
+
+            app.capture_run_and_show_drc();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "28_drawer_drc.png",
+                    section: "Side & Bottom Panels",
+                    title: "Geometric DRC Drawer & Violation Inspector",
+                    description: "Bottom Diagnostics drawer switched to the DRC tab with preset indicator, severity/category filters, violation list, canvas markers, and DRC violation Inspector.",
+                },
+                4,
+            )?;
+
             app.capture_open_diagnostics_tab(true, DiagnosticsTab::ParseWarnings);
             save(
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "24_drawer_diagnostics.png",
+                    filename: "29_drawer_diagnostics.png",
                     section: "Side & Bottom Panels",
-                    title: "Diagnostics / Parse Warnings Drawer",
-                    description: "Bottom Diagnostics drawer switched to the Parse Warnings tab showing importer syntax and classification messages.",
+                    title: "Diagnostics / Parse Log Drawer",
+                    description: "Bottom Diagnostics drawer switched to the Parse Log tab showing importer syntax and classification messages.",
                 },
                 3,
             )?;
-            app.capture_restore_preflight();
+            app.capture_clear_drc_and_reset_selection();
             app.capture_open_diagnostics_tab(false, DiagnosticsTab::PreFlight);
 
-            // Command Palette
+            // Inline Drill Format Fix Side Card
+            app.capture_open_inline_drill_fix();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "30_inline_drill_fix.png",
+                    section: "Side & Bottom Panels",
+                    title: "Inline Drill Format Fix Card",
+                    description: "Right-docked inline Drill Units & Format fix card triggered from Pre-Flight drill registration warnings with live sample coordinate preview.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            // ── Tool Windows & Dialogs ────────────────────────────────────────────
+            let drc_pages: [(&'static str, DrcDialogCategory, &'static str, &'static str); 6] = [
+                (
+                    "31_drc_rules_copper.png",
+                    DrcDialogCategory::Copper,
+                    "DRC Rules & Presets — Copper",
+                    "DRC Rules & Presets tool window on the Copper category: clearance, trace width, copper-to-outline, and keepout rules.",
+                ),
+                (
+                    "32_drc_rules_drills.png",
+                    DrcDialogCategory::Drills,
+                    "DRC Rules & Presets — Drills",
+                    "DRC Rules & Presets tool window on the Drills category: min hole size, annular ring, drill-to-drill, drill-to-copper, and aspect ratio rules.",
+                ),
+                (
+                    "33_drc_rules_mask.png",
+                    DrcDialogCategory::SolderMask,
+                    "DRC Rules & Presets — Solder Mask",
+                    "DRC Rules & Presets tool window on the Solder Mask category: mask bridge, expansion, and SMD/PTH opening rules.",
+                ),
+                (
+                    "34_drc_rules_silk.png",
+                    DrcDialogCategory::Silkscreen,
+                    "DRC Rules & Presets — Silkscreen",
+                    "DRC Rules & Presets tool window on the Silkscreen category: min line width and clearance to pads, mask openings, and board outline.",
+                ),
+                (
+                    "35_drc_rules_board.png",
+                    DrcDialogCategory::Board,
+                    "DRC Rules & Presets — Board",
+                    "DRC Rules & Presets tool window on the Board category: board outline, cutout, and dimensional constraints.",
+                ),
+                (
+                    "36_drc_rules_options.png",
+                    DrcDialogCategory::Options,
+                    "DRC Rules & Presets — Options",
+                    "DRC Rules & Presets tool window on the Options category: same-net filtering, waiver handling, and evaluation options.",
+                ),
+            ];
+            for (filename, cat, title, description) in drc_pages {
+                app.capture_open_drc_rules(cat);
+                save(
+                    &mut ctx,
+                    &mut app,
+                    CaptureEntry {
+                        filename,
+                        section: "Tool Windows & Dialogs",
+                        title,
+                        description,
+                    },
+                    3,
+                )?;
+            }
+            app.capture_close_all_modals();
+
+            app.capture_open_export(ExportFormat::Png);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "37_export_png.png",
+                    section: "Tool Windows & Dialogs",
+                    title: "Export Dialog — Image (PNG)",
+                    description: "Export modal configured for high-DPI raster PNG export showing region, render mode, DPI/pixel sizing, and background options.",
+                },
+                3,
+            )?;
+
+            app.capture_open_export(ExportFormat::Svg);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "38_export_svg.png",
+                    section: "Tool Windows & Dialogs",
+                    title: "Export Dialog — Vector (SVG)",
+                    description: "Export modal configured for vector SVG export showing region, background, polarity flattening, hairline width, and hidden-layer options.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            app.capture_open_code_report(CodeReportTab::Gerber);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "39_code_report_gerber.png",
+                    section: "Tool Windows & Dialogs",
+                    title: "Code Statistics Report — Gerber Layers",
+                    description: "Gerber & Drill Code Statistics Report window on the Gerber Layers tab showing G/D/M code histograms, aperture usage, and comment logs.",
+                },
+                3,
+            )?;
+
+            app.capture_open_code_report(CodeReportTab::Drill);
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "40_code_report_drill.png",
+                    section: "Tool Windows & Dialogs",
+                    title: "Code Statistics Report — Drill & Rout Layers",
+                    description: "Gerber & Drill Code Statistics Report window on the Drill & Rout Layers tab showing tool statistics, hit/slot counts, and machine notes.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            app.capture_open_layer_transform();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "41_layer_transform.png",
+                    section: "Tool Windows & Dialogs",
+                    title: "Per-Layer Transform Modal",
+                    description: "Per-Layer Transform dialog for translating, rotating, mirroring, and scaling the active layer or all visible layers with live preview.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            // ── Confirmation & Verification Modals ────────────────────────────────
+            app.capture_open_netlist_verify_modal();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "42_modal_netlist_verify.png",
+                    section: "Confirmation & Verification Modals",
+                    title: "Multi-Netlist Verification Modal",
+                    description: "Modal prompt shown when multiple logical netlists (IPC-D-356 and Gerber X2) are detected, letting the user choose which source to verify against.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            app.capture_open_unsaved_changes_modal();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "43_modal_unsaved_changes.png",
+                    section: "Confirmation & Verification Modals",
+                    title: "Unsaved Changes Modal",
+                    description: "Dirty-project guard confirmation modal prompting Save, Discard, or Cancel before closing or replacing a modified project.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            app.capture_open_unload_layer_modal();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "44_modal_unload_layer.png",
+                    section: "Confirmation & Verification Modals",
+                    title: "Unload Layer Confirmation Modal",
+                    description: "Confirmation modal asking to remove a layer from the active board when unsaved project changes exist.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            // ── Overlays & Interactive Modes ──────────────────────────────────────
             app.capture_set_left_tab(LeftTab::Layers);
             app.capture_set_palette(true, "");
             save(
                 &mut ctx,
                 &mut app,
                 CaptureEntry {
-                    filename: "25_command_palette.png",
+                    filename: "45_command_palette.png",
                     section: "Overlays & Modes",
                     title: "Command & Jump Palette",
                     description: "Quick-access Command / Jump Palette (Ctrl+K) open over a loaded board for jumping to nets, components, layers, or actions.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            app.capture_open_two_object_align();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "46_two_object_align.png",
+                    section: "Overlays & Modes",
+                    title: "Two-Object Per-Layer Alignment Bar",
+                    description: "Floating top contextual alignment bar showing locked target/source delta (dX/dY) and Apply to Source / Apply to All Visible actions.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            app.capture_show_sample_ruler();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "47_ruler_measure.png",
+                    section: "Overlays & Modes",
+                    title: "Measurement Ruler Overlay",
+                    description: "Point-to-point measurement ruler active on the canvas displaying distance, dX/dY components, and angle HUD.",
+                },
+                3,
+            )?;
+            app.capture_close_all_modals();
+
+            app.capture_show_overlap_hits_popup();
+            save(
+                &mut ctx,
+                &mut app,
+                CaptureEntry {
+                    filename: "48_overlap_hits_popup.png",
+                    section: "Overlays & Modes",
+                    title: "Overlapping Hits Popup",
+                    description: "Cursor-anchored Overlapping Hits selection popup listing stacked primitives across multiple layers under a double-click.",
                 },
                 3,
             )?;
@@ -765,37 +1044,37 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
             let menus: [(&'static str, &'static str, &'static str, &'static str); 6] = [
                 (
                     "File",
-                    "26_menu_file.png",
+                    "49_menu_file.png",
                     "Menu — File",
-                    "Top File menu open: Import..., Open Recent, Reload Board, Close Board, and Exit.",
+                    "Top File menu open: Import..., Open/Save Project, Export PNG/SVG, Open Recent, Reload Board, Close Board, and Exit.",
                 ),
                 (
                     "Edit",
-                    "27_menu_edit.png",
+                    "50_menu_edit.png",
                     "Menu — Edit",
                     "Top Edit menu open: Find / Jump to..., Command Palette..., Copy actions, Clear Selection, and Settings...",
                 ),
                 (
                     "View",
-                    "28_menu_view.png",
+                    "51_menu_view.png",
                     "Menu — View",
                     "Top View menu open: Fit/Zoom/Flip, Units, Input Device, Theme, Render Mode, Board Appearance, Grid, and panel toggles.",
                 ),
                 (
                     "Layers",
-                    "29_menu_layers.png",
+                    "52_menu_layers.png",
                     "Menu — Layers",
-                    "Top Layers menu open: Edit Stackup & Formats..., quick visibility presets, Show/Hide All, and Expand/Collapse All.",
+                    "Top Layers menu open: Edit Stackup & Formats..., Transform/Align, quick visibility presets, Show/Hide All, and Expand/Collapse All.",
                 ),
                 (
                     "Tools",
-                    "30_menu_tools.png",
+                    "53_menu_tools.png",
                     "Menu — Tools",
-                    "Top Tools menu open: Measure Ruler modes, Compare / Diff..., Pre-Flight Audit, and Diagnostics.",
+                    "Top Tools menu open: Measure Ruler modes, Compare / Diff..., Run DRC / DRC Rules..., Extract Physical Nets, Pre-Flight Audit, Code Statistics, and Diagnostics.",
                 ),
                 (
                     "Help",
-                    "31_menu_help.png",
+                    "54_menu_help.png",
                     "Menu — Help",
                     "Top Help menu open: Keyboard Shortcuts, Diagnostics, Open Config Folder, Welcome Screen, and About GerberKit.",
                 ),
@@ -832,16 +1111,30 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                     let _ = ctx.render_and_capture(&mut app, 1)?;
                     std::thread::sleep(Duration::from_millis(50));
                 }
+                app.capture_set_left_tab(LeftTab::Layers);
                 save(
                     &mut ctx,
                     &mut app,
                     CaptureEntry {
-                        filename: "32_diff_mode.png",
-                        section: "Overlays & Modes",
-                        title: "Revision Diff Mode",
-                        description: "Visual revision comparison (Old vs. New board) showing added/removed copper overlay, linked layer pairs, and the Diff changes drawer.",
+                        filename: "55_diff_mode_layers.png",
+                        section: "Revision Diff Mode",
+                        title: "Revision Diff Mode — Diff Layers & Changes",
+                        description: "Visual revision comparison (Old vs. New board) showing the replacement Diff toolbar, added/removed copper overlay, linked layer pairs, and bottom Changes drawer.",
                     },
                     4,
+                )?;
+
+                app.capture_set_left_tab(LeftTab::Drills);
+                save(
+                    &mut ctx,
+                    &mut app,
+                    CaptureEntry {
+                        filename: "56_diff_mode_drills.png",
+                        section: "Revision Diff Mode",
+                        title: "Revision Diff Mode — Drill & Rout Diff",
+                        description: "Revision Diff Mode with the left drawer switched to the Drill & Rout Diff panel comparing drill tool diameters, hit counts, and added/removed holes.",
+                    },
+                    3,
                 )?;
                 app.capture_exit_diff();
             }

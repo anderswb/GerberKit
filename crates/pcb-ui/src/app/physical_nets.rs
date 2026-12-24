@@ -26,13 +26,13 @@ pub(crate) struct PhysicalNetState {
     /// Bumped whenever `netlist` is replaced so the GPU highlight is rebuilt.
     pub(crate) netlist_gen: u64,
     pub(crate) highlighted: Option<PhysicalNetId>,
-    key: Option<BoardKey>,
+    pub(crate) key: Option<BoardKey>,
     worker: Option<(NetlistWorker, BoardKey)>,
     /// Board key auto-extraction was last attempted for (avoids retry loops on failure).
     auto_attempted: Option<BoardKey>,
     /// Latest `PF021`–`PF023` findings, re-merged if the Pre-Flight report is regenerated.
     verify_findings: Vec<PreflightFinding>,
-    modal: Option<NetlistModalState>,
+    pub(crate) modal: Option<NetlistModalState>,
     /// Physical net under the pointer when the canvas context menu was opened.
     context_menu_net: Option<PhysicalNetId>,
     pub(crate) panel: PhysicalNetsPanelState,

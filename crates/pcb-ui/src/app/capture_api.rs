@@ -2,15 +2,26 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
-use pcb_drc::{PreflightReport, PreflightSeverity};
+use pcb_drc::netlist::{DetectedNetlistSource, LogicalNetlistSource};
+use pcb_drc::{
+    ExtractionConfig, PreflightReport, PreflightSeverity, extract_physical_netlist, run_drc,
+};
 use pcb_geom::{LayerSpatialIndex, NetlistSpatialIndex};
-use pcb_ir::{LayerDisplay, PointNm};
+use pcb_ir::{
+    CoordUnits, CoordinateFormat, LayerDisplay, LayerTransform, PointNm, ZeroSuppression,
+};
 use pcb_render::RenderMode;
 
 use crate::config::ThemeMode;
 use crate::diff_mode::DiffSessionState;
-use crate::panels::{ActiveSelection, DiagnosticsTab};
+use crate::drc_dialog::DrcDialogCategory;
+use crate::panels::{
+    ActiveSelection, CodeReportTab, DiagnosticsTab, ExportFormat, InlineDrillFixState,
+    NetlistModalState, NetsPanelView, TwoObjectAlignState,
+};
+use crate::session::PendingBoardAction;
 use crate::viewport::clear_viewport_overlay_caches;
 
 use super::*;
@@ -130,6 +141,239 @@ impl GerberKitApp {
         self.palette_open = false;
         self.import_dialog.close();
         self.settings_dialog.cancel_and_close();
+        self.drc_dialog.close();
+        self.export_dialog.open = false;
+        self.code_report.open = false;
+        self.layer_transform_dialog.open = false;
+        self.pending_unload_layer = None;
+        self.session.pending_unsaved_action = None;
+        self.physical_nets.modal = None;
+        self.inline_drill_fix = None;
+        self.two_object_align = TwoObjectAlignState::default();
+        self.overlap_popup_pos = None;
+        self.ruler_mode = RulerMode::Off;
+        self.p2p_start = None;
+        self.p2p_end = None;
+        self.gap_feature_a = None;
+        self.gap_feature_b = None;
+        self.gap_result = None;
+    }
+
+    pub(crate) fn capture_open_drc_rules(&mut self, category: DrcDialogCategory) {
+        self.open_drc_dialog();
+        self.drc_dialog.set_category(category);
+    }
+
+    pub(crate) fn capture_open_export(&mut self, format: ExportFormat) {
+        self.open_export_dialog(format);
+    }
+
+    pub(crate) fn capture_open_code_report(&mut self, tab: CodeReportTab) {
+        self.code_report.open = true;
+        self.code_report.tab = tab;
+    }
+
+    pub(crate) fn capture_open_layer_transform(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let target_idx = board
+            .layers
+            .iter()
+            .position(|l| matches!(l.role, pcb_ir::LayerRole::Copper { .. }))
+            .unwrap_or(0);
+        self.layer_transform_dialog.open = true;
+        self.layer_transform_dialog.target_layer_idx = target_idx;
+        self.layer_transform_dialog.draft = LayerTransform {
+            translate_nm: PointNm::new(250_000, -150_000),
+            ..LayerTransform::default()
+        };
+    }
+
+    pub(crate) fn capture_open_two_object_align(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let mut layers_with_prims = board
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| !l.primitives.is_empty())
+            .map(|(i, _)| i);
+        let target_li = layers_with_prims.next().unwrap_or(0);
+        let source_li = layers_with_prims.next().unwrap_or(target_li);
+        let center = board.bbox.map_or(PointNm::ZERO, pcb_ir::BBoxNm::center);
+        let delta = PointNm::new(125_000, -80_000);
+        self.two_object_align = TwoObjectAlignState {
+            active: true,
+            target: Some((target_li, 0, center)),
+            source: Some((
+                source_li,
+                0,
+                PointNm::new(center.x - delta.x, center.y - delta.y),
+            )),
+            preview_delta: Some(delta),
+            pre_preview_transform: None,
+        };
+    }
+
+    pub(crate) fn capture_open_inline_drill_fix(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let layer_idx = board
+            .layers
+            .iter()
+            .position(|l| matches!(l.role, pcb_ir::LayerRole::Drill { .. }))
+            .unwrap_or(0);
+        let file_name = board
+            .layers
+            .get(layer_idx)
+            .map_or_else(|| "drill.drl".to_owned(), |l| l.source_filename.clone());
+        self.inline_drill_fix = Some(InlineDrillFixState {
+            layer_idx,
+            file_name,
+            draft: CoordinateFormat {
+                units: CoordUnits::Millimeters,
+                integer_digits: 3,
+                decimal_digits: 3,
+                zero_suppression: ZeroSuppression::Leading,
+            },
+        });
+    }
+
+    pub(crate) fn capture_set_nets_view(&mut self, view: NetsPanelView) {
+        self.physical_nets.panel.view = view;
+    }
+
+    pub(crate) fn capture_extract_and_select_physical_net(&mut self) {
+        let Some(board) = self.board.clone() else {
+            return;
+        };
+        if self.physical_nets.netlist.is_none() {
+            let cancel = AtomicBool::new(false);
+            let cfg = ExtractionConfig {
+                touch_tolerance_nm: self.config.netlist.touch_tolerance_nm(),
+                ..ExtractionConfig::default()
+            };
+            if let Ok(nl) = extract_physical_netlist(&board, cfg, &cancel, |_| {}) {
+                self.physical_nets.netlist = Some(Arc::new(nl));
+                self.physical_nets.key = Some((self.board_gen, self.layer_revs.clone()));
+                self.physical_nets.netlist_gen = self.physical_nets.netlist_gen.wrapping_add(1);
+            }
+        }
+        self.physical_nets.panel.view = NetsPanelView::Physical;
+        if let Some(nl) = self.physical_nets.netlist.clone() {
+            let pick = nl
+                .nets
+                .iter()
+                .find(|n| n.resolved_name.is_some())
+                .or_else(|| nl.nets.iter().max_by_key(|n| n.island_indices.len()));
+            if let Some(net) = pick {
+                self.highlight_physical_net(net.id);
+            }
+        }
+    }
+
+    pub(crate) fn capture_set_preflight_checklist(&mut self, open: bool) {
+        self.preflight_checklist_open = open;
+    }
+
+    pub(crate) fn capture_run_and_show_drc(&mut self) {
+        let Some(board) = self.board.clone() else {
+            return;
+        };
+        if self.drc_report.is_none() {
+            let cancel = AtomicBool::new(false);
+            let netlist_ref = self.physical_nets.netlist.as_deref();
+            if let Ok(mut report) = run_drc(&board, netlist_ref, &self.drc_deck, &cancel, |_| {}) {
+                report.preset_name = self.drc_preset_name.clone();
+                self.drc_report = Some(report);
+                self.drc_stale = false;
+            }
+        }
+        self.diagnostics_open = true;
+        self.diagnostics_tab = DiagnosticsTab::Drc;
+        if self
+            .drc_report
+            .as_ref()
+            .is_some_and(|r| !r.violations.is_empty())
+        {
+            self.active_selection = ActiveSelection::DrcViolation(0);
+        }
+    }
+
+    pub(crate) fn capture_open_netlist_verify_modal(&mut self) {
+        let ipc_count = self
+            .board
+            .as_ref()
+            .and_then(|b| b.netlist.as_ref())
+            .map_or(142, |n| n.nets.len());
+        self.physical_nets.modal = Some(NetlistModalState::new(vec![
+            DetectedNetlistSource {
+                source: LogicalNetlistSource::Ipc356,
+                net_count: ipc_count,
+            },
+            DetectedNetlistSource {
+                source: LogicalNetlistSource::GerberX2,
+                net_count: ipc_count.saturating_sub(4).max(12),
+            },
+        ]));
+    }
+
+    pub(crate) fn capture_open_unsaved_changes_modal(&mut self) {
+        self.session.pending_unsaved_action = Some(PendingBoardAction::CloseBoard);
+    }
+
+    pub(crate) fn capture_open_unload_layer_modal(&mut self) {
+        if self.board.as_ref().is_some_and(|b| !b.layers.is_empty()) {
+            self.pending_unload_layer = Some(0);
+        }
+    }
+
+    pub(crate) fn capture_show_sample_ruler(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let Some(bb) = board.bbox else {
+            return;
+        };
+        let w = bb.max.x - bb.min.x;
+        let h = bb.max.y - bb.min.y;
+        self.ruler_mode = RulerMode::PointToPoint;
+        self.p2p_start = Some(PointNm::new(bb.min.x + w / 4, bb.min.y + (h * 2) / 5));
+        self.p2p_end = Some(PointNm::new(
+            bb.min.x + (w * 11) / 20,
+            bb.min.y + (h * 3) / 5,
+        ));
+    }
+
+    pub(crate) fn capture_clear_drc_and_reset_selection(&mut self) {
+        self.drc_report = None;
+        self.drc_stale = false;
+        self.diagnostics_open = false;
+        self.physical_nets.highlighted = None;
+        self.capture_select_sample_feature();
+    }
+
+    pub(crate) fn capture_show_overlap_hits_popup(&mut self) {
+        let Some(board) = &self.board else {
+            return;
+        };
+        let mut stack = Vec::new();
+        for (li, layer) in board.layers.iter().enumerate() {
+            if !layer.primitives.is_empty() {
+                stack.push((li, 0));
+                if stack.len() >= 4 {
+                    break;
+                }
+            }
+        }
+        if !stack.is_empty() {
+            self.overlap_stack = stack;
+            self.overlap_index = 0;
+            self.overlap_popup_pos = Some(egui::pos2(680.0, 380.0));
+        }
     }
 
     pub(crate) fn capture_set_welcome(&mut self, open: bool) {
@@ -244,6 +488,7 @@ impl GerberKitApp {
     }
 
     pub(crate) fn capture_select_first_named_net(&mut self) {
+        self.physical_nets.panel.view = NetsPanelView::Logical;
         let Some(board) = &self.board else {
             return;
         };
@@ -356,6 +601,8 @@ impl GerberKitApp {
         self.preflight_banner_elapsed_secs = 0.0;
         self.preflight_severity_filter = None;
         self.preflight_selected_row = Some(0);
+        self.physical_nets.highlighted = None;
+        self.active_selection = ActiveSelection::PreflightFinding(0);
         self.diagnostics_open = true;
         self.diagnostics_tab = DiagnosticsTab::PreFlight;
     }
