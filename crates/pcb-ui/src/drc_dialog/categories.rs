@@ -1,0 +1,524 @@
+//! Category editor panes and reusable rule-row widgets for [`super::DrcRulesDialog`].
+//!
+//! Only Milestone 3a rules are rendered as active controls; reserved Milestone 3b
+//! fields remain omitted per `docs/DRC_SPEC.md` §5 and §8.
+
+use egui::{CornerRadius, Margin, RichText, Ui};
+use pcb_drc::{
+    BoardRules, CopperDistanceRule, CopperRules, DistanceRule, DrcRuleDeck, DrcRunOptions,
+    DrcSeverity, DrillRules, FlagRule, RatioRule, SilkscreenRules, SolderMaskRules,
+};
+use pcb_ir::coords::{INCH_NM, MIL_NM, MM_NM, nm_to_inch, nm_to_mil, nm_to_mm};
+
+use crate::config::DisplayUnit;
+use crate::widgets::secondary_text_color;
+
+use super::DrcDialogCategory;
+
+const SEVERITIES: [DrcSeverity; 3] = [DrcSeverity::Error, DrcSeverity::Warning, DrcSeverity::Info];
+
+/// Convert exact nanometers (`i64`) into the active [`DisplayUnit`].
+#[must_use]
+pub(super) fn nm_to_unit_value(nm: i64, unit: DisplayUnit) -> f64 {
+    match unit {
+        DisplayUnit::Mm => nm_to_mm(nm),
+        DisplayUnit::Mil => nm_to_mil(nm),
+        DisplayUnit::Inch => nm_to_inch(nm),
+    }
+}
+
+/// Convert a value in the active [`DisplayUnit`] back to rounded exact nanometers (`i64`).
+#[must_use]
+pub(super) fn unit_value_to_nm(value: f64, unit: DisplayUnit) -> i64 {
+    let clamped = value.max(0.0);
+    match unit {
+        DisplayUnit::Mm => (clamped * (MM_NM as f64)).round() as i64,
+        DisplayUnit::Mil => (clamped * (MIL_NM as f64)).round() as i64,
+        DisplayUnit::Inch => (clamped * (INCH_NM as f64)).round() as i64,
+    }
+}
+
+#[must_use]
+const fn unit_step(unit: DisplayUnit) -> f64 {
+    match unit {
+        DisplayUnit::Mm => 0.005,
+        DisplayUnit::Mil => 0.25,
+        DisplayUnit::Inch => 0.0005,
+    }
+}
+
+#[must_use]
+const fn unit_decimals(unit: DisplayUnit) -> usize {
+    match unit {
+        DisplayUnit::Mm => 3,
+        DisplayUnit::Mil => 2,
+        DisplayUnit::Inch => 4,
+    }
+}
+
+#[must_use]
+const fn unit_suffix(unit: DisplayUnit) -> &'static str {
+    match unit {
+        DisplayUnit::Mm => " mm",
+        DisplayUnit::Mil => " mil",
+        DisplayUnit::Inch => " in",
+    }
+}
+
+/// Render the active category's rule editor into `ui`.
+pub(super) fn show_category_editor(
+    ui: &mut Ui,
+    category: DrcDialogCategory,
+    deck: &mut DrcRuleDeck,
+    unit: DisplayUnit,
+) {
+    match category {
+        DrcDialogCategory::Copper => show_copper_section(ui, &mut deck.copper, unit),
+        DrcDialogCategory::Drills => show_drills_section(ui, &mut deck.drills, unit),
+        DrcDialogCategory::SolderMask => show_solder_mask_section(ui, &mut deck.solder_mask, unit),
+        DrcDialogCategory::Silkscreen => show_silkscreen_section(ui, &mut deck.silkscreen, unit),
+        DrcDialogCategory::Board => show_board_section(ui, &mut deck.board, unit),
+        DrcDialogCategory::Options => show_options_section(ui, &mut deck.options, unit),
+    }
+}
+
+fn section_heading(ui: &mut Ui, title: &str) {
+    ui.heading(title);
+    ui.separator();
+    ui.add_space(4.0);
+}
+
+fn show_copper_section(ui: &mut Ui, rules: &mut CopperRules, unit: DisplayUnit) {
+    section_heading(ui, "Copper Clearances");
+
+    copper_distance_rule_row(
+        ui,
+        "cu_min_clearance",
+        "Minimum Copper Clearance",
+        "Minimum gap between different nets or isolated copper islands",
+        &mut rules.min_clearance,
+        unit,
+    );
+    copper_distance_rule_row(
+        ui,
+        "cu_to_board_edge",
+        "Copper to Board Edge",
+        "Clearance from copper features to the outer board outline",
+        &mut rules.to_board_edge,
+        unit,
+    );
+    copper_distance_rule_row(
+        ui,
+        "cu_to_cutout",
+        "Copper to Internal Cutout",
+        "Clearance from copper features to milled interior cutouts",
+        &mut rules.to_cutout,
+        unit,
+    );
+}
+
+fn show_drills_section(ui: &mut Ui, rules: &mut DrillRules, unit: DisplayUnit) {
+    section_heading(ui, "Drills & Annular Rings");
+
+    copper_distance_rule_row(
+        ui,
+        "drl_min_pth_ring",
+        "Minimum PTH Annular Ring",
+        "Minimum radial copper ring surrounding plated through-holes",
+        &mut rules.min_pth_annular_ring,
+        unit,
+    );
+    copper_distance_rule_row(
+        ui,
+        "drl_min_via_ring",
+        "Minimum Via Annular Ring",
+        "Minimum radial copper ring surrounding plated vias",
+        &mut rules.min_via_annular_ring,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "drl_min_hole_size",
+        "Minimum Hole Size",
+        "Smallest manufacturable finished drill diameter",
+        &mut rules.min_hole_size,
+        unit,
+    );
+    ratio_rule_row(
+        ui,
+        "drl_max_aspect_ratio",
+        "Maximum Drill Aspect Ratio",
+        "Maximum ratio of board thickness to smallest plated hole diameter",
+        &mut rules.max_aspect_ratio,
+    );
+    copper_distance_rule_row(
+        ui,
+        "drl_pth_to_copper",
+        "PTH to Copper Clearance",
+        "Minimum edge gap from plated holes to unrelated copper",
+        &mut rules.pth_to_copper,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "drl_npth_to_copper",
+        "NPTH to Copper Clearance",
+        "Minimum edge gap from non-plated mounting holes to copper",
+        &mut rules.npth_to_copper,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "drl_to_drill",
+        "Drill to Drill Spacing",
+        "Minimum edge-to-edge web between adjacent drill holes",
+        &mut rules.drill_to_drill,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "drl_to_board_edge",
+        "Drill to Board Edge",
+        "Minimum distance from any drill hole edge to the board outline",
+        &mut rules.drill_to_board_edge,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "drl_backdrill_to_copper",
+        "Backdrill to Copper Clearance",
+        "Minimum clearance from backdrill voids to nearby copper",
+        &mut rules.backdrill_to_copper,
+        unit,
+    );
+}
+
+fn show_solder_mask_section(ui: &mut Ui, rules: &mut SolderMaskRules, unit: DisplayUnit) {
+    section_heading(ui, "Solder Mask");
+
+    distance_rule_row(
+        ui,
+        "mask_min_expansion",
+        "Minimum Mask Expansion",
+        "Minimum solder mask opening clearance around exposed copper pads",
+        &mut rules.min_mask_expansion,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "mask_max_expansion",
+        "Maximum Mask Expansion",
+        "Optional upper limit on solder mask opening expansion beyond pads",
+        &mut rules.max_mask_expansion,
+        unit,
+    );
+    flag_rule_row(
+        ui,
+        "mask_exposed_non_pad",
+        "Exposed Non-Pad Copper",
+        "Flag traces or copper pours exposed through solder mask openings",
+        &mut rules.exposed_non_pad_copper,
+    );
+
+    rule_card(ui, |ui| {
+        let secondary = secondary_text_color(ui.visuals().dark_mode);
+        ui.checkbox(&mut rules.ignore_tented_vias, "Ignore tented vias");
+        ui.indent("mask_ignore_tented_desc", |ui| {
+            ui.label(
+                RichText::new("Skip mask expansion warnings on vias covered by solder mask")
+                    .small()
+                    .color(secondary),
+            );
+        });
+    });
+}
+
+fn show_silkscreen_section(ui: &mut Ui, rules: &mut SilkscreenRules, unit: DisplayUnit) {
+    section_heading(ui, "Silkscreen");
+
+    distance_rule_row(
+        ui,
+        "silk_to_pad",
+        "Silkscreen to Exposed Pad",
+        "Clearance between legend ink and exposed solder mask pad openings",
+        &mut rules.to_pad,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "silk_to_drill",
+        "Silkscreen to Drill Hole",
+        "Clearance between legend ink and drilled holes or cutouts",
+        &mut rules.to_drill,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "silk_to_board_edge",
+        "Silkscreen to Board Edge",
+        "Clearance between legend ink and the outer board outline",
+        &mut rules.to_board_edge,
+        unit,
+    );
+}
+
+fn show_board_section(ui: &mut Ui, rules: &mut BoardRules, unit: DisplayUnit) {
+    section_heading(ui, "Board & Edge");
+
+    distance_rule_row(
+        ui,
+        "board_min_slot_width",
+        "Minimum Slot Width",
+        "Minimum width of plated or non-plated routed slots",
+        &mut rules.min_slot_width,
+        unit,
+    );
+    distance_rule_row(
+        ui,
+        "board_copper_to_vscore",
+        "Copper to V-Score Line",
+        "Clearance from copper features to V-score depanelization lines",
+        &mut rules.copper_to_vscore,
+        unit,
+    );
+}
+
+fn show_options_section(ui: &mut Ui, options: &mut DrcRunOptions, unit: DisplayUnit) {
+    section_heading(ui, "Engine Options");
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+
+    rule_card(ui, |ui| {
+        ui.checkbox(&mut options.same_net_filtering, "Same-net filtering");
+        ui.indent("opt_same_net_desc", |ui| {
+            ui.label(
+                RichText::new(
+                    "Ignore copper clearance violations between features belonging to the same net",
+                )
+                .small()
+                .color(secondary),
+            );
+        });
+    });
+
+    rule_card(ui, |ui| {
+        egui::Grid::new("drc_options_grid")
+            .num_columns(2)
+            .min_col_width(190.0)
+            .spacing([16.0, 10.0])
+            .show(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.label("Via max drill diameter");
+                    ui.label(
+                        RichText::new("Plated holes at or below this diameter count as vias")
+                            .small()
+                            .color(secondary),
+                    );
+                });
+                unit_drag_value(ui, &mut options.via_max_drill_nm, unit);
+                ui.end_row();
+
+                ui.vertical(|ui| {
+                    ui.label("Max violations per rule");
+                    ui.label(
+                        RichText::new(
+                            "Stop recording additional findings for a rule past this cap",
+                        )
+                        .small()
+                        .color(secondary),
+                    );
+                });
+                ui.add(
+                    egui::DragValue::new(&mut options.max_violations_per_rule)
+                        .speed(10.0)
+                        .range(1..=50_000),
+                );
+                ui.end_row();
+
+                ui.vertical(|ui| {
+                    ui.label("Arc chord tolerance");
+                    ui.label(
+                        RichText::new("Maximum curve linearization error during geometry checks")
+                            .small()
+                            .color(secondary),
+                    );
+                });
+                ui.add(
+                    egui::DragValue::new(&mut options.arc_tolerance_nm)
+                        .speed(10.0)
+                        .range(10..=100_000)
+                        .suffix(" nm"),
+                );
+                ui.end_row();
+            });
+    });
+}
+
+fn rule_card(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
+    egui::Frame::NONE
+        .fill(ui.visuals().faint_bg_color)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .corner_radius(CornerRadius::same(6))
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui);
+        });
+    ui.add_space(6.0);
+}
+
+fn severity_combo(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    severity: &mut DrcSeverity,
+) {
+    egui::ComboBox::from_id_salt(id_salt)
+        .selected_text(severity.label())
+        .width(82.0)
+        .show_ui(ui, |ui| {
+            for option in SEVERITIES {
+                ui.selectable_value(severity, option, option.label());
+            }
+        });
+}
+
+/// Edit a nanometer value in the active [`DisplayUnit`], writing back only on user change
+/// so untouched values never drift due to float rounding.
+fn unit_drag_value(ui: &mut Ui, value_nm: &mut i64, unit: DisplayUnit) -> bool {
+    let mut display_val = nm_to_unit_value(*value_nm, unit);
+    let resp = ui.add(
+        egui::DragValue::new(&mut display_val)
+            .speed(unit_step(unit))
+            .range(0.0..=10_000.0)
+            .fixed_decimals(unit_decimals(unit))
+            .suffix(unit_suffix(unit)),
+    );
+    if resp.changed() {
+        *value_nm = unit_value_to_nm(display_val.max(0.0), unit);
+        true
+    } else {
+        false
+    }
+}
+
+fn distance_rule_row(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    description: &str,
+    rule: &mut DistanceRule,
+    unit: DisplayUnit,
+) {
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+    rule_card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut rule.enabled, RichText::new(title).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(rule.enabled, |ui| {
+                    unit_drag_value(ui, &mut rule.value_nm, unit);
+                    severity_combo(ui, (id_salt, "sev"), &mut rule.severity);
+                });
+            });
+        });
+        ui.indent((id_salt, "desc"), |ui| {
+            ui.label(RichText::new(description).small().color(secondary));
+        });
+    });
+}
+
+fn copper_distance_rule_row(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    description: &str,
+    rule: &mut CopperDistanceRule,
+    unit: DisplayUnit,
+) {
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+    rule_card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut rule.enabled, RichText::new(title).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(rule.enabled, |ui| {
+                    if rule.inner_value_nm.is_none() {
+                        unit_drag_value(ui, &mut rule.value_nm, unit);
+                    }
+                    severity_combo(ui, (id_salt, "sev"), &mut rule.severity);
+                });
+            });
+        });
+
+        ui.indent((id_salt, "details"), |ui| {
+            ui.label(RichText::new(description).small().color(secondary));
+            ui.add_space(3.0);
+            ui.add_enabled_ui(rule.enabled, |ui| {
+                let mut separate_inner = rule.inner_value_nm.is_some();
+                if ui
+                    .checkbox(&mut separate_inner, "Separate Inner Copper threshold")
+                    .changed()
+                {
+                    if separate_inner {
+                        rule.inner_value_nm = Some(rule.value_nm);
+                    } else {
+                        rule.inner_value_nm = None;
+                    }
+                }
+                if let Some(ref mut inner_nm) = rule.inner_value_nm {
+                    ui.horizontal(|ui| {
+                        ui.label("Outer:");
+                        unit_drag_value(ui, &mut rule.value_nm, unit);
+                        ui.add_space(12.0);
+                        ui.label("Inner:");
+                        unit_drag_value(ui, inner_nm, unit);
+                    });
+                }
+            });
+        });
+    });
+}
+
+fn ratio_rule_row(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    description: &str,
+    rule: &mut RatioRule,
+) {
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+    rule_card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut rule.enabled, RichText::new(title).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(rule.enabled, |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut rule.max_ratio)
+                            .speed(0.5)
+                            .range(1.0..=100.0)
+                            .fixed_decimals(1)
+                            .suffix(":1"),
+                    );
+                    severity_combo(ui, (id_salt, "sev"), &mut rule.severity);
+                });
+            });
+        });
+        ui.indent((id_salt, "desc"), |ui| {
+            ui.label(RichText::new(description).small().color(secondary));
+        });
+    });
+}
+
+fn flag_rule_row(ui: &mut Ui, id_salt: &str, title: &str, description: &str, rule: &mut FlagRule) {
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+    rule_card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut rule.enabled, RichText::new(title).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(rule.enabled, |ui| {
+                    severity_combo(ui, (id_salt, "sev"), &mut rule.severity);
+                });
+            });
+        });
+        ui.indent((id_salt, "desc"), |ui| {
+            ui.label(RichText::new(description).small().color(secondary));
+        });
+    });
+}

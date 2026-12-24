@@ -13,10 +13,11 @@ impl GerberKitApp {
         if ctx.egui_wants_keyboard_input() || self.settings_dialog.is_capturing_key() {
             return;
         }
-        // Block main-window shortcuts while Welcome, About, Export, or Unsaved Changes modal is open.
+        // Block main-window shortcuts while Welcome, About, Export, DRC Rules, or Unsaved Changes modal is open.
         if self.welcome_modal_open
             || self.about_modal_open
             || self.export_dialog.open
+            || self.drc_dialog.is_open()
             || self.session.pending_unsaved_action.is_some()
         {
             return;
@@ -34,6 +35,13 @@ impl GerberKitApp {
         }
         if shortcut_pressed(ctx, "Ctrl+Shift+E") && self.board.is_some() {
             self.open_export_dialog(crate::panels::ExportFormat::Png);
+            return;
+        }
+        if shortcut_pressed(ctx, "Ctrl+Shift+D")
+            && self.board.is_some()
+            && self.diff_session.is_none()
+        {
+            self.start_drc_run();
             return;
         }
         if shortcut_pressed(ctx, &kb.save_session) && self.board.is_some() {

@@ -6,8 +6,8 @@ use pcb_ir::{PointNm, WarningSeverity};
 use crate::diff_mode::{DiffUiAction, show_changes_drawer};
 use crate::icons::{Icon, tinted_icon_button};
 use crate::panels::{
-    ActiveSelection, DiagnosticsTab, PreflightUiAction, show_preflight_drawer_tab,
-    show_preflight_header_filters,
+    ActiveSelection, DiagnosticsTab, DrcUiAction, PreflightUiAction, show_drc_drawer_tab,
+    show_drc_header_controls, show_preflight_drawer_tab, show_preflight_header_filters,
 };
 
 use super::GerberKitApp;
@@ -32,14 +32,16 @@ impl GerberKitApp {
                 });
         }
 
-        // Collapsible bottom diagnostics drawer (Two tabs: Pre-Flight | Parse Warnings)
+        // Collapsible bottom diagnostics drawer (Three tabs: Pre-Flight | DRC | Parse Log)
         if self.diagnostics_open {
             let mut jump_target: Option<PointNm> = None;
             let mut drawer_preflight_action: Option<PreflightUiAction> = None;
+            let mut drawer_drc_action: Option<DrcUiAction> = None;
             let pf_count = self
                 .preflight_report
                 .as_ref()
                 .map_or(0, |r| r.findings.len());
+            let drc_count = self.drc_report.as_ref().map_or(0, |r| r.violations.len());
             let warn_count = self.warning_count();
             let has_board = self.board.is_some();
 
@@ -58,6 +60,23 @@ impl GerberKitApp {
                         };
                         if ui.selectable_label(pf_active, pf_label).clicked() {
                             self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                        }
+
+                        let drc_active = self.diagnostics_tab == DiagnosticsTab::Drc;
+                        let drc_text = if self.drc_report.is_some() {
+                            format!("DRC ({drc_count})")
+                        } else {
+                            "DRC".to_owned()
+                        };
+                        let drc_label = if drc_active {
+                            egui::RichText::new(drc_text)
+                                .strong()
+                                .color(ui.visuals().selection.stroke.color)
+                        } else {
+                            egui::RichText::new(drc_text).strong()
+                        };
+                        if ui.selectable_label(drc_active, drc_label).clicked() {
+                            self.diagnostics_tab = DiagnosticsTab::Drc;
                         }
 
                         let pw_active = self.diagnostics_tab == DiagnosticsTab::ParseWarnings;
@@ -81,6 +100,20 @@ impl GerberKitApp {
                                         report,
                                         &mut self.preflight_severity_filter,
                                     );
+                                }
+                            }
+                            DiagnosticsTab::Drc => {
+                                ui.separator();
+                                let prog = self.drc_run.as_ref().map(|r| &r.progress);
+                                if let Some(act) = show_drc_header_controls(
+                                    ui,
+                                    &self.drc_preset_name,
+                                    has_board,
+                                    self.drc_report.as_ref(),
+                                    prog,
+                                    &mut self.drc_filter,
+                                ) {
+                                    drawer_drc_action = Some(act);
                                 }
                             }
                             DiagnosticsTab::ParseWarnings => {
@@ -170,6 +203,25 @@ impl GerberKitApp {
                                 self.overlap_stack.clear();
                                 self.multi_selection.clear();
                                 self.active_selection = ActiveSelection::PreflightFinding(row_idx);
+                            }
+                        }
+                        DiagnosticsTab::Drc => {
+                            let selected_idx = match self.active_selection {
+                                ActiveSelection::DrcViolation(i) => Some(i),
+                                _ => None,
+                            };
+                            let prog = self.drc_run.as_ref().map(|r| &r.progress);
+                            if let Some(act) = show_drc_drawer_tab(
+                                ui,
+                                self.board.as_deref(),
+                                self.drc_report.as_ref(),
+                                prog,
+                                self.drc_stale,
+                                &self.drc_filter,
+                                selected_idx,
+                                &self.config.units,
+                            ) {
+                                drawer_drc_action = Some(act);
                             }
                         }
                         DiagnosticsTab::ParseWarnings => {
@@ -268,6 +320,14 @@ impl GerberKitApp {
             }
             if let Some(act) = drawer_preflight_action {
                 self.apply_preflight_action(act);
+            }
+            if let Some(act) = drawer_drc_action {
+                match act {
+                    DrcUiAction::RunDrc => self.start_drc_run(),
+                    DrcUiAction::CancelDrc => self.cancel_drc_run(),
+                    DrcUiAction::OpenRules => self.open_drc_dialog(),
+                    DrcUiAction::SelectViolation(idx) => self.jump_to_drc_violation(idx),
+                }
             }
         }
     }

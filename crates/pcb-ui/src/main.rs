@@ -7,6 +7,7 @@ mod capture;
 mod component;
 mod config;
 mod diff_mode;
+mod drc_dialog;
 mod hash;
 mod icons;
 mod import_dialog;

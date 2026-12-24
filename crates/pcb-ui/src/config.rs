@@ -1,5 +1,5 @@
 //! Persistent human-editable `config.toml` settings (`[keybindings]`, `[units]`, `[viewport]`,
-//! `[appearance]`, `[layer_colors]`, `[netlist]`, `[sessions]`).
+//! `[appearance]`, `[layer_colors]`, `[netlist]`, `[sessions]`, `[drc]`).
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -659,6 +659,25 @@ impl Default for SessionsConfig {
     }
 }
 
+/// `[drc]` — Design Rule Check preset preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DrcConfig {
+    #[serde(default = "default_drc_preset_id")]
+    pub default_preset_id: String,
+}
+
+fn default_drc_preset_id() -> String {
+    "default".to_string()
+}
+
+impl Default for DrcConfig {
+    fn default() -> Self {
+        Self {
+            default_preset_id: default_drc_preset_id(),
+        }
+    }
+}
+
 /// Entry in the session-based `Open Recent` list (user `.gkproj` or auto-save session).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecentSession {
@@ -791,6 +810,8 @@ pub struct UserConfig {
     pub layer_colors: LayerColorsConfig,
     pub netlist: NetlistConfig,
     pub sessions: SessionsConfig,
+    #[serde(default)]
+    pub drc: DrcConfig,
     pub recent_sessions: Vec<RecentSession>,
 }
 
@@ -806,6 +827,7 @@ impl Default for UserConfig {
             layer_colors: LayerColorsConfig::default(),
             netlist: NetlistConfig::default(),
             sessions: SessionsConfig::default(),
+            drc: DrcConfig::default(),
             recent_sessions: Vec::new(),
         }
     }
@@ -820,6 +842,11 @@ impl UserConfig {
     /// OS-standard config file path (`%APPDATA%\gerberkit\config.toml`, etc.).
     pub fn config_path() -> Option<PathBuf> {
         Self::config_dir().map(|dir| dir.join("config.toml"))
+    }
+
+    /// OS-standard custom DRC presets directory (`%APPDATA%\gerberkit\drc_presets\`, etc.).
+    pub fn drc_presets_dir() -> Option<PathBuf> {
+        Self::config_dir().map(|dir| dir.join("drc_presets"))
     }
 
     /// OS-standard auto-save sessions directory (`%APPDATA%\gerberkit\sessions\`, etc.).
@@ -1333,5 +1360,35 @@ paths = ["C:/old/board.zip"]
         assert_eq!(UserConfig::count_autosave_sessions_in(Some(&sessions)), 0);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn drc_config_toml_roundtrip() {
+        let mut cfg = UserConfig::default();
+        cfg.drc.default_preset_id = "my_4layer_fab".to_string();
+
+        let encoded = toml::to_string_pretty(&cfg).unwrap();
+        let decoded: UserConfig = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded.drc, cfg.drc);
+        assert_eq!(decoded.drc.default_preset_id, "my_4layer_fab");
+    }
+
+    #[test]
+    fn missing_drc_section_defaults_to_default_preset_id() {
+        let legacy_toml = r#"
+show_welcome_on_startup = false
+"#;
+        let decoded: UserConfig = toml::from_str(legacy_toml).unwrap();
+        assert!(!decoded.show_welcome_on_startup);
+        assert_eq!(decoded.drc.default_preset_id, "default");
+    }
+
+    #[test]
+    fn empty_drc_table_defaults_to_default_preset_id() {
+        let empty_drc_toml = r#"
+[drc]
+"#;
+        let decoded: UserConfig = toml::from_str(empty_drc_toml).unwrap();
+        assert_eq!(decoded.drc.default_preset_id, "default");
     }
 }

@@ -265,6 +265,7 @@ impl GerberKitApp {
                         &self.multi_selection,
                         &self.active_selection,
                         self.preflight_report.as_ref(),
+                        self.drc_report.as_ref(),
                         self.netlist_index.as_ref(),
                         self.physical_nets.netlist.as_deref(),
                         &self.config.units,

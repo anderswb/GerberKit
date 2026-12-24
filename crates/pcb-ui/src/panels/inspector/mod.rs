@@ -2,7 +2,7 @@
 //! X2/X3 metadata, and spatial IPC-D-356 netlist cross-referencing.
 
 use egui::RichText;
-use pcb_drc::PreflightReport;
+use pcb_drc::{DrcReport, PreflightReport};
 use pcb_geom::NetlistSpatialIndex;
 use pcb_ir::{Board, LayerDisplay, MountType, PhysicalNetId, PhysicalNetlist, PointNm};
 
@@ -20,7 +20,8 @@ use primitive::{
     show_hero_badges, show_ipc356_section, show_layer_chip, show_raw_primitive_sections,
 };
 use selections::{
-    show_multi_selection_inspector, show_net_selection_inspector, show_preflight_finding_inspector,
+    show_drc_violation_section, show_multi_selection_inspector, show_net_selection_inspector,
+    show_preflight_finding_inspector,
 };
 pub(super) use summary::aperture_summary;
 pub use summary::{format_selected_feature_summary, primitive_kind_title};
@@ -29,7 +30,7 @@ pub(super) use widgets::{
     badge_pill, inspector_card, kv_dim_row, kv_grid, kv_point_row, kv_text_row, section_eyebrow,
 };
 
-/// Unified selection state synced across Canvas, Nets panel, Pre-Flight drawer, and Inspector (`CAM-11`).
+/// Unified selection state synced across Canvas, Nets panel, Pre-Flight/DRC drawers, and Inspector (`CAM-11`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ActiveSelection {
     #[default]
@@ -38,6 +39,8 @@ pub enum ActiveSelection {
     Multi(Vec<(usize, usize)>),
     Net(u32),
     PreflightFinding(usize),
+    /// Geometric DRC violation index into [`DrcReport::violations`].
+    DrcViolation(usize),
     /// Extracted physical (copper-connectivity) net.
     PhysicalNet(PhysicalNetId),
 }
@@ -57,7 +60,7 @@ pub enum InspectorAction {
 
 /// Draw the right-hand Feature Inspector dock with `1 / N` overlap pager, `Copy All`,
 /// aligned property cards, right-click copy menus, X2/X3 metadata, multi-selection aggregate view,
-/// center-to-center distance card, unified Net / Pre-Flight selection views, and IPC-D-356 netlist lookup.
+/// center-to-center distance card, unified Net / Pre-Flight / DRC selection views, and IPC-D-356 netlist lookup.
 #[allow(clippy::too_many_arguments)]
 pub fn show_inspector_panel(
     ui: &mut egui::Ui,
@@ -68,6 +71,7 @@ pub fn show_inspector_panel(
     multi_selection: &[(usize, usize)],
     active_selection: &ActiveSelection,
     preflight_report: Option<&PreflightReport>,
+    drc_report: Option<&DrcReport>,
     netlist_index: Option<&NetlistSpatialIndex>,
     physical_netlist: Option<&PhysicalNetlist>,
     units: &UnitsConfig,
@@ -157,6 +161,22 @@ pub fn show_inspector_panel(
                 && let Some(finding) = report.findings.get(row_idx)
             {
                 show_preflight_finding_inspector(ui, finding, units, &mut action);
+                return action;
+            }
+        }
+        ActiveSelection::DrcViolation(row_idx) if overlap_stack.is_empty() => {
+            if let Some(report) = drc_report
+                && let Some(violation) = report.violations.get(row_idx)
+            {
+                show_drc_violation_section(
+                    ui,
+                    board,
+                    layer_displays,
+                    violation,
+                    physical_netlist,
+                    units,
+                    &mut action,
+                );
                 return action;
             }
         }

@@ -16,6 +16,8 @@ pub enum PaletteAction {
     ExportPng,
     ExportSvg,
     OpenSettings,
+    OpenDrcRules,
+    RunDrc,
     ToggleInputDevice,
     SelectNet(u32),
 }
@@ -118,6 +120,24 @@ pub fn show_command_palette(
                 && palette_row(ui, "Action", "Open Settings...", Some("Ctrl+,"))
             {
                 action = Some(PaletteAction::OpenSettings);
+            }
+            if (q_low.is_empty()
+                || "drc".contains(&q_low)
+                || "rules".contains(&q_low)
+                || "preset".contains(&q_low)
+                || "clearance".contains(&q_low))
+                && palette_row(ui, "Action", "DRC Rules & Presets", None)
+            {
+                action = Some(PaletteAction::OpenDrcRules);
+            }
+            if board.is_some()
+                && (q_low.is_empty()
+                    || "drc".contains(&q_low)
+                    || "run".contains(&q_low)
+                    || "check".contains(&q_low))
+                && palette_row(ui, "Action", "Run DRC", Some("Ctrl+Shift+D"))
+            {
+                action = Some(PaletteAction::RunDrc);
             }
             if (q_low.is_empty()
                 || "trackpad".contains(&q_low)

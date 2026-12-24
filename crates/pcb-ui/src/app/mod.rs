@@ -2,6 +2,7 @@
 
 mod board_ops;
 mod capture_api;
+mod drc_ops;
 mod export_ops;
 mod import;
 mod layout;
@@ -22,7 +23,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use egui::{Pos2, Rect};
-use pcb_drc::{PreflightReport, PreflightSeverity};
+use pcb_drc::{DrcReport, DrcRuleDeck, PreflightReport, PreflightSeverity};
 use pcb_geom::{EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget};
 use pcb_import::{ImportMode, ImportPlan};
 use pcb_ir::{Board, Layer, LayerDisplay, LayerId, ParseWarning, PointNm};
@@ -30,16 +31,19 @@ use pcb_render::{Camera2D, RealisticStyle, RenderMode};
 
 use crate::config::{ThemeMode, UserConfig};
 use crate::diff_mode::DiffSessionState;
+use crate::drc_dialog::DrcRulesDialog;
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    ActiveSelection, ApertureSortColumn, CodeReportState, DiagnosticsTab, DrillsAndAperturesStats,
-    ExportDialogState, InlineDrillFixState, LayerGroup, LayerTransformDialogState, NetsPanelFilter,
-    ToolHighlight, TwoObjectAlignState,
+    ActiveSelection, ApertureSortColumn, CodeReportState, DiagnosticsTab, DrcFilterState,
+    DrillsAndAperturesStats, ExportDialogState, InlineDrillFixState, LayerGroup,
+    LayerTransformDialogState, NetsPanelFilter, ToolHighlight, TwoObjectAlignState,
 };
 use crate::project::{MissingProjectFile, ProjectOriginMode};
 use crate::settings_dialog::SettingsDialogState;
 use crate::viewport::init_gpu_resource;
 
+pub(crate) use drc_ops::DrcRunProgress;
+use drc_ops::{DrcRunState, resolve_drc_preset_tuple};
 use project_ops::{CompletedLayerReload, CompletedProjectLoad, CompletedProjectSave};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,6 +224,17 @@ pub struct GerberKitApp {
     physical_nets: physical_nets::PhysicalNetState,
     export_dialog: ExportDialogState,
     pending_export: Option<export_ops::PendingExport>,
+
+    // Geometric DRC state & background worker
+    drc_preset_id: String,
+    drc_preset_name: String,
+    drc_deck: DrcRuleDeck,
+    drc_deck_custom: bool,
+    drc_dialog: DrcRulesDialog,
+    drc_report: Option<DrcReport>,
+    drc_stale: bool,
+    drc_filter: DrcFilterState,
+    drc_run: Option<DrcRunState>,
 }
 
 impl GerberKitApp {
@@ -264,6 +279,8 @@ impl GerberKitApp {
         let initial_render_mode = config.appearance.default_render_mode.to_render_mode();
         let initial_realistic_style = config.appearance.to_realistic_style();
         let welcome_modal_open = config.show_welcome_on_startup;
+        let (drc_preset_id, drc_preset_name, drc_deck) =
+            resolve_drc_preset_tuple(&config.drc.default_preset_id);
 
         Self {
             config,
@@ -375,6 +392,15 @@ impl GerberKitApp {
             physical_nets: physical_nets::PhysicalNetState::default(),
             export_dialog: ExportDialogState::default(),
             pending_export: None,
+            drc_preset_id,
+            drc_preset_name,
+            drc_deck,
+            drc_deck_custom: false,
+            drc_dialog: DrcRulesDialog::new(),
+            drc_report: None,
+            drc_stale: false,
+            drc_filter: DrcFilterState::default(),
+            drc_run: None,
         }
     }
 }

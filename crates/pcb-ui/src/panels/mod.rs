@@ -1,6 +1,7 @@
 //! Hybrid Workbench UI panels: Layers, Drills & Apertures, Nets & Test Points, Inspector, and Command/Jump Palette.
 
 mod code_report;
+mod drc;
 mod drills_apertures;
 mod export_dialog;
 mod inspector;
@@ -13,6 +14,7 @@ mod palette;
 mod preflight;
 
 pub use code_report::{CodeReportState, CodeReportTab, show_code_report_window};
+pub(crate) use drc::{DrcFilterState, DrcUiAction, show_drc_drawer_tab, show_drc_header_controls};
 pub use drills_apertures::{
     ApertureSortColumn, DrillsAndAperturesStats, ToolHighlight, collect_highlighted_features,
     show_apertures_panel, show_drills_panel,

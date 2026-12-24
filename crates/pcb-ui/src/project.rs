@@ -241,6 +241,16 @@ pub struct GkProject {
     pub layers: Vec<ProjectLayerEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff: Option<toml::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drc: Option<ProjectDrcConfig>,
+}
+
+/// Optional per-project DRC preset and custom rule-deck override stored in `.gkproj`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectDrcConfig {
+    pub preset_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_deck: Option<pcb_drc::DrcRuleDeck>,
 }
 
 const fn default_schema_version() -> u32 {
@@ -323,6 +333,7 @@ impl GkProject {
             realistic_style: None,
             layers,
             diff: None,
+            drc: None,
         }
     }
 
@@ -700,6 +711,7 @@ color_rgb = [220, 68, 55]
                 transform: None,
             }],
             diff: Some(toml::Value::Table(toml::map::Map::new())),
+            drc: None,
         };
         let toml_text = proj.to_toml_string().unwrap();
         let decoded = GkProject::from_toml_str(&toml_text).unwrap();
@@ -754,5 +766,72 @@ color_rgb = [220, 68, 55]
             make_relative_or_abs_checked(Path::new(r"C:proj"), Path::new(r"C:\cam\TOP.gbr"));
         assert!(drv_fb_rev);
         assert_eq!(path_to_portable_string(&drv_rel_rev), "C:/cam/TOP.gbr");
+    }
+
+    #[test]
+    fn gkproj_drc_preset_only_roundtrip() {
+        let proj = GkProject {
+            schema_version: GKPROJ_SCHEMA_VERSION,
+            board_name: "drc-preset".into(),
+            render_mode: ProjectRenderMode::CamXRay,
+            origin_mode: ProjectOriginMode::GerberZero,
+            user_datum_nm: [0, 0],
+            external_tool_table: None,
+            source_roots: Vec::new(),
+            excluded_files: Vec::new(),
+            display_unit: None,
+            realistic_style: None,
+            layers: Vec::new(),
+            diff: None,
+            drc: Some(ProjectDrcConfig {
+                preset_id: "my_4layer_fab".into(),
+                custom_deck: None,
+            }),
+        };
+        let toml_text = proj.to_toml_string().unwrap();
+        assert!(toml_text.contains("[drc]"));
+        assert!(toml_text.contains("preset_id = \"my_4layer_fab\""));
+        assert!(!toml_text.contains("custom_deck"));
+        let decoded = GkProject::from_toml_str(&toml_text).unwrap();
+        assert_eq!(decoded, proj);
+    }
+
+    #[test]
+    fn gkproj_drc_custom_deck_roundtrip() {
+        let deck = pcb_drc::DrcRuleDeck::default();
+        let proj = GkProject {
+            schema_version: GKPROJ_SCHEMA_VERSION,
+            board_name: "drc-custom".into(),
+            render_mode: ProjectRenderMode::CamXRay,
+            origin_mode: ProjectOriginMode::GerberZero,
+            user_datum_nm: [0, 0],
+            external_tool_table: None,
+            source_roots: Vec::new(),
+            excluded_files: Vec::new(),
+            display_unit: None,
+            realistic_style: None,
+            layers: Vec::new(),
+            diff: None,
+            drc: Some(ProjectDrcConfig {
+                preset_id: "default".into(),
+                custom_deck: Some(deck),
+            }),
+        };
+        let toml_text = proj.to_toml_string().unwrap();
+        let decoded = GkProject::from_toml_str(&toml_text).unwrap();
+        assert_eq!(decoded, proj);
+    }
+
+    #[test]
+    fn gkproj_missing_drc_defaults_to_none() {
+        let legacy = r#"
+schema_version = 1
+board_name = "no-drc"
+render_mode = "cam_xray"
+origin_mode = "gerber_zero"
+user_datum_nm = [0, 0]
+"#;
+        let decoded = GkProject::from_toml_str(legacy).unwrap();
+        assert!(decoded.drc.is_none());
     }
 }

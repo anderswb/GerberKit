@@ -733,6 +733,23 @@ impl GerberKitApp {
                     self.run_preflight_audit();
                 }
                 if ui
+                    .add(egui::Button::new("DRC Rules & Presets…"))
+                    .clicked()
+                {
+                    ui.close();
+                    self.open_drc_dialog();
+                }
+                if ui
+                    .add_enabled(
+                        has_board && !in_diff_mode && self.drc_run.is_none(),
+                        egui::Button::new("Run DRC").shortcut_text("Ctrl+Shift+D"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.start_drc_run();
+                }
+                if ui
                     .add_enabled(
                         has_board && !in_diff_mode && !self.physical_nets.is_extracting(),
                         egui::Button::new("Extract Physical Nets"),

@@ -85,6 +85,7 @@ fn zip_archive_session_roundtrip_and_excluded_files() {
             transform: None,
         }],
         diff: None,
+        drc: None,
     };
     proj.save_to_file(&proj_path).unwrap();
 
@@ -151,6 +152,7 @@ fn changed_source_emits_warning_and_preserves_overrides() {
             transform: None,
         }],
         diff: None,
+        drc: None,
     };
     proj.save_to_file(&proj_path).unwrap();
 

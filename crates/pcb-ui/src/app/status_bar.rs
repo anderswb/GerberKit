@@ -186,6 +186,49 @@ impl GerberKitApp {
                             ui.weak(label);
                         }
                     }
+                    if let Some(report) = &self.drc_report {
+                        let drc_active = self.diagnostics_open
+                            && self.diagnostics_tab == DiagnosticsTab::Drc;
+                        let dark = ui.visuals().dark_mode;
+                        let err_n = report.error_count;
+                        let warn_n = report.warning_count;
+                        let pill_text = if err_n == 0 && warn_n == 0 {
+                            "DRC: 0 errors".to_owned()
+                        } else if warn_n > 0 {
+                            format!("DRC: {err_n} errors, {warn_n} warn")
+                        } else {
+                            format!("DRC: {err_n} errors")
+                        };
+                        let pill_col = if err_n > 0 {
+                            if dark {
+                                Color32::from_rgb(255, 130, 130)
+                            } else {
+                                Color32::from_rgb(175, 28, 28)
+                            }
+                        } else if warn_n > 0 {
+                            crate::widgets::warning_amber(dark)
+                        } else if dark {
+                            Color32::from_rgb(120, 225, 145)
+                        } else {
+                            Color32::from_rgb(22, 125, 55)
+                        };
+                        if ui
+                            .add(egui::Button::selectable(
+                                drc_active,
+                                egui::RichText::new(pill_text).color(pill_col).size(11.5),
+                            ))
+                            .on_hover_text("Toggle Diagnostics drawer on DRC tab")
+                            .clicked()
+                        {
+                            if drc_active {
+                                self.diagnostics_open = false;
+                            } else {
+                                self.diagnostics_open = true;
+                                self.diagnostics_tab = DiagnosticsTab::Drc;
+                            }
+                        }
+                        ui.separator();
+                    }
                     if let Some(report) = &self.preflight_report {
                         let pf_active = self.diagnostics_open
                             && self.diagnostics_tab == DiagnosticsTab::PreFlight;

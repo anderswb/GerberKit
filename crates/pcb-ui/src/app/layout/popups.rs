@@ -3,7 +3,9 @@
 use pcb_ir::NetRef;
 
 use crate::component::resolve_component_selection;
+use crate::config::UserConfig;
 use crate::diff_mode::DiffUiAction;
+use crate::drc_dialog::DrcDialogAction;
 use crate::panels::{
     ActiveSelection, ExportFormat, PaletteAction, primitive_kind_title, show_code_report_window,
     show_command_palette, show_layer_transform_dialog,
@@ -131,6 +133,12 @@ impl GerberKitApp {
                 }
                 PaletteAction::OpenSettings => {
                     self.settings_dialog.open = true;
+                }
+                PaletteAction::OpenDrcRules => {
+                    self.open_drc_dialog();
+                }
+                PaletteAction::RunDrc => {
+                    self.start_drc_run();
                 }
                 PaletteAction::ToggleInputDevice => {
                     self.toggle_input_device();
@@ -283,5 +291,48 @@ impl GerberKitApp {
         self.show_netlist_verify_modal(ctx);
         self.show_export_modal(ctx, ui.visuals().dark_mode);
         self.show_unsaved_changes_modal(ctx);
+
+        // DRC Rules & Presets OS tool window
+        let presets_dir = UserConfig::drc_presets_dir();
+        let board_specs = self.board.as_ref().and_then(|b| b.specs.as_ref());
+        let drc_action = self.drc_dialog.show(
+            ctx,
+            self.config.units.primary,
+            presets_dir.as_deref(),
+            board_specs,
+            self.board.is_some(),
+        );
+        match drc_action {
+            DrcDialogAction::None => {}
+            DrcDialogAction::Saved {
+                preset_id,
+                deck,
+                run_drc,
+            } => {
+                let (name, preset_deck) = self.resolve_drc_preset(&preset_id);
+                let is_custom = *deck != preset_deck;
+                self.drc_preset_id = preset_id;
+                self.drc_preset_name = name;
+                self.drc_deck = *deck;
+                self.drc_deck_custom = is_custom;
+                self.mark_drc_stale();
+                self.mark_project_dirty();
+                if run_drc && self.board.is_some() {
+                    self.start_drc_run();
+                }
+            }
+            DrcDialogAction::OpenPresetsFolder => {
+                if let Some(dir) = UserConfig::drc_presets_dir() {
+                    let _ = std::fs::create_dir_all(&dir);
+                    if let Err(err) = crate::app::open_path_in_os(&dir) {
+                        self.show_toast(format!("Could not open presets folder: {err}"));
+                    }
+                }
+            }
+            DrcDialogAction::PresetsChanged => {
+                let (name, _deck) = self.resolve_drc_preset(&self.drc_preset_id);
+                self.drc_preset_name = name;
+            }
+        }
     }
 }

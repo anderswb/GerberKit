@@ -1,14 +1,15 @@
 use egui::RichText;
-use pcb_drc::PreflightSeverity;
+use pcb_drc::{DrcRuleId, DrcSeverity, DrcViolation, PreflightSeverity};
 use pcb_geom::{center_to_center_distance, compute_primitive_bbox};
-use pcb_ir::{BBoxNm, Board, ContourSegment, NetRef, PrimitiveKind};
+use pcb_ir::{BBoxNm, Board, ContourSegment, LayerDisplay, NetRef, PhysicalNetlist, PrimitiveKind};
 
 use crate::config::UnitsConfig;
 use crate::widgets::secondary_text_color;
 
 use super::InspectorAction;
+use super::primitive::show_layer_chip;
 use super::widgets::{
-    badge_pill, inspector_card, kv_grid, kv_point_row, kv_text_row, section_eyebrow,
+    badge_pill, inspector_card, kv_dim_row, kv_grid, kv_point_row, kv_text_row, section_eyebrow,
 };
 
 /// Aggregate Inspector view when `multi_selection.len() > 1` (§6.5, `#74`, `#75`).
@@ -383,6 +384,158 @@ pub(super) fn show_preflight_finding_inspector(
                     if ui.small_button("Jump to Location").clicked() {
                         *action = Some(InspectorAction::JumpToPoint(loc));
                     }
+                }
+            });
+        });
+}
+
+fn drc_severity_colors(severity: DrcSeverity, dark_mode: bool) -> (egui::Color32, egui::Color32) {
+    let fg = match (severity, dark_mode) {
+        (DrcSeverity::Error, true) => egui::Color32::from_rgb(255, 110, 110),
+        (DrcSeverity::Error, false) => egui::Color32::from_rgb(185, 28, 28),
+        (DrcSeverity::Warning, true) => egui::Color32::from_rgb(255, 195, 80),
+        (DrcSeverity::Warning, false) => egui::Color32::from_rgb(146, 64, 14),
+        (DrcSeverity::Info, true) => egui::Color32::from_rgb(130, 195, 255),
+        (DrcSeverity::Info, false) => egui::Color32::from_rgb(29, 78, 216),
+    };
+    let bg = egui::Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 30);
+    (fg, bg)
+}
+
+fn severity_badge_pill(ui: &mut egui::Ui, severity: DrcSeverity) {
+    let (fg, bg) = drc_severity_colors(severity, ui.visuals().dark_mode);
+    egui::Frame::NONE
+        .fill(bg)
+        .stroke(egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 120),
+        ))
+        .corner_radius(egui::CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(
+                RichText::new(severity.label())
+                    .size(11.5)
+                    .strong()
+                    .color(fg),
+            );
+        });
+}
+
+/// Inspector view for a selected geometric [`DrcViolation`].
+pub(super) fn show_drc_violation_section(
+    ui: &mut egui::Ui,
+    board: &Board,
+    layer_displays: &[LayerDisplay],
+    violation: &DrcViolation,
+    physical_netlist: Option<&PhysicalNetlist>,
+    units: &UnitsConfig,
+    action: &mut Option<InspectorAction>,
+) {
+    let is_max_rule = matches!(
+        violation.rule_id,
+        DrcRuleId::Drc013MaxAspectRatio | DrcRuleId::Drc021MaxMaskExpansion
+    );
+
+    let involved_nets: Vec<String> = physical_netlist
+        .map(|pnl| {
+            use std::collections::BTreeSet;
+            let mut ids = BTreeSet::new();
+            for &(li, pi) in &violation.affected_features {
+                if let Some(net_id) = pnl.net_for_primitive(li, pi as u32) {
+                    ids.insert(net_id.0);
+                }
+            }
+            ids.into_iter()
+                .filter_map(|id| {
+                    pnl.nets.get(id as usize).map(|net| {
+                        net.resolved_name
+                            .clone()
+                            .unwrap_or_else(|| format!("Net #{}", net.id.0 + 1))
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+        .show(ui, |ui| {
+            inspector_card(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(violation.rule_id.code()).size(15.0).strong());
+                    severity_badge_pill(ui, violation.severity);
+                });
+                ui.add_space(4.0);
+                ui.label(RichText::new(&violation.title).strong());
+                ui.label(
+                    RichText::new(violation.category.label())
+                        .size(11.5)
+                        .color(secondary_text_color(ui.visuals().dark_mode)),
+                );
+                if let Some(li) = violation.layer_idx
+                    && let Some(layer) = board.layers.get(li)
+                {
+                    ui.add_space(4.0);
+                    let rgb = layer_displays
+                        .get(li)
+                        .map_or(layer.display.color_rgb, |d| d.color_rgb);
+                    show_layer_chip(ui, layer, rgb, action);
+                }
+            });
+
+            if !violation.detail.is_empty() {
+                section_eyebrow(ui, "EXPLANATION");
+                inspector_card(ui, |ui| {
+                    ui.label(&violation.detail);
+                });
+            }
+
+            if violation.measured_nm.is_some() || violation.required_nm.is_some() {
+                section_eyebrow(ui, "MEASUREMENTS");
+                inspector_card(ui, |ui| {
+                    kv_grid(ui, "inspector_drc_metrics_grid", |ui| {
+                        if let Some(meas) = violation.measured_nm {
+                            kv_dim_row(ui, "Measured", meas, units, action);
+                        }
+                        if let Some(req) = violation.required_nm {
+                            kv_dim_row(ui, "Required", req, units, action);
+                        }
+                        if let (Some(meas), Some(req)) =
+                            (violation.measured_nm, violation.required_nm)
+                        {
+                            let (label, delta) = if is_max_rule {
+                                ("Excess", meas.saturating_sub(req))
+                            } else {
+                                ("Shortfall", req.saturating_sub(meas))
+                            };
+                            kv_dim_row(ui, label, delta, units, action);
+                        }
+                    });
+                });
+            }
+
+            section_eyebrow(ui, "DRC VIOLATION");
+            inspector_card(ui, |ui| {
+                kv_grid(ui, "inspector_drc_violation_grid", |ui| {
+                    kv_text_row(ui, "Rule", violation.rule_id.code(), action);
+                    kv_text_row(ui, "Severity", violation.severity.label(), action);
+                    kv_text_row(ui, "Category", violation.category.label(), action);
+                    kv_point_row(ui, "Location", violation.location_nm, units, action);
+                    if !involved_nets.is_empty() {
+                        let net_label = if involved_nets.len() == 1 {
+                            "Net"
+                        } else {
+                            "Nets"
+                        };
+                        let joined = involved_nets.join(", ");
+                        kv_text_row(ui, net_label, &joined, action);
+                    }
+                });
+                ui.add_space(6.0);
+                if ui.small_button("Jump to Location").clicked() {
+                    *action = Some(InspectorAction::JumpToPoint(violation.location_nm));
                 }
             });
         });

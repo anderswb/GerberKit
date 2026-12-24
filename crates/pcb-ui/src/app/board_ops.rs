@@ -390,6 +390,7 @@ impl GerberKitApp {
         self.preflight_selected_row = None;
         self.preflight_checklist_open = false;
         self.inline_drill_fix = None;
+        self.clear_drc_state();
         self.component_refdes_visible.clear();
         self.selected_net = None;
         self.base_layer_snapshots.clear();

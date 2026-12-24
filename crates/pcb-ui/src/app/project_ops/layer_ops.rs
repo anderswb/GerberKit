@@ -297,6 +297,7 @@ impl GerberKitApp {
                         }
                         self.preflight_report = Some(report);
                     }
+                    self.mark_drc_stale();
                     self.show_toast(format!("Reloaded '{name}' and re-ran Pre-Flight"));
                 } else {
                     // Appended from "Locate Missing File..."
@@ -314,6 +315,7 @@ impl GerberKitApp {
                     self.layer_source_paths.push(Some(done.source_path));
                     self.board_gen = self.board_gen.wrapping_add(1);
                     self.cached_stats_key = None;
+                    self.mark_drc_stale();
                     self.mark_project_dirty();
                     self.show_toast(format!("Loaded missing layer '{name}'"));
                 }
@@ -408,6 +410,7 @@ impl GerberKitApp {
             self.preflight_report = Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
             self.preflight_selected_row = None;
         }
+        self.mark_drc_stale();
         self.mark_project_dirty();
         self.show_toast(format!("Unloaded layer '{}'", removed.name));
     }
@@ -537,6 +540,7 @@ impl GerberKitApp {
                     self.preflight_report =
                         Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
                 }
+                self.mark_drc_stale();
                 self.mark_project_dirty();
                 self.show_toast("Applied layer transform");
             }
@@ -582,6 +586,7 @@ impl GerberKitApp {
                             Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
                     }
                 }
+                self.mark_drc_stale();
                 self.mark_project_dirty();
             }
         }
@@ -673,6 +678,7 @@ impl GerberKitApp {
                     self.preflight_report =
                         Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
                 }
+                self.mark_drc_stale();
                 self.mark_project_dirty();
                 self.show_toast("Aligned layer by two objects");
             }
@@ -707,6 +713,7 @@ impl GerberKitApp {
                         self.preflight_report =
                             Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
                     }
+                    self.mark_drc_stale();
                     self.mark_project_dirty();
                     self.show_toast("Aligned all visible layers");
                 }

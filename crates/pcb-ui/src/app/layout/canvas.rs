@@ -10,12 +10,12 @@ use pcb_ir::PointNm;
 use crate::component::expand_selection_group;
 use crate::diff_mode::DiffUiAction;
 use crate::icons::app_logo;
-use crate::panels::DiagnosticsTab;
+use crate::panels::{ActiveSelection, DiagnosticsTab};
 use crate::viewport::{
-    BoardViewportCallback, DiffViewportPayload, canvas_bg_is_dark, paint_canvas_background,
-    paint_component_refdes_overlay, paint_diff_highlight, paint_edge_gap_ruler,
-    paint_feature_highlights, paint_grid, paint_netlist_overlay, paint_p2p_ruler,
-    paint_preflight_marker, paint_snap_indicator,
+    BoardViewportCallback, DiffViewportPayload, canvas_bg_is_dark, draw_drc_violations_overlay,
+    paint_canvas_background, paint_component_refdes_overlay, paint_diff_highlight,
+    paint_edge_gap_ruler, paint_feature_highlights, paint_grid, paint_netlist_overlay,
+    paint_p2p_ruler, paint_preflight_marker, paint_snap_indicator,
 };
 
 use super::{GerberKitApp, RulerMode};
@@ -404,6 +404,28 @@ impl GerberKitApp {
                         );
                         if finding.location_nm.is_some() {
                             ctx.request_repaint_after(Duration::from_millis(60));
+                        }
+                    }
+
+                    // 4.3. Geometric DRC violation markers & selected witness segment
+                    if let Some(drc_report) = &self.drc_report {
+                        let drc_tab_active =
+                            self.diagnostics_open && self.diagnostics_tab == DiagnosticsTab::Drc;
+                        let selected_drc = match self.active_selection {
+                            ActiveSelection::DrcViolation(i) => Some(i),
+                            _ => None,
+                        };
+                        if drc_tab_active || selected_drc.is_some() {
+                            draw_drc_violations_overlay(
+                                &painter,
+                                rect,
+                                &self.camera,
+                                ppp,
+                                drc_report,
+                                selected_drc,
+                                &self.config.units,
+                                canvas_dark,
+                            );
                         }
                     }
 

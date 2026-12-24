@@ -73,6 +73,7 @@ gerberkit/
 │   ├── PARITY_AND_UX_SPEC.md # CAM parser parity, .gkproj, per-layer transforms & UX specification (Implemented)
 │   ├── EXPORT_AND_SESSIONS_SPEC.md # UI PNG/SVG export, auto-save sessions & session-based Recent specification (Implemented)
 │   ├── PNP_SPEC.md           # Pick & Place (PnP) parser & component overlay specification (Planned)
+│   ├── DRC_SPEC.md           # Milestone 3 Geometric DRC rules, presets & verification specification (Planned)
 │   ├── CORPUS_TEST_SPEC.md   # Importer & Pre-Flight corpus test harness specification (Implemented)
 │   ├── GUI_STYLE_GUIDE.md    # Authoritative desktop UI & theme conventions for pcb-ui
 │   ├── CODEBASE_MAP.md       # Quick index of workspace crates, source files, and responsibilities

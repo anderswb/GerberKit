@@ -13,7 +13,7 @@ use pcb_render::RealisticStyle;
 
 use crate::config::{UserConfig, is_path_inside_dir};
 use crate::project::{
-    GkProject, ProjectRealisticStyle, ProjectSourceEntry, store_path_for_project,
+    GkProject, ProjectDrcConfig, ProjectRealisticStyle, ProjectSourceEntry, store_path_for_project,
 };
 use crate::session::{
     AUTOSAVE_DEBOUNCE, CompletedAutosave, autosave_path_for_sources, delete_autosave_file,
@@ -103,6 +103,28 @@ impl GerberKitApp {
                 if let Some(style) = done.project.realistic_style {
                     self.realistic_style = style.into();
                 }
+                if let Some(drc_cfg) = done.project.drc {
+                    let (id, name, preset_deck) =
+                        crate::app::drc_ops::resolve_drc_preset_tuple(&drc_cfg.preset_id);
+                    self.drc_preset_id = id;
+                    self.drc_preset_name = name;
+                    if let Some(custom) = drc_cfg.custom_deck {
+                        self.drc_deck = custom;
+                        self.drc_deck_custom = true;
+                    } else {
+                        self.drc_deck = preset_deck;
+                        self.drc_deck_custom = false;
+                    }
+                } else {
+                    let (id, name, preset_deck) = crate::app::drc_ops::resolve_drc_preset_tuple(
+                        &self.config.drc.default_preset_id,
+                    );
+                    self.drc_preset_id = id;
+                    self.drc_preset_name = name;
+                    self.drc_deck = preset_deck;
+                    self.drc_deck_custom = false;
+                }
+                self.clear_drc_state();
 
                 let n = done.board.layers.len();
                 let layer_displays: Vec<LayerDisplay> =
@@ -432,6 +454,14 @@ impl GerberKitApp {
         } else {
             None
         };
+        proj.drc = Some(ProjectDrcConfig {
+            preset_id: self.drc_preset_id.clone(),
+            custom_deck: if self.drc_deck_custom {
+                Some(self.drc_deck.clone())
+            } else {
+                None
+            },
+        });
 
         Some(ProjectSnapshot {
             project: proj,

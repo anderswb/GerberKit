@@ -6,7 +6,8 @@ mod highlights;
 mod netlist;
 
 pub use annotations::{
-    paint_component_refdes_overlay, paint_diff_highlight, paint_preflight_marker,
+    draw_drc_violations_overlay, paint_component_refdes_overlay, paint_diff_highlight,
+    paint_preflight_marker,
 };
 pub use canvas::{
     canvas_bg_is_dark, paint_canvas_background, paint_edge_gap_ruler, paint_grid, paint_p2p_ruler,

@@ -20,6 +20,7 @@ use crate::widgets::{
 pub(crate) enum DiagnosticsTab {
     #[default]
     PreFlight,
+    Drc,
     ParseWarnings,
 }
 

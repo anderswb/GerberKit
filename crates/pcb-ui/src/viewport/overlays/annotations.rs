@@ -1,7 +1,10 @@
 use egui::{Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
+use pcb_drc::{DrcReport, DrcSeverity};
 use pcb_geom::compute_primitive_bbox;
 use pcb_ir::{BBoxNm, Board, LayerDisplay, PointNm, PrimitiveKind};
 use pcb_render::Camera2D;
+
+use crate::config::UnitsConfig;
 
 use super::super::input::{world_bbox_to_screen_rect, world_to_screen};
 
@@ -143,6 +146,172 @@ pub fn paint_preflight_marker(
         let tag_bg = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 235);
         painter.rect_filled(tag_rect, 3.0, tag_bg);
         painter.galley(tag_pos + Vec2::new(5.0, 2.0), galley, Color32::WHITE);
+    }
+}
+
+fn drc_overlay_accent(severity: DrcSeverity, canvas_dark: bool) -> Color32 {
+    match (severity, canvas_dark) {
+        (DrcSeverity::Error, true) => Color32::from_rgb(255, 92, 92),
+        (DrcSeverity::Error, false) => Color32::from_rgb(200, 24, 24),
+        (DrcSeverity::Warning, true) => Color32::from_rgb(255, 200, 70),
+        (DrcSeverity::Warning, false) => Color32::from_rgb(168, 76, 10),
+        (DrcSeverity::Info, true) => Color32::from_rgb(110, 190, 255),
+        (DrcSeverity::Info, false) => Color32::from_rgb(29, 78, 216),
+    }
+}
+
+/// Paint subtle severity-colored markers for all DRC violations in `report`, highlight the
+/// selected violation with a crisp ring, and draw its exact `witness_segment_nm` gap bar
+/// with perpendicular end-ticks and a measured-distance callout in the active display unit.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_drc_violations_overlay(
+    painter: &Painter,
+    rect: Rect,
+    camera: &Camera2D,
+    ppp: f32,
+    report: &DrcReport,
+    selected_idx: Option<usize>,
+    units: &UnitsConfig,
+    canvas_dark: bool,
+) {
+    let view_bounds = rect.expand(24.0);
+
+    // Subtle background markers for unselected violations
+    for (idx, violation) in report.violations.iter().enumerate() {
+        if selected_idx == Some(idx) {
+            continue;
+        }
+        let sp = world_to_screen(violation.location_nm, camera, rect, ppp);
+        if !view_bounds.contains(sp) {
+            continue;
+        }
+        let accent = drc_overlay_accent(violation.severity, canvas_dark);
+        let fill = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 170);
+        let ring = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 150);
+        painter.circle_filled(sp, 3.2, fill);
+        painter.circle_stroke(sp, 6.0, Stroke::new(1.2, ring));
+    }
+
+    // Highlight selected violation and witness segment on top
+    let Some(sel_idx) = selected_idx else {
+        return;
+    };
+    let Some(violation) = report.violations.get(sel_idx) else {
+        return;
+    };
+
+    let accent = drc_overlay_accent(violation.severity, canvas_dark);
+    let sp = world_to_screen(violation.location_nm, camera, rect, ppp);
+    let halo_col = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 130);
+    painter.circle_stroke(sp, 14.0, Stroke::new(2.0, halo_col));
+    painter.circle_stroke(sp, 9.0, Stroke::new(2.2, accent));
+
+    if let Some((a, b)) = violation.witness_segment_nm {
+        let sa = world_to_screen(a, camera, rect, ppp);
+        let sb = world_to_screen(b, camera, rect, ppp);
+        let delta = sb - sa;
+        let len = delta.length();
+        let (dir, perp) = if len >= 1.0 {
+            let d = delta / len;
+            (d, Vec2::new(-d.y, d.x))
+        } else {
+            (Vec2::X, Vec2::Y)
+        };
+        let _ = dir;
+
+        let casing = if canvas_dark {
+            Color32::from_rgba_unmultiplied(10, 14, 22, 210)
+        } else {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 225)
+        };
+        let tick_half = 6.0;
+
+        // Casing stroke for high contrast against any copper color
+        painter.line_segment([sa, sb], Stroke::new(4.2, casing));
+        painter.line_segment(
+            [sa - perp * tick_half, sa + perp * tick_half],
+            Stroke::new(3.8, casing),
+        );
+        painter.line_segment(
+            [sb - perp * tick_half, sb + perp * tick_half],
+            Stroke::new(3.8, casing),
+        );
+
+        // Foreground gap bar + perpendicular end-ticks
+        painter.line_segment([sa, sb], Stroke::new(2.0, accent));
+        painter.line_segment(
+            [sa - perp * tick_half, sa + perp * tick_half],
+            Stroke::new(1.8, accent),
+        );
+        painter.line_segment(
+            [sb - perp * tick_half, sb + perp * tick_half],
+            Stroke::new(1.8, accent),
+        );
+
+        // Measured-distance pill callout in active display unit
+        let dist_nm = violation.measured_nm.unwrap_or_else(|| {
+            let dx = (b.x as i128 - a.x as i128) as f64;
+            let dy = (b.y as i128 - a.y as i128) as f64;
+            dx.hypot(dy).round() as i64
+        });
+        let label = units.format_len(dist_nm);
+        let text_col = if canvas_dark {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(20, 24, 32)
+        };
+        let pill_bg = if canvas_dark {
+            Color32::from_rgba_unmultiplied(15, 20, 30, 232)
+        } else {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 242)
+        };
+        let galley = painter.layout_no_wrap(label, FontId::monospace(10.5), text_col);
+        let pad = Vec2::new(5.0, 2.0);
+        let box_size = galley.size() + pad * 2.0;
+        let mid = Pos2::new((sa.x + sb.x) * 0.5, (sa.y + sb.y) * 0.5);
+        // Push callout slightly perpendicular to the gap line so the bar remains visible
+        let offset = perp * (box_size.y * 0.5 + 8.0);
+        let mut center = mid + offset;
+        if !rect.contains(center) {
+            center = mid - offset;
+        }
+        let pill_rect = Rect::from_center_size(center, box_size);
+        painter.rect(
+            pill_rect,
+            3.0,
+            pill_bg,
+            Stroke::new(1.2, accent),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(pill_rect.min + pad, galley, text_col);
+    } else {
+        // Fallback rule code callout tag when no witness segment is present
+        let text_col = if canvas_dark {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(20, 24, 32)
+        };
+        let pill_bg = if canvas_dark {
+            Color32::from_rgba_unmultiplied(15, 20, 30, 232)
+        } else {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 242)
+        };
+        let galley = painter.layout_no_wrap(
+            violation.rule_id.code().to_owned(),
+            FontId::monospace(10.5),
+            text_col,
+        );
+        let pad = Vec2::new(5.0, 2.0);
+        let tag_pos = Pos2::new(sp.x + 14.0, sp.y - 22.0);
+        let tag_rect = Rect::from_min_size(tag_pos, galley.size() + pad * 2.0);
+        painter.rect(
+            tag_rect,
+            3.0,
+            pill_bg,
+            Stroke::new(1.2, accent),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(tag_rect.min + pad, galley, text_col);
     }
 }
 
