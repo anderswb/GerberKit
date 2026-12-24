@@ -9,7 +9,7 @@ use pcb_ir::{
 };
 
 use crate::config::UnitsConfig;
-use crate::icons::{Icon, icon_text_button, tinted_icon_button};
+use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 use crate::panels::format_transform_tooltip;
 
@@ -69,7 +69,6 @@ pub enum LayerPanelAction {
     Solo(usize),
     SoloAdjacent(usize),
     Preset(LayerPreset),
-    OpenStackupEditor,
     Transform(usize),
     ToggleInvert(usize),
     Reload(usize),
@@ -100,7 +99,7 @@ pub fn format_drill_span_label(span: LayerSpan, copper_count: usize) -> String {
 }
 
 /// Draw the pure-view collapsible Layers panel with quick presets, solo, color swatch,
-/// `NEG` / `Film` badges, `Edit Stackup…` shortcut, and click-to-expand read-only details.
+/// `NEG` / `Film` badges, and click-to-expand read-only details.
 #[allow(clippy::too_many_arguments)]
 pub fn show_layers_panel(
     ui: &mut egui::Ui,
@@ -165,12 +164,6 @@ pub fn show_layers_panel(
                 .clicked()
             {
                 *compact_badges = !*compact_badges;
-            }
-            if icon_text_button(ui, Icon::SlidersHorizontal, 12.0, "Edit Stackup...", false)
-                .on_hover_text("Edit stackup order, layer roles, polarity & formats (Ctrl+Shift+I)")
-                .clicked()
-            {
-                actions.push(LayerPanelAction::OpenStackupEditor);
             }
         });
     });

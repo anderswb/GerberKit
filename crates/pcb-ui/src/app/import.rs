@@ -349,7 +349,7 @@ impl GerberKitApp {
                     self.board_gen = self.board_gen.wrapping_add(1);
                     self.layer_revs = vec![1; n];
                     self.layer_displays = layer_displays;
-                    self.spatial_indices = done.spatial_indices;
+                    self.spatial_indices = Arc::new(done.spatial_indices);
                     self.netlist_index = done.netlist_index;
                     self.preflight_report = Some(done.preflight_report);
                     self.preflight_banner_dismissed_gen = None;
@@ -416,6 +416,8 @@ impl GerberKitApp {
                     }
 
                     // Reuse worker-built spatial indices aligned by incoming_destinations
+                    let spatial_indices =
+                        super::spatial_indices_mut(&mut self.spatial_indices, &board.layers);
                     for (dest_idx, si) in report
                         .incoming_destinations
                         .iter()
@@ -423,14 +425,14 @@ impl GerberKitApp {
                         .zip(done.spatial_indices)
                     {
                         if dest_idx < existing_len {
-                            if let Some(slot) = self.spatial_indices.get_mut(dest_idx) {
+                            if let Some(slot) = spatial_indices.get_mut(dest_idx) {
                                 *slot = si;
                             }
                             if let Some(rev) = self.layer_revs.get_mut(dest_idx) {
                                 *rev = rev.wrapping_add(1);
                             }
                         } else if let Some(layer) = board.layers.get(dest_idx) {
-                            self.spatial_indices.push(si);
+                            spatial_indices.push(si);
                             self.layer_displays.push(layer.display);
                             self.expanded_layers.push(false);
                             self.layer_revs.push(1);
@@ -533,9 +535,6 @@ impl GerberKitApp {
     ) {
         for action in actions {
             match action {
-                LayerPanelAction::OpenStackupEditor => {
-                    self.open_stackup_editor(None, None);
-                }
                 LayerPanelAction::SetActive(idx) => {
                     self.active_layer_idx = Some(idx);
                 }

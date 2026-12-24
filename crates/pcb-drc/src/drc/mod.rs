@@ -365,6 +365,8 @@ impl PointDistance for IndexedBox {
 pub(crate) struct PolyEntry {
     pub polygon: PolygonNm,
     pub bbox: BBoxNm,
+    /// Precomputed bounding box for each hole ring in `polygon.holes` (parallel indexing).
+    pub hole_bboxes: Vec<BBoxNm>,
     pub net_id: Option<PhysicalNetId>,
     pub source_prim: Option<usize>,
     pub idx: usize,
@@ -462,9 +464,11 @@ impl<'a> DrcContext<'a> {
                             }
                             let idx = polys.len();
                             boxes.push(IndexedBox::new(isl.bbox, idx));
+                            let hole_bboxes = compute_hole_bboxes(&isl.polygon.holes);
                             polys.push(PolyEntry {
                                 polygon: isl.polygon.clone(),
                                 bbox: isl.bbox,
+                                hole_bboxes,
                                 net_id: Some(net_id),
                                 source_prim: isl.source_primitives.first().map(|&p| p as usize),
                                 idx,
@@ -501,9 +505,11 @@ impl<'a> DrcContext<'a> {
                         }
                         let idx = polys.len();
                         boxes.push(IndexedBox::new(bbox, idx));
+                        let hole_bboxes = compute_hole_bboxes(&polygon.holes);
                         polys.push(PolyEntry {
                             polygon,
                             bbox,
+                            hole_bboxes,
                             net_id: None,
                             source_prim: None,
                             idx,
@@ -936,6 +942,152 @@ fn seg_bbox(a: PointNm, b: PointNm) -> BBoxNm {
     BBoxNm::from_point(a).expand_point(b)
 }
 
+fn compute_hole_bboxes(holes: &[Vec<PointNm>]) -> Vec<BBoxNm> {
+    holes
+        .iter()
+        .map(|h| ring_to_bbox(h).unwrap_or_else(|| BBoxNm::from_point(PointNm::new(0, 0))))
+        .collect()
+}
+
+#[inline]
+fn point_to_bbox_axis_dist(p: PointNm, b: BBoxNm) -> i64 {
+    let dx = if p.x < b.min.x {
+        b.min.x.saturating_sub(p.x)
+    } else if p.x > b.max.x {
+        p.x.saturating_sub(b.max.x)
+    } else {
+        0
+    };
+    let dy = if p.y < b.min.y {
+        b.min.y.saturating_sub(p.y)
+    } else if p.y > b.max.y {
+        p.y.saturating_sub(b.max.y)
+    } else {
+        0
+    };
+    dx.max(dy)
+}
+
+#[inline]
+fn update_best_from_ring(p: PointNm, ring: &[PointNm], best: &mut Option<(i64, PointNm)>) -> bool {
+    if ring.len() < 2 {
+        return false;
+    }
+    for (a, b) in closed_ring_edges(ring) {
+        if let Some((bd, _)) = *best {
+            let min_x = a.x.min(b.x);
+            let max_x = a.x.max(b.x);
+            let min_y = a.y.min(b.y);
+            let max_y = a.y.max(b.y);
+            if p.x < min_x.saturating_sub(bd)
+                || p.x > max_x.saturating_add(bd)
+                || p.y < min_y.saturating_sub(bd)
+                || p.y > max_y.saturating_add(bd)
+            {
+                continue;
+            }
+        }
+        let (pt, d) = point_to_segment_exact(p, a, b);
+        if best.is_none_or(|(bd, _)| d < bd) {
+            *best = Some((d, pt));
+            if d == 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Exact point-in-polygon test against a `PolyEntry`, pruning holes via `hole_bboxes`.
+///
+/// Bit-for-bit equivalent to `pcb_geom::point_in_polygon(p, &entry.polygon)`.
+pub(crate) fn point_in_poly_entry(p: PointNm, entry: &PolyEntry) -> bool {
+    if !entry.bbox.contains_point(p) || !pcb_geom::point_in_ring(p, &entry.polygon.outer) {
+        return false;
+    }
+    for (hole, &hbb) in entry.polygon.holes.iter().zip(&entry.hole_bboxes) {
+        if hole.len() < 3 || !hbb.contains_point(p) {
+            continue;
+        }
+        if pcb_geom::point_in_ring(p, hole)
+            && !pcb_geom::predicates::point_on_ring_boundary(p, hole)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// Exact distance from point `p` to the boundary edges of `entry.polygon`,
+/// using `hole_bboxes` and per-edge bbox pruning to skip distant holes/edges in O(1).
+pub(crate) fn point_to_poly_entry_boundary_witness(
+    p: PointNm,
+    entry: &PolyEntry,
+) -> Option<(i64, PointNm)> {
+    let mut best: Option<(i64, PointNm)> = None;
+    let holes = &entry.polygon.holes;
+    if holes.is_empty() {
+        update_best_from_ring(p, &entry.polygon.outer, &mut best);
+        return best;
+    }
+
+    // Seed `best` from the hole with the smallest axis distance to `p` so distant
+    // plane holes and outer edges are pruned immediately.
+    let mut nearest_hole: Option<(usize, i64)> = None;
+    for (idx, (hole, &hbb)) in holes.iter().zip(&entry.hole_bboxes).enumerate() {
+        if hole.len() < 2 {
+            continue;
+        }
+        let d = point_to_bbox_axis_dist(p, hbb);
+        if nearest_hole.is_none_or(|(_, bd)| d < bd) {
+            nearest_hole = Some((idx, d));
+            if d == 0 {
+                break;
+            }
+        }
+    }
+
+    if let Some((nh_idx, _)) = nearest_hole
+        && update_best_from_ring(p, &holes[nh_idx], &mut best)
+    {
+        return best;
+    }
+
+    if update_best_from_ring(p, &entry.polygon.outer, &mut best) {
+        return best;
+    }
+
+    let skip_idx = nearest_hole.map(|(i, _)| i);
+    for (idx, (hole, &hbb)) in holes.iter().zip(&entry.hole_bboxes).enumerate() {
+        if Some(idx) == skip_idx || hole.len() < 2 {
+            continue;
+        }
+        if let Some((bd, _)) = best
+            && point_to_bbox_axis_dist(p, hbb) >= bd
+        {
+            continue;
+        }
+        if update_best_from_ring(p, hole, &mut best) {
+            return best;
+        }
+    }
+    best
+}
+
+/// Exact distance from point `p` to solid polygon `entry.polygon` with `hole_bboxes` pruning.
+pub(crate) fn point_to_poly_entry_witness(p: PointNm, entry: &PolyEntry) -> (i64, PointNm, bool) {
+    if entry.polygon.outer.len() < 3 {
+        return (i64::MAX, p, false);
+    }
+    if point_in_poly_entry(p, entry) {
+        return (0, p, true);
+    }
+    match point_to_poly_entry_boundary_witness(p, entry) {
+        Some((d, pt)) => (d, pt, d == 0),
+        None => (i64::MAX, p, false),
+    }
+}
+
 /// Exact distance from point `p` to the boundary edges of `poly` (ignoring containment).
 ///
 /// Useful for annular-ring measurements where the drill center lies inside a copper pad.
@@ -945,17 +1097,8 @@ pub(crate) fn point_to_polygon_boundary_witness(
 ) -> Option<(i64, PointNm)> {
     let mut best: Option<(i64, PointNm)> = None;
     for ring in poly_rings(poly) {
-        if ring.len() < 2 {
-            continue;
-        }
-        for (a, b) in closed_ring_edges(ring) {
-            let (pt, d) = point_to_segment_exact(p, a, b);
-            if best.is_none_or(|(bd, _)| d < bd) {
-                best = Some((d, pt));
-                if d == 0 {
-                    return best;
-                }
-            }
+        if update_best_from_ring(p, ring, &mut best) {
+            return best;
         }
     }
     best

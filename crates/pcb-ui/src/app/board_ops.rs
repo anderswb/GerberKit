@@ -1,6 +1,10 @@
 //! Board, origin, layer display, and preflight operations for `GerberKitApp`.
 
-use std::time::Instant;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use pcb_drc::PreflightReport;
 
 use pcb_import::ImportMode;
 use pcb_ir::{Board, LayerDisplay, PointNm};
@@ -15,6 +19,13 @@ use crate::project::ProjectOriginMode;
 use crate::viewport::clear_viewport_overlay_caches;
 
 use super::*;
+
+/// Active background Pre-Flight audit run handle stored on [`GerberKitApp`].
+pub(super) struct PreflightRunState {
+    rx: Receiver<PreflightReport>,
+    board_gen: u64,
+    layer_revs: Vec<u64>,
+}
 
 impl GerberKitApp {
     /// Resolve the board envelope from `BoardProfile::outer` when present, falling back to `Board::bbox`.
@@ -153,24 +164,72 @@ impl GerberKitApp {
         self.startup_warnings.len() + self.board.as_ref().map_or(0, |b| b.warnings.len())
     }
 
-    pub(super) fn run_preflight_audit(&mut self) {
-        if let Some(board) = &self.board {
-            let report = pcb_drc::run_preflight(board, &self.spatial_indices);
-            let toast = if report.is_clean() {
-                format!("Pre-Flight Audit: OK ({} checks)", report.checks_run)
-            } else {
-                format!(
-                    "Pre-Flight Audit: {} error(s), {} warning(s)",
-                    report.error_count, report.warning_count
-                )
-            };
-            self.preflight_report = Some(report);
-            self.preflight_banner_dismissed_gen = None;
-            self.preflight_banner_elapsed_secs = 0.0;
-            self.preflight_selected_row = None;
-            self.diagnostics_open = true;
-            self.diagnostics_tab = DiagnosticsTab::PreFlight;
-            self.show_toast(toast);
+    pub(super) fn run_preflight_audit(&mut self, ctx: &egui::Context) {
+        if self.preflight_run.is_some() {
+            return;
+        }
+        let Some(board) = self.board.clone() else {
+            return;
+        };
+        let spatial_indices = Arc::clone(&self.spatial_indices);
+        let board_gen = self.board_gen;
+        let layer_revs = self.layer_revs.clone();
+        let (tx, rx) = mpsc::channel();
+        let ctx_bg = ctx.clone();
+
+        self.preflight_run = Some(PreflightRunState {
+            rx,
+            board_gen,
+            layer_revs,
+        });
+
+        thread::spawn(move || {
+            let report = pcb_drc::run_preflight(&board, &spatial_indices);
+            let _ = tx.send(report);
+            ctx_bg.request_repaint();
+        });
+    }
+
+    pub(super) fn poll_preflight_worker(&mut self, ctx: &egui::Context) {
+        let mut finished: Option<(PreflightReport, u64, Vec<u64>)> = None;
+        let mut disconnected = false;
+
+        if let Some(run) = &self.preflight_run {
+            match run.rx.try_recv() {
+                Ok(report) => {
+                    finished = Some((report, run.board_gen, run.layer_revs.clone()));
+                }
+                Err(TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                }
+                Err(TryRecvError::Disconnected) => {
+                    disconnected = true;
+                }
+            }
+        }
+
+        if let Some((report, run_board_gen, revs)) = finished {
+            self.preflight_run = None;
+            if self.board.is_some() && self.board_gen == run_board_gen && self.layer_revs == revs {
+                let toast = if report.is_clean() {
+                    format!("Pre-Flight Audit: OK ({} checks)", report.checks_run)
+                } else {
+                    format!(
+                        "Pre-Flight Audit: {} error(s), {} warning(s)",
+                        report.error_count, report.warning_count
+                    )
+                };
+                self.preflight_report = Some(report);
+                self.preflight_banner_dismissed_gen = None;
+                self.preflight_banner_elapsed_secs = 0.0;
+                self.preflight_selected_row = None;
+                self.diagnostics_open = true;
+                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                self.show_toast(toast);
+            }
+        } else if disconnected {
+            self.preflight_run = None;
+            self.show_toast("Pre-Flight Audit worker stopped unexpectedly");
         }
     }
 
@@ -376,7 +435,7 @@ impl GerberKitApp {
         self.board_gen = self.board_gen.wrapping_add(1);
         self.layer_revs.clear();
         self.layer_displays.clear();
-        self.spatial_indices.clear();
+        self.spatial_indices = Arc::new(Vec::new());
         self.expanded_layers.clear();
         self.collapsed_layer_groups.clear();
         self.solo_layer = None;
@@ -385,6 +444,7 @@ impl GerberKitApp {
         self.cached_stats = DrillsAndAperturesStats::default();
         self.netlist_index = None;
         self.preflight_report = None;
+        self.preflight_run = None;
         self.preflight_banner_dismissed_gen = None;
         self.preflight_banner_elapsed_secs = 0.0;
         self.preflight_selected_row = None;

@@ -35,14 +35,22 @@ impl GerberKitApp {
         let new_old_spatial = session.spatial_indices_new;
 
         let new_new_board = old_board;
-        let new_new_spatial = std::mem::take(&mut self.spatial_indices);
+        let new_new_spatial = match Arc::try_unwrap(std::mem::take(&mut self.spatial_indices)) {
+            Ok(vec) => vec,
+            Err(_) => new_new_board
+                .layers
+                .iter()
+                .map(pcb_geom::LayerSpatialIndex::from_layer)
+                .collect(),
+        };
+        self.preflight_run = None;
 
         let n = new_old_board.layers.len();
         self.board = Some(Arc::clone(&new_old_board));
         self.board_gen = self.board_gen.wrapping_add(1);
         self.layer_revs = vec![1; n];
         self.layer_displays = new_old_displays;
-        self.spatial_indices = new_old_spatial;
+        self.spatial_indices = Arc::new(new_old_spatial);
         self.preflight_report = Some(pcb_drc::run_preflight(
             &new_old_board,
             &self.spatial_indices,

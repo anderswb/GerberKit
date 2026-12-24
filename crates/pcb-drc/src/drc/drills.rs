@@ -2,10 +2,13 @@
 
 use std::collections::HashMap;
 
-use pcb_geom::{linearize_contour, point_in_polygon, point_in_ring};
+use pcb_geom::{
+    compute_aperture_bbox, compute_primitive_bbox, flatten_primitive, linearize_contour,
+    point_in_polygon, point_in_ring, transform_bbox,
+};
 use pcb_ir::{
-    AperFunction, ApertureTransform, BBoxNm, Contour, ContourSegment, Layer, LayerRole, LayerSpan,
-    PhysicalNetId, PointNm, Polarity, PolygonNm, Primitive, PrimitiveKind,
+    AperFunction, ApertureId, ApertureTransform, BBoxNm, Contour, ContourSegment, Layer, LayerRole,
+    LayerSpan, MetaId, PhysicalNetId, PointNm, Polarity, PolygonNm, Primitive, PrimitiveKind,
 };
 use rayon::prelude::*;
 use rstar::RTree;
@@ -14,7 +17,8 @@ use crate::drc::{
     DrcContext, DrcError, DrcRuleId, DrcViolation, IndexedBox, PreparedCopperLayer,
     ProgressTracker, RuleResult, bbox_axis_distance_nm, bbox_expanded, bbox_to_aabb,
     check_cancelled, dist_nm_i64, drill_layer_copper_span, effective_prim_span, is_backdrill_layer,
-    midpoint_nm, point_to_polygon_boundary_witness, point_to_polygon_witness,
+    midpoint_nm, point_in_poly_entry, point_to_poly_entry_boundary_witness,
+    point_to_poly_entry_witness, point_to_polygon_boundary_witness, point_to_polygon_witness,
     point_to_segment_exact, push_violation, ring_to_bbox, segment_to_polygon_boundary_witness,
     segment_to_polygon_witness, segment_to_segment_exact, sort_violations, trim_span_by_backdrill,
 };
@@ -791,6 +795,240 @@ fn finalize_rule_result(
 // DRC010 & DRC011: PTH / Via annular ring
 // ---------------------------------------------------------------------------
 
+/// Unflattened dark copper flash indexed for O(1) memoized annular-ring pass detection.
+struct RawDarkFlash {
+    aperture_id: ApertureId,
+    position: PointNm,
+    transform: ApertureTransform,
+    bbox: BBoxNm,
+}
+
+/// Per-layer index of raw dark flashes and clear primitive bboxes on a positive copper layer.
+struct LayerFlashFastPath {
+    flashes: Vec<RawDarkFlash>,
+    flash_tree: RTree<IndexedBox>,
+    clear_tree: RTree<IndexedBox>,
+}
+
+/// Memoization key for an unclipped circular drill centered at `(dx_nm, dy_nm)` relative to a
+/// dark flash of `(aperture_id, transform)` on a fixed copper layer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct PadstackRingKey {
+    drill_diameter_nm: i64,
+    aperture_id: u32,
+    transform: ApertureTransform,
+    offset_dx_nm: i64,
+    offset_dy_nm: i64,
+}
+
+impl LayerFlashFastPath {
+    /// Build the fast-path index for a positive (`Polarity::Dark`) copper layer.
+    ///
+    /// Returns `None` if the layer is negative or contains an unbounded clear primitive.
+    fn build(layer: &Layer) -> Option<Self> {
+        if layer.image_polarity != Polarity::Dark {
+            return None;
+        }
+        let mut flashes = Vec::new();
+        let mut clear_boxes = Vec::new();
+        let mut unbounded_clear = false;
+        collect_layer_flash_fast_path(
+            layer,
+            &layer.primitives,
+            PointNm::new(0, 0),
+            ApertureTransform::IDENTITY,
+            false,
+            0,
+            &mut flashes,
+            &mut clear_boxes,
+            &mut unbounded_clear,
+        );
+        if unbounded_clear || flashes.is_empty() {
+            return None;
+        }
+        let flash_boxes: Vec<IndexedBox> = flashes
+            .iter()
+            .enumerate()
+            .map(|(i, f)| IndexedBox::new(f.bbox, i))
+            .collect();
+        Some(Self {
+            flashes,
+            flash_tree: RTree::bulk_load(flash_boxes),
+            clear_tree: RTree::bulk_load(clear_boxes),
+        })
+    }
+
+    /// Returns `true` if `drill` is guaranteed to satisfy `annular_ring >= req_nm` via an
+    /// unclipped dark flash on `layer`.
+    ///
+    /// Soundness: adding other dark copper (traces, planes, pads) to an unclipped dark flash
+    /// can only expand or preserve the containing copper polygon, so the true annular ring is
+    /// always `>= cached_ring`.
+    fn passes_via_unclipped_flash(
+        &self,
+        layer: &Layer,
+        drill: &DrillFeature,
+        req_nm: i64,
+        arc_tol: i64,
+        cache: &mut HashMap<PadstackRingKey, Option<i64>>,
+    ) -> bool {
+        if drill.is_slot || !drill.slot_segments.is_empty() {
+            return false;
+        }
+        let pt_query = bbox_to_aabb(BBoxNm::from_point(drill.center));
+        for hit in self.flash_tree.locate_in_envelope_intersecting(&pt_query) {
+            let f = &self.flashes[hit.idx];
+            if !f.bbox.contains_point(drill.center) {
+                continue;
+            }
+            // Conservatively require zero overlapping clear primitives on this layer.
+            if self
+                .clear_tree
+                .locate_in_envelope_intersecting(&bbox_to_aabb(f.bbox))
+                .next()
+                .is_some()
+            {
+                continue;
+            }
+            let dx = drill.center.x.saturating_sub(f.position.x);
+            let dy = drill.center.y.saturating_sub(f.position.y);
+            let key = PadstackRingKey {
+                drill_diameter_nm: drill.diameter_nm,
+                aperture_id: f.aperture_id.0,
+                transform: f.transform,
+                offset_dx_nm: dx,
+                offset_dy_nm: dy,
+            };
+            let cached_ring = *cache.entry(key).or_insert_with(|| {
+                let tmp = Primitive {
+                    polarity: Polarity::Dark,
+                    draw_order: 0,
+                    meta_id: MetaId::NONE,
+                    kind: PrimitiveKind::Flash {
+                        aperture_id: f.aperture_id,
+                        position: PointNm::new(0, 0),
+                        transform: f.transform,
+                    },
+                };
+                let rel_center = PointNm::new(dx, dy);
+                let polys = flatten_primitive(layer, &tmp, arc_tol);
+                for poly in &polys {
+                    if poly.outer.len() >= 3
+                        && point_in_polygon(rel_center, poly)
+                        && let Some((d_bound, _)) =
+                            point_to_polygon_boundary_witness(rel_center, poly)
+                    {
+                        return Some((d_bound - drill.radius_nm).max(0));
+                    }
+                }
+                None
+            });
+            if let Some(ring_nm) = cached_ring
+                && ring_nm >= req_nm
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_layer_flash_fast_path(
+    layer: &Layer,
+    primitives: &[Primitive],
+    offset: PointNm,
+    transform: ApertureTransform,
+    invert_polarity: bool,
+    depth: usize,
+    flashes: &mut Vec<RawDarkFlash>,
+    clear_boxes: &mut Vec<IndexedBox>,
+    unbounded_clear: &mut bool,
+) {
+    if depth > MAX_BLOCK_DEPTH {
+        *unbounded_clear = true;
+        return;
+    }
+    let xform_pt = |p: PointNm| -> PointNm {
+        let lp = transform.apply_point(p);
+        PointNm::new(lp.x.saturating_add(offset.x), lp.y.saturating_add(offset.y))
+    };
+
+    for prim in primitives {
+        let eff_pol = if invert_polarity {
+            prim.polarity.toggled()
+        } else {
+            prim.polarity
+        };
+
+        if let PrimitiveKind::BlockInstance {
+            block_id,
+            offset: block_offset,
+            transform: block_transform,
+            invert_polarity: inst_invert,
+        } = &prim.kind
+        {
+            if let Some(block) = layer.blocks.iter().find(|b| b.id == *block_id) {
+                let combined_offset = xform_pt(*block_offset);
+                let combined_xform = transform.compose(*block_transform);
+                collect_layer_flash_fast_path(
+                    layer,
+                    &block.primitives,
+                    combined_offset,
+                    combined_xform,
+                    invert_polarity ^ *inst_invert,
+                    depth + 1,
+                    flashes,
+                    clear_boxes,
+                    unbounded_clear,
+                );
+            }
+            continue;
+        }
+
+        if eff_pol == Polarity::Clear {
+            if let Some(bb) = compute_primitive_bbox(prim, layer) {
+                let world_bb =
+                    if depth == 0 && offset == PointNm::new(0, 0) && transform.is_identity() {
+                        bb
+                    } else {
+                        transform_bbox(bb, offset, transform)
+                    };
+                let idx = clear_boxes.len();
+                clear_boxes.push(IndexedBox::new(world_bb, idx));
+            } else {
+                *unbounded_clear = true;
+            }
+            continue;
+        }
+
+        if let PrimitiveKind::Flash {
+            aperture_id,
+            position,
+            transform: flash_xf,
+        } = &prim.kind
+        {
+            let Some(ap) = layer.apertures.get(aperture_id.0 as usize) else {
+                continue;
+            };
+            if ap.shape.is_zero_size() {
+                continue;
+            }
+            let world_pos = xform_pt(*position);
+            let world_xf = transform.compose(*flash_xf);
+            let Some(world_bb) = compute_aperture_bbox(&ap.shape, world_pos, world_xf) else {
+                continue;
+            };
+            flashes.push(RawDarkFlash {
+                aperture_id: *aperture_id,
+                position: world_pos,
+                transform: world_xf,
+                bbox: world_bb,
+            });
+        }
+    }
+}
+
 fn check_annular_ring(
     ctx: &DrcContext<'_>,
     drills: &[DrillFeature],
@@ -824,6 +1062,7 @@ fn check_annular_ring(
     }
 
     let kind_label = if vias_only { "via" } else { "PTH" };
+    let arc_tol = ctx.arc_tol_nm();
 
     let per_layer: Vec<(Vec<DrcViolation>, bool)> = ctx
         .copper_layers
@@ -835,6 +1074,10 @@ fn check_annular_ring(
                 return Ok((Vec::new(), false));
             }
 
+            let raw_layer = &ctx.board.layers[cu_layer.layer_idx];
+            let fast_path = LayerFlashFastPath::build(raw_layer);
+            let mut ring_cache: HashMap<PadstackRingKey, Option<i64>> = HashMap::new();
+
             let mut out = Vec::new();
             let mut capped = false;
             let mut candidates: Vec<usize> = Vec::new();
@@ -844,6 +1087,19 @@ fn check_annular_ring(
                     check_cancelled(ctx.cancel)?;
                 }
                 if !drill.spans_copper(cu_layer.copper_layer_index) {
+                    continue;
+                }
+
+                // O(1) memoized fast-path for circular drills on unclipped dark flashes.
+                if let Some(ref fp) = fast_path
+                    && fp.passes_via_unclipped_flash(
+                        raw_layer,
+                        drill,
+                        req_nm,
+                        arc_tol,
+                        &mut ring_cache,
+                    )
+                {
                     continue;
                 }
 
@@ -890,15 +1146,12 @@ fn evaluate_drill_annular_ring_on_layer(
     if !drill.is_slot || drill.slot_segments.is_empty() {
         for &idx in candidates {
             let entry = &cu_layer.polys[idx];
-            if entry.bbox.contains_point(drill.center)
-                && point_in_polygon(drill.center, &entry.polygon)
-            {
+            if point_in_poly_entry(drill.center, entry) {
                 enclosing_idx = Some(idx);
                 break;
             }
             if touching_idx.is_none() {
-                let (d_center, pt_poly, inside) =
-                    point_to_polygon_witness(drill.center, &entry.polygon);
+                let (d_center, pt_poly, inside) = point_to_poly_entry_witness(drill.center, entry);
                 if inside || d_center < drill.radius_nm {
                     touching_idx = Some((idx, pt_poly));
                 }
@@ -907,12 +1160,10 @@ fn evaluate_drill_annular_ring_on_layer(
     } else {
         for &idx in candidates {
             let entry = &cu_layer.polys[idx];
-            let all_endpoints_in = drill.slot_segments.iter().all(|&(a, b)| {
-                entry.bbox.contains_point(a)
-                    && entry.bbox.contains_point(b)
-                    && point_in_polygon(a, &entry.polygon)
-                    && point_in_polygon(b, &entry.polygon)
-            });
+            let all_endpoints_in = drill
+                .slot_segments
+                .iter()
+                .all(|&(a, b)| point_in_poly_entry(a, entry) && point_in_poly_entry(b, entry));
             if all_endpoints_in {
                 enclosing_idx = Some(idx);
                 break;
@@ -929,7 +1180,7 @@ fn evaluate_drill_annular_ring_on_layer(
     if let Some(idx) = enclosing_idx {
         let entry = &cu_layer.polys[idx];
         let (d_bound, ref_pt, pt_edge) = if !drill.is_slot || drill.slot_segments.is_empty() {
-            let (d, edge_pt) = point_to_polygon_boundary_witness(drill.center, &entry.polygon)?;
+            let (d, edge_pt) = point_to_poly_entry_boundary_witness(drill.center, entry)?;
             (d, drill.center, edge_pt)
         } else {
             let mut best: Option<(i64, PointNm, PointNm)> = None;

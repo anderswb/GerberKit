@@ -150,7 +150,7 @@ impl GerberKitApp {
                 self.layer_displays = layer_displays;
                 self.layer_source_paths = done.resolved_paths;
                 self.excluded_files = done.project.excluded_files.clone();
-                self.spatial_indices = done.spatial_indices;
+                self.spatial_indices = Arc::new(done.spatial_indices);
                 self.netlist_index = done.netlist_index;
                 self.preflight_report = Some(done.preflight_report);
                 self.preflight_banner_dismissed_gen = None;

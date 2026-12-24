@@ -30,6 +30,7 @@ impl GerberKitApp {
         self.poll_pending_project_save();
         self.poll_pending_layer_reload();
         self.poll_pending_export(&ctx);
+        self.poll_preflight_worker(&ctx);
         self.poll_drc_worker(&ctx);
         self.tick_autosave(&ctx);
         self.sync_window_title(&ctx);

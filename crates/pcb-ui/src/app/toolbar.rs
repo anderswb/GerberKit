@@ -14,14 +14,6 @@ impl GerberKitApp {
         }
         egui::Panel::top("top_toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                if ui
-                    .button("Import...")
-                    .on_hover_text("Import files, folder, or archive (Ctrl+O)")
-                    .clicked()
-                {
-                    self.open_import_dialog();
-                }
-                ui.separator();
                 let sec_col = secondary_text_color(ui.visuals().dark_mode);
                 ui.add(Icon::CircuitBoard.image(14.0, sec_col));
                 let title = self

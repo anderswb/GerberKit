@@ -54,7 +54,7 @@ impl GerberKitApp {
         self.board_gen = self.board_gen.wrapping_add(1);
         self.layer_revs = vec![1; n];
         self.layer_displays = layer_displays;
-        self.spatial_indices = spatial_indices;
+        self.spatial_indices = Arc::new(spatial_indices);
         self.netlist_index = netlist_index;
         self.preflight_report = Some(preflight_report);
         self.preflight_banner_dismissed_gen = None;

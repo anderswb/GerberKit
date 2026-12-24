@@ -267,7 +267,8 @@ impl GerberKitApp {
                     board.board_origin_nm = prev_origin;
 
                     if done.layer_index < self.spatial_indices.len() {
-                        self.spatial_indices[done.layer_index] = done.spatial_index;
+                        crate::app::spatial_indices_mut(&mut self.spatial_indices, &board.layers)
+                            [done.layer_index] = done.spatial_index;
                     }
                     if done.layer_index < self.layer_revs.len() {
                         self.layer_revs[done.layer_index] =
@@ -310,7 +311,8 @@ impl GerberKitApp {
                     board.recompute_bounds();
                     self.layer_displays.push(disp);
                     self.layer_revs.push(1);
-                    self.spatial_indices.push(done.spatial_index);
+                    crate::app::spatial_indices_mut(&mut self.spatial_indices, &board.layers)
+                        .push(done.spatial_index);
                     self.expanded_layers.push(false);
                     self.layer_source_paths.push(Some(done.source_path));
                     self.board_gen = self.board_gen.wrapping_add(1);
@@ -373,7 +375,8 @@ impl GerberKitApp {
             self.layer_revs.remove(layer_idx);
         }
         if layer_idx < self.spatial_indices.len() {
-            self.spatial_indices.remove(layer_idx);
+            crate::app::spatial_indices_mut(&mut self.spatial_indices, &board.layers)
+                .remove(layer_idx);
         }
         if layer_idx < self.expanded_layers.len() {
             self.expanded_layers.remove(layer_idx);
@@ -486,7 +489,8 @@ impl GerberKitApp {
         board.board_origin_nm = prev_origin;
 
         if layer_idx < self.spatial_indices.len() {
-            self.spatial_indices[layer_idx] = new_spatial;
+            crate::app::spatial_indices_mut(&mut self.spatial_indices, &board.layers)[layer_idx] =
+                new_spatial;
         }
         if layer_idx < self.layer_revs.len() {
             self.layer_revs[layer_idx] = self.layer_revs[layer_idx].wrapping_add(1);

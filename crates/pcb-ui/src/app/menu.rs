@@ -84,23 +84,23 @@ impl GerberKitApp {
                 }
 
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Export Image (PNG)...").shortcut_text("Ctrl+Shift+E"),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.open_export_dialog(ExportFormat::Png);
-                }
-                if ui
-                    .add_enabled(has_board, egui::Button::new("Export Vector (SVG)..."))
-                    .clicked()
-                {
-                    ui.close();
-                    self.open_export_dialog(ExportFormat::Svg);
-                }
+                ui.add_enabled_ui(has_board, |ui| {
+                    ui.menu_button("Export", |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new("Image (PNG)...").shortcut_text("Ctrl+Shift+E"),
+                            )
+                            .clicked()
+                        {
+                            ui.close();
+                            self.open_export_dialog(ExportFormat::Png);
+                        }
+                        if ui.button("Vector (SVG)...").clicked() {
+                            ui.close();
+                            self.open_export_dialog(ExportFormat::Svg);
+                        }
+                    });
+                });
 
                 let recent = self.config.recent_sessions.clone();
                 ui.menu_button("Open Recent", |ui| {
@@ -173,17 +173,10 @@ impl GerberKitApp {
             // ── Edit ──────────────────────────────────────────────────────────────
             let edit_menu_resp = ui.menu_button("Edit", |ui| {
                 if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Find / Jump to...").shortcut_text(&kb.search),
+                    .add(
+                        egui::Button::new("Command Palette / Find...")
+                            .shortcut_text(&kb.command_palette),
                     )
-                    .clicked()
-                {
-                    ui.close();
-                    self.palette_open = true;
-                }
-                if ui
-                    .add(egui::Button::new("Command Palette...").shortcut_text(&kb.command_palette))
                     .clicked()
                 {
                     ui.close();
@@ -604,11 +597,20 @@ impl GerberKitApp {
                 }
 
                 ui.separator();
+                let can_edit_stackup = has_board && !in_diff_mode && self.active_plan.is_some();
+                let stackup_icon_tint = if can_edit_stackup {
+                    ui.visuals().text_color()
+                } else {
+                    ui.visuals().text_color().gamma_multiply(0.55)
+                };
                 if ui
                     .add_enabled(
-                        has_board && !in_diff_mode && self.active_plan.is_some(),
-                        egui::Button::new("Edit Stackup & Formats...")
-                            .shortcut_text("Ctrl+Shift+I"),
+                        can_edit_stackup,
+                        egui::Button::image_and_text(
+                            crate::icons::Icon::SlidersHorizontal.image(12.5, stackup_icon_tint),
+                            "Edit Stackup & Formats...",
+                        )
+                        .shortcut_text("Ctrl+Shift+I"),
                     )
                     .clicked()
                 {
@@ -724,13 +726,13 @@ impl GerberKitApp {
                 ui.separator();
                 if ui
                     .add_enabled(
-                        has_board && !in_diff_mode,
+                        has_board && !in_diff_mode && self.preflight_run.is_none(),
                         egui::Button::new("Pre-Flight Audit"),
                     )
                     .clicked()
                 {
                     ui.close();
-                    self.run_preflight_audit();
+                    self.run_preflight_audit(ctx);
                 }
                 if ui
                     .add(egui::Button::new("DRC Rules & Presets…"))
@@ -759,32 +761,6 @@ impl GerberKitApp {
                     ui.close();
                     self.reextract_physical_nets(ui.ctx());
                 }
-                if ui
-                    .add_enabled(has_board, egui::Button::new("Compare Revisions..."))
-                    .clicked()
-                {
-                    ui.close();
-                    self.open_diff_import_dialog();
-                }
-
-                ui.separator();
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Export Image (PNG)...").shortcut_text("Ctrl+Shift+E"),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.open_export_dialog(ExportFormat::Png);
-                }
-                if ui
-                    .add_enabled(has_board, egui::Button::new("Export Vector (SVG)..."))
-                    .clicked()
-                {
-                    ui.close();
-                    self.open_export_dialog(ExportFormat::Svg);
-                }
             });
             self.menu_button_rects
                 .insert("Tools", tools_menu_resp.response.rect);
@@ -797,17 +773,6 @@ impl GerberKitApp {
                 {
                     ui.close();
                     self.shortcuts_modal_open = true;
-                }
-                if ui
-                    .add(
-                        egui::Button::new(format!("Parse Log ({})", self.warning_count()))
-                            .shortcut_text("Ctrl+J"),
-                    )
-                    .clicked()
-                {
-                    ui.close();
-                    self.diagnostics_open = true;
-                    self.diagnostics_tab = crate::panels::DiagnosticsTab::ParseWarnings;
                 }
                 if ui.button("Open Config Folder").clicked() {
                     ui.close();

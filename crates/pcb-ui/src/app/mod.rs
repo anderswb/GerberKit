@@ -42,6 +42,7 @@ use crate::project::{MissingProjectFile, ProjectOriginMode};
 use crate::settings_dialog::SettingsDialogState;
 use crate::viewport::init_gpu_resource;
 
+use board_ops::PreflightRunState;
 pub(crate) use drc_ops::DrcRunProgress;
 use drc_ops::{DrcRunState, resolve_drc_preset_tuple};
 use project_ops::{CompletedLayerReload, CompletedProjectLoad, CompletedProjectSave};
@@ -95,7 +96,7 @@ pub struct GerberKitApp {
     board_gen: u64,
     layer_revs: Vec<u64>,
     layer_displays: Vec<LayerDisplay>,
-    spatial_indices: Vec<LayerSpatialIndex>,
+    spatial_indices: Arc<Vec<LayerSpatialIndex>>,
     netlist_index: Option<NetlistSpatialIndex>,
 
     // Background import job
@@ -124,6 +125,7 @@ pub struct GerberKitApp {
     diagnostics_tab: DiagnosticsTab,
     diagnostics_file_filter: String,
     preflight_report: Option<PreflightReport>,
+    preflight_run: Option<PreflightRunState>,
     preflight_banner_dismissed_gen: Option<u64>,
     preflight_banner_elapsed_secs: f32,
     preflight_severity_filter: Option<PreflightSeverity>,
@@ -289,7 +291,7 @@ impl GerberKitApp {
             board_gen: 0,
             layer_revs: Vec::new(),
             layer_displays: Vec::new(),
-            spatial_indices: Vec::new(),
+            spatial_indices: Arc::new(Vec::new()),
             netlist_index: None,
             pending_import: None,
             pending_import_name: None,
@@ -312,6 +314,7 @@ impl GerberKitApp {
             diagnostics_tab: DiagnosticsTab::PreFlight,
             diagnostics_file_filter: String::new(),
             preflight_report: None,
+            preflight_run: None,
             preflight_banner_dismissed_gen: None,
             preflight_banner_elapsed_secs: 0.0,
             preflight_severity_filter: None,
@@ -411,6 +414,20 @@ impl eframe::App for GerberKitApp {
         self.poll_physical_nets(&ctx);
         self.render_ui(ui);
     }
+}
+
+/// Return a mutable reference to the spatial-index vector without requiring `Clone`.
+/// If a background pre-flight worker still holds an `Arc` clone of the previous snapshot,
+/// rebuild from `layers` into a fresh unique `Arc`.
+pub(super) fn spatial_indices_mut<'a>(
+    indices: &'a mut Arc<Vec<LayerSpatialIndex>>,
+    layers: &[Layer],
+) -> &'a mut Vec<LayerSpatialIndex> {
+    if Arc::get_mut(indices).is_none() {
+        let rebuilt = layers.iter().map(LayerSpatialIndex::from_layer).collect();
+        *indices = Arc::new(rebuilt);
+    }
+    Arc::get_mut(indices).expect("just ensured unique Arc")
 }
 
 /// Open a file or directory using the OS default handler (Explorer / Finder / xdg-open).

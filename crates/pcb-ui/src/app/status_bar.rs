@@ -180,16 +180,51 @@ impl GerberKitApp {
                         );
                     }
                     let netlist_progress = self.physical_nets.status_label();
-                    if let Some(label) = &netlist_progress {
-                        ui.spinner();
-                        if self.preflight_report.is_none() {
-                            ui.weak(label);
-                        }
-                    }
-                    if let Some(report) = &self.drc_report {
+                    let dark = ui.visuals().dark_mode;
+                    if let Some(run) = &self.drc_run {
+                        ui.separator();
                         let drc_active = self.diagnostics_open
                             && self.diagnostics_tab == DiagnosticsTab::Drc;
-                        let dark = ui.visuals().dark_mode;
+                        let run_label = if run.progress.total > 0 {
+                            format!(
+                                "DRC: Running ({}/{})",
+                                run.progress.completed, run.progress.total
+                            )
+                        } else {
+                            "DRC: Running…".to_owned()
+                        };
+                        let run_col = if dark {
+                            Color32::from_rgb(125, 200, 255)
+                        } else {
+                            Color32::from_rgb(18, 95, 175)
+                        };
+                        let tooltip = if run.progress.stage.is_empty() {
+                            "Click to open DRC drawer".to_owned()
+                        } else {
+                            format!("{}\nClick to open DRC drawer", run.progress.stage)
+                        };
+                        let btn_resp = ui
+                            .add(egui::Button::selectable(
+                                drc_active,
+                                egui::RichText::new(run_label)
+                                    .color(run_col)
+                                    .size(11.5)
+                                    .strong(),
+                            ))
+                            .on_hover_text(&tooltip);
+                        let spin_resp = ui.spinner().on_hover_text(&tooltip);
+                        if btn_resp.clicked() || spin_resp.clicked() {
+                            if drc_active {
+                                self.diagnostics_open = false;
+                            } else {
+                                self.diagnostics_open = true;
+                                self.diagnostics_tab = DiagnosticsTab::Drc;
+                            }
+                        }
+                    } else if let Some(report) = &self.drc_report {
+                        ui.separator();
+                        let drc_active = self.diagnostics_open
+                            && self.diagnostics_tab == DiagnosticsTab::Drc;
                         let err_n = report.error_count;
                         let warn_n = report.warning_count;
                         let pill_text = if err_n == 0 && warn_n == 0 {
@@ -227,17 +262,32 @@ impl GerberKitApp {
                                 self.diagnostics_tab = DiagnosticsTab::Drc;
                             }
                         }
-                        ui.separator();
                     }
-                    if let Some(report) = &self.preflight_report {
+                    if self.preflight_run.is_some() {
+                        ui.separator();
                         let pf_active = self.diagnostics_open
                             && self.diagnostics_tab == DiagnosticsTab::PreFlight;
-                        if show_preflight_status_pill(
-                            ui,
-                            report,
-                            pf_active,
-                            netlist_progress.as_deref(),
-                        ).clicked() {
+                        let pf_col = if dark {
+                            Color32::from_rgb(125, 200, 255)
+                        } else {
+                            Color32::from_rgb(18, 95, 175)
+                        };
+                        let pf_label = match &netlist_progress {
+                            Some(np) => format!("Pre-Flight: Running… · {np}"),
+                            None => "Pre-Flight: Running…".to_owned(),
+                        };
+                        let tooltip = "Click to open Pre-Flight Audit drawer";
+                        let btn_resp = ui
+                            .add(egui::Button::selectable(
+                                pf_active,
+                                egui::RichText::new(pf_label)
+                                    .color(pf_col)
+                                    .size(11.5)
+                                    .strong(),
+                            ))
+                            .on_hover_text(tooltip);
+                        let spin_resp = ui.spinner().on_hover_text(tooltip);
+                        if btn_resp.clicked() || spin_resp.clicked() {
                             if pf_active {
                                 self.diagnostics_open = false;
                             } else {
@@ -245,6 +295,32 @@ impl GerberKitApp {
                                 self.diagnostics_tab = DiagnosticsTab::PreFlight;
                             }
                         }
+                    } else if let Some(report) = &self.preflight_report {
+                        ui.separator();
+                        let pf_active = self.diagnostics_open
+                            && self.diagnostics_tab == DiagnosticsTab::PreFlight;
+                        if show_preflight_status_pill(
+                            ui,
+                            report,
+                            pf_active,
+                            netlist_progress.as_deref(),
+                        )
+                        .clicked()
+                        {
+                            if pf_active {
+                                self.diagnostics_open = false;
+                            } else {
+                                self.diagnostics_open = true;
+                                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                            }
+                        }
+                        if netlist_progress.is_some() {
+                            ui.spinner();
+                        }
+                    } else if let Some(label) = &netlist_progress {
+                        ui.separator();
+                        ui.weak(label);
+                        ui.spinner();
                     }
                     if self.config.viewport.show_fps {
                         ui.separator();

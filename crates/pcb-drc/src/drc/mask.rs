@@ -2,10 +2,12 @@
 
 use std::collections::HashSet;
 
-use pcb_geom::{flatten_layer, flatten_primitive, point_in_polygon, polygon_bbox};
+use pcb_geom::{
+    boolean_diff_polygons, flatten_layer, flatten_primitive, point_in_polygon, polygon_bbox,
+};
 use pcb_ir::{
-    AperFunction, ApertureTransform, BBoxNm, CopperSide, Layer, LayerRole, PhysicalNetId, PointNm,
-    Polarity, PolygonNm, Primitive, PrimitiveKind, Side,
+    AperFunction, ApertureShape, ApertureTransform, BBoxNm, CopperSide, Layer, LayerRole,
+    PhysicalNetId, PointNm, Polarity, PolygonNm, Primitive, PrimitiveKind, Side,
 };
 use rstar::RTree;
 
@@ -20,6 +22,23 @@ use crate::rules::DrcCategory;
 
 /// Maximum recursion depth when expanding `%AB%` / `%SR%` blocks on copper layers.
 const MAX_BLOCK_DEPTH: usize = 16;
+
+/// Minimum pad bounding-box width/height in nanometers (`1 µm`) to ignore degenerate
+/// sub-micron anti-pad helper flashes (e.g. Allegro `0.0001 mm` dummy flashes).
+const MIN_PAD_DIM_NM: i128 = 1_000;
+
+/// Chord-sagitta linearization tolerance (`0.5 µm`) for curved/tessellated pads and openings.
+///
+/// Covers `flatten_primitive` `arc_tol_nm = 100` on both pad and opening plus Allegro's
+/// 10°-per-segment `%AMMACRO` rounded-rect corners (typically ~100–200 nm sagitta), which
+/// otherwise report a `0.000 mm` shortfall on exact-nominal `0.050 mm` designs. Never applied
+/// to axis-aligned rectangles or to `0 nm` encroachments.
+const MASK_CHORD_TOL_NM: i64 = 500;
+
+/// Integer-grid rotation quantization tolerance (`10 nm`) for non-axis-aligned straight-sided
+/// pads (e.g. rotated `%AMMACRO` primitive 21 rectangles), where vertex rounding + floored
+/// `isqrt` can turn an exact `50_000 nm` expansion into `49_999 nm`.
+const MASK_ROTATED_QUANT_TOL_NM: i64 = 10;
 
 /// Flattened solder mask opening polygon on a top or bottom mask layer.
 #[derive(Debug, Clone)]
@@ -46,7 +65,16 @@ pub(crate) struct CopperPad {
     pub prim_idx: usize,
     pub is_sm_def: bool,
     pub is_via_pad: bool,
+    pub is_curved: bool,
     pub net_id: Option<PhysicalNetId>,
+}
+
+/// Flattened `Polarity::Clear` primitive recorded with its draw sequence index so later
+/// `%LPC*%` clear primitives accurately clip or erase earlier dark pad flashes.
+struct ClearClipEntry {
+    seq: usize,
+    polygon: PolygonNm,
+    bbox: BBoxNm,
 }
 
 /// Non-pad copper trace/arc polygon used when a mask opening contains no pads at all.
@@ -238,7 +266,9 @@ pub(crate) fn collect_outer_copper_pads(
             .collect(),
     );
 
-    let mut pads = Vec::new();
+    let mut raw_pads: Vec<(usize, CopperPad)> = Vec::new();
+    let mut clears: Vec<ClearClipEntry> = Vec::new();
+    let mut seq = 0usize;
     collect_pad_stream(
         ctx,
         layer,
@@ -252,8 +282,75 @@ pub(crate) fn collect_outer_copper_pads(
         arc_tol,
         &side_vias,
         &via_tree,
-        &mut pads,
+        &mut seq,
+        &mut raw_pads,
+        &mut clears,
     )?;
+
+    if clears.is_empty() {
+        return Ok(raw_pads.into_iter().map(|(_, p)| p).collect());
+    }
+
+    let clear_tree: RTree<IndexedBox> = RTree::bulk_load(
+        clears
+            .iter()
+            .enumerate()
+            .map(|(i, c)| IndexedBox::new(c.bbox, i))
+            .collect(),
+    );
+    let mut pads = Vec::with_capacity(raw_pads.len());
+    let mut overlapping_clears: Vec<PolygonNm> = Vec::new();
+
+    for (pad_seq, pad) in raw_pads {
+        overlapping_clears.clear();
+        for hit in clear_tree.locate_in_envelope_intersecting(&bbox_to_aabb(pad.bbox)) {
+            let c = &clears[hit.idx];
+            if c.seq > pad_seq {
+                overlapping_clears.push(c.polygon.clone());
+            }
+        }
+        if overlapping_clears.is_empty() {
+            pads.push(pad);
+            continue;
+        }
+        let Ok(clipped) = boolean_diff_polygons(&[pad.polygon], &overlapping_clears) else {
+            continue;
+        };
+        for poly in clipped {
+            if poly.outer.len() < 3 {
+                continue;
+            }
+            let Some(bbox) = polygon_bbox(&poly) else {
+                continue;
+            };
+            if bbox.width() < MIN_PAD_DIM_NM || bbox.height() < MIN_PAD_DIM_NM {
+                continue;
+            }
+            let center = if bbox.contains_point(pad.center) && point_in_polygon(pad.center, &poly) {
+                pad.center
+            } else {
+                let mid = bbox.center();
+                if point_in_polygon(mid, &poly) {
+                    mid
+                } else {
+                    poly.outer[0]
+                }
+            };
+            let net_id = find_pad_net(cu_layer, center, bbox).or(pad.net_id);
+            pads.push(CopperPad {
+                polygon: poly,
+                bbox,
+                center,
+                layer_idx: pad.layer_idx,
+                prim_idx: pad.prim_idx,
+                is_sm_def: pad.is_sm_def,
+                is_via_pad: pad.is_via_pad,
+                is_curved: pad.is_curved,
+                net_id,
+            });
+        }
+    }
+
     Ok(pads)
 }
 
@@ -271,7 +368,9 @@ fn collect_pad_stream(
     arc_tol: i64,
     side_vias: &[&DrillFeature],
     via_tree: &RTree<IndexedBox>,
-    out: &mut Vec<CopperPad>,
+    seq: &mut usize,
+    out: &mut Vec<(usize, CopperPad)>,
+    clears: &mut Vec<ClearClipEntry>,
 ) -> Result<(), DrcError> {
     if depth > MAX_BLOCK_DEPTH {
         return Ok(());
@@ -292,95 +391,138 @@ fn collect_pad_stream(
         };
         let prim_idx = parent_prim_idx.unwrap_or(i);
 
-        match &prim.kind {
-            PrimitiveKind::BlockInstance {
-                block_id,
-                offset: block_offset,
-                transform: block_transform,
-                invert_polarity: inst_invert,
-            } => {
-                if let Some(block) = layer.blocks.iter().find(|b| b.id == *block_id) {
-                    let combined_offset = xform_pt(*block_offset);
-                    let combined_xform = transform.compose(*block_transform);
-                    collect_pad_stream(
-                        ctx,
-                        layer,
-                        cu_layer,
-                        &block.primitives,
-                        combined_offset,
-                        combined_xform,
-                        invert_polarity ^ *inst_invert,
-                        depth + 1,
-                        Some(prim_idx),
-                        arc_tol,
-                        side_vias,
-                        via_tree,
-                        out,
-                    )?;
+        if let PrimitiveKind::BlockInstance {
+            block_id,
+            offset: block_offset,
+            transform: block_transform,
+            invert_polarity: inst_invert,
+        } = &prim.kind
+        {
+            if let Some(block) = layer.blocks.iter().find(|b| b.id == *block_id) {
+                let combined_offset = xform_pt(*block_offset);
+                let combined_xform = transform.compose(*block_transform);
+                collect_pad_stream(
+                    ctx,
+                    layer,
+                    cu_layer,
+                    &block.primitives,
+                    combined_offset,
+                    combined_xform,
+                    invert_polarity ^ *inst_invert,
+                    depth + 1,
+                    Some(prim_idx),
+                    arc_tol,
+                    side_vias,
+                    via_tree,
+                    seq,
+                    out,
+                    clears,
+                )?;
+            }
+            continue;
+        }
+
+        let cur_seq = *seq;
+        *seq += 1;
+
+        if eff_pol == Polarity::Clear {
+            let polys = flatten_primitive(layer, prim, arc_tol);
+            let need_xform = depth > 0 || offset != PointNm::ZERO || !transform.is_identity();
+            for mut poly in polys {
+                if need_xform {
+                    for pt in &mut poly.outer {
+                        *pt = xform_pt(*pt);
+                    }
+                    for hole in &mut poly.holes {
+                        for pt in hole {
+                            *pt = xform_pt(*pt);
+                        }
+                    }
+                }
+                if poly.outer.len() < 3 {
+                    continue;
+                }
+                if let Some(bbox) = polygon_bbox(&poly) {
+                    clears.push(ClearClipEntry {
+                        seq: cur_seq,
+                        polygon: poly,
+                        bbox,
+                    });
                 }
             }
-            PrimitiveKind::Flash {
-                aperture_id,
-                position,
-                transform: flash_xf,
-            } => {
-                if eff_pol == Polarity::Clear {
+            continue;
+        }
+
+        if let PrimitiveKind::Flash {
+            aperture_id,
+            position,
+            transform: flash_xf,
+        } = &prim.kind
+        {
+            let Some(ap) = layer.apertures.get(aperture_id.0 as usize) else {
+                continue;
+            };
+            if ap.shape.is_zero_size() {
+                continue;
+            }
+
+            let aper_func = ctx
+                .board
+                .meta
+                .get(prim.meta_id)
+                .aper_function
+                .or_else(|| ctx.board.meta.get(ap.meta_id).aper_function);
+
+            if is_explicit_non_pad(aper_func) {
+                continue;
+            }
+            let is_sm_def = matches!(aper_func, Some(AperFunction::SmdPadSmDef));
+
+            let world_pos = xform_pt(*position);
+            let world_xf = transform.compose(*flash_xf);
+            let tmp = Primitive {
+                polarity: Polarity::Dark,
+                draw_order: prim.draw_order,
+                meta_id: prim.meta_id,
+                kind: PrimitiveKind::Flash {
+                    aperture_id: *aperture_id,
+                    position: world_pos,
+                    transform: world_xf,
+                },
+            };
+            let polys = flatten_primitive(layer, &tmp, arc_tol);
+            for polygon in polys {
+                if polygon.outer.len() < 3 {
                     continue;
                 }
-                let Some(ap) = layer.apertures.get(aperture_id.0 as usize) else {
+                let Some(bbox) = polygon_bbox(&polygon) else {
                     continue;
                 };
-                if ap.shape.is_zero_size() {
+                if bbox.width() < MIN_PAD_DIM_NM || bbox.height() < MIN_PAD_DIM_NM {
                     continue;
                 }
-
-                let aper_func = ctx
-                    .board
-                    .meta
-                    .get(prim.meta_id)
-                    .aper_function
-                    .or_else(|| ctx.board.meta.get(ap.meta_id).aper_function);
-
-                if is_explicit_non_pad(aper_func) {
-                    continue;
-                }
-                let is_sm_def = matches!(aper_func, Some(AperFunction::SmdPadSmDef));
-
-                let world_pos = xform_pt(*position);
-                let world_xf = transform.compose(*flash_xf);
-                let tmp = Primitive {
-                    polarity: Polarity::Dark,
-                    draw_order: prim.draw_order,
-                    meta_id: prim.meta_id,
-                    kind: PrimitiveKind::Flash {
-                        aperture_id: *aperture_id,
-                        position: world_pos,
-                        transform: world_xf,
-                    },
+                let is_curved = match &ap.shape {
+                    ApertureShape::Circle { .. } | ApertureShape::Obround { .. } => true,
+                    ApertureShape::Macro(_) => polygon.outer.len() > 8,
+                    ApertureShape::Rectangle { .. } | ApertureShape::Polygon { .. } => false,
                 };
-                let polys = flatten_primitive(layer, &tmp, arc_tol);
-                for polygon in polys {
-                    if polygon.outer.len() < 3 {
-                        continue;
-                    }
-                    let Some(bbox) = polygon_bbox(&polygon) else {
-                        continue;
-                    };
-                    let is_via_pad = match aper_func {
-                        Some(AperFunction::ViaPad) => true,
-                        Some(
-                            AperFunction::SmdPadCuDef
-                            | AperFunction::SmdPadSmDef
-                            | AperFunction::ComponentPad
-                            | AperFunction::FiducialPad
-                            | AperFunction::CastellatedPad
-                            | AperFunction::HeatsinkPad
-                            | AperFunction::ThermalReliefPad,
-                        ) => false,
-                        _ => pad_sits_on_via(world_pos, &polygon, bbox, side_vias, via_tree),
-                    };
-                    let net_id = find_pad_net(cu_layer, world_pos, bbox);
-                    out.push(CopperPad {
+                let is_via_pad = match aper_func {
+                    Some(AperFunction::ViaPad) => true,
+                    Some(
+                        AperFunction::SmdPadCuDef
+                        | AperFunction::SmdPadSmDef
+                        | AperFunction::ComponentPad
+                        | AperFunction::FiducialPad
+                        | AperFunction::CastellatedPad
+                        | AperFunction::HeatsinkPad
+                        | AperFunction::ThermalReliefPad,
+                    ) => false,
+                    _ => pad_sits_on_via(world_pos, &polygon, bbox, side_vias, via_tree),
+                };
+                let net_id = find_pad_net(cu_layer, world_pos, bbox);
+                out.push((
+                    cur_seq,
+                    CopperPad {
                         polygon,
                         bbox,
                         center: world_pos,
@@ -388,11 +530,11 @@ fn collect_pad_stream(
                         prim_idx,
                         is_sm_def,
                         is_via_pad,
+                        is_curved,
                         net_id,
-                    });
-                }
+                    },
+                ));
             }
-            _ => {}
         }
     }
 
@@ -511,35 +653,42 @@ fn check_min_mask_expansion(
             candidates.sort_unstable();
 
             // Find an opening covering the pad center or overlapping the pad.
-            let mut covering_opening: Option<&MaskOpening> = None;
+            // Find the best opening covering or overlapping the pad. When multiple openings
+            // overlap (e.g. multi-layer mask or perimeter strip + local opening), evaluate
+            // all overlapping openings and pick the one with the largest expansion.
+            let mut best_eval: Option<(&MaskOpening, i64, PointNm, PointNm, bool)> = None;
             for &idx in &candidates {
                 let open = &side_data.openings[idx];
-                if open.bbox.contains_point(pad.center)
-                    && point_in_polygon(pad.center, &open.polygon)
-                {
-                    covering_opening = Some(open);
-                    break;
-                }
-            }
-            if covering_opening.is_none() {
-                for &idx in &candidates {
-                    let open = &side_data.openings[idx];
-                    if polygon_to_polygon_witness_within(
+                let covers_or_overlaps = (open.bbox.contains_point(pad.center)
+                    && point_in_polygon(pad.center, &open.polygon))
+                    || polygon_to_polygon_witness_within(
                         &pad.polygon,
                         pad.bbox,
                         &open.polygon,
                         open.bbox,
                         0,
                     )
-                    .is_some()
-                    {
-                        covering_opening = Some(open);
-                        break;
+                    .is_some();
+                if !covers_or_overlaps {
+                    continue;
+                }
+                let (exp_nm, pt_pad, pt_open, encroached) =
+                    pad_in_opening_min_expansion(&pad.polygon, &open.polygon);
+                let is_better = match best_eval {
+                    None => true,
+                    Some((_, best_exp, _, _, best_enc)) => {
+                        (best_enc && !encroached) || (best_enc == encroached && exp_nm > best_exp)
                     }
+                };
+                if is_better {
+                    best_eval = Some((open, exp_nm, pt_pad, pt_open, encroached));
+                }
+                if !encroached && exp_nm >= req_nm {
+                    break;
                 }
             }
 
-            let Some(open) = covering_opening else {
+            let Some((open, expansion_nm, pt_pad, pt_open, encroached)) = best_eval else {
                 if pad.is_via_pad && ignore_tented_vias {
                     continue;
                 }
@@ -570,9 +719,20 @@ fn check_min_mask_expansion(
                 continue;
             };
 
-            let (expansion_nm, pt_pad, pt_open, encroached) =
-                pad_in_opening_min_expansion(&pad.polygon, &open.polygon);
-            if expansion_nm < req_nm {
+            let chord_tol_nm = if !encroached && expansion_nm > 0 {
+                if pad.is_curved || open.polygon.outer.len() > 8 {
+                    MASK_CHORD_TOL_NM.min(req_nm / 4)
+                } else if !is_axis_aligned_ring(&pad.polygon.outer)
+                    || !is_axis_aligned_ring(&open.polygon.outer)
+                {
+                    MASK_ROTATED_QUANT_TOL_NM.min(req_nm / 4)
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            if expansion_nm.saturating_add(chord_tol_nm) < req_nm {
                 let detail = if encroached {
                     format!(
                         "Solder mask encroaches onto copper pad on {} ({})",
@@ -620,6 +780,22 @@ fn check_min_mask_expansion(
         violations,
         capped,
     })
+}
+
+#[inline]
+fn is_axis_aligned_ring(ring: &[PointNm]) -> bool {
+    let n = ring.len();
+    if n < 2 {
+        return true;
+    }
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        if a.x != b.x && a.y != b.y {
+            return false;
+        }
+    }
+    true
 }
 
 /// Exact minimum outward clearance from `pad`'s outer ring to `opening`'s boundary (outer + holes).
@@ -1503,6 +1679,292 @@ mod tests {
         assert_eq!(
             r.violations[0].rule_id,
             DrcRuleId::Drc022ExposedNonPadCopper
+        );
+    }
+
+    fn push_shaped_flash(
+        layer: &mut Layer,
+        ap_id: u32,
+        shape: ApertureShape,
+        pos: PointNm,
+        transform: ApertureTransform,
+        polarity: Polarity,
+        draw_order: u32,
+    ) {
+        layer.apertures.push(ApertureDef {
+            id: ApertureId(ap_id),
+            d_code: 10 + ap_id as i32,
+            shape,
+            meta_id: MetaId::NONE,
+        });
+        layer.primitives.push(Primitive {
+            polarity,
+            draw_order,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(ap_id),
+                position: pos,
+                transform,
+            },
+        });
+    }
+
+    #[test]
+    fn drc020_curved_and_rotated_exact_nominal_expansion_pass_while_real_shortfall_fails() {
+        let mut board = Board::new("mask_chord_tol");
+        let mut cu = Layer::new(
+            LayerId(0),
+            "Top".into(),
+            "top.gtl".into(),
+            LayerRole::Copper {
+                index: 1,
+                side: CopperSide::Top,
+                kind: None,
+            },
+        );
+        let mut mask = Layer::new(
+            LayerId(1),
+            "TopMask".into(),
+            "top.gts".into(),
+            LayerRole::SolderMask {
+                side: Side::Top,
+                index: 1,
+            },
+        );
+        mask.file_polarity = FilePolarity::Negative;
+
+        // 1. Circular pad (0.500mm) + exact 0.050mm expansion (0.600mm mask) -> PASS (chord sagitta tolerated).
+        push_shaped_flash(
+            &mut cu,
+            0,
+            ApertureShape::Circle {
+                diameter_nm: 500_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(1_000_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Dark,
+            0,
+        );
+        push_shaped_flash(
+            &mut mask,
+            0,
+            ApertureShape::Circle {
+                diameter_nm: 600_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(1_000_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Dark,
+            0,
+        );
+
+        // 2. Obround pad (0.500x1.000mm) + exact 0.050mm expansion (0.600x1.100mm) -> PASS.
+        push_shaped_flash(
+            &mut cu,
+            1,
+            ApertureShape::Obround {
+                width_nm: 500_000,
+                height_nm: 1_000_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(3_000_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Dark,
+            1,
+        );
+        push_shaped_flash(
+            &mut mask,
+            1,
+            ApertureShape::Obround {
+                width_nm: 600_000,
+                height_nm: 1_100_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(3_000_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Dark,
+            1,
+        );
+
+        // 3. 45-degree rotated rectangle (0.500x1.000mm) + exact 0.050mm expansion -> PASS.
+        let rot45 = ApertureTransform {
+            scale_ppm: 1_000_000,
+            mirror: pcb_ir::MirrorMode::None,
+            rotation_udeg: 45_000_000,
+        };
+        push_shaped_flash(
+            &mut cu,
+            2,
+            ApertureShape::Rectangle {
+                width_nm: 500_000,
+                height_nm: 1_000_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(5_000_000, 0),
+            rot45,
+            Polarity::Dark,
+            2,
+        );
+        push_shaped_flash(
+            &mut mask,
+            2,
+            ApertureShape::Rectangle {
+                width_nm: 600_000,
+                height_nm: 1_100_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(5_000_000, 0),
+            rot45,
+            Polarity::Dark,
+            2,
+        );
+
+        // 4. Genuine under-expansion: 0.500mm circular pad + 0.590mm mask (45 um < 50 um) -> FAIL.
+        cu.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: 3,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: PointNm::new(7_000_000, 0),
+                transform: ApertureTransform::IDENTITY,
+            },
+        });
+        push_shaped_flash(
+            &mut mask,
+            3,
+            ApertureShape::Circle {
+                diameter_nm: 590_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(7_000_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Dark,
+            3,
+        );
+
+        board.layers.push(cu);
+        board.layers.push(mask);
+
+        let mut deck = mask_only_deck();
+        deck.solder_mask.min_mask_expansion.enabled = true;
+        deck.solder_mask.min_mask_expansion.value_nm = 50_000;
+
+        let cancel = AtomicBool::new(false);
+        let r = run_drc(&board, None, &deck, &cancel, |_| {}).expect("drc ok");
+        assert_eq!(r.violations.len(), 1);
+        assert_eq!(r.violations[0].rule_id, DrcRuleId::Drc020MinMaskExpansion);
+        assert!(r.violations[0].measured_nm.unwrap() <= 45_000);
+    }
+
+    #[test]
+    fn drc020_lpc_clear_erased_and_trimmed_pads_and_submicron_dummy_ignored() {
+        let mut board = Board::new("mask_lpc_clear");
+        let mut cu = Layer::new(
+            LayerId(0),
+            "Top".into(),
+            "top.gtl".into(),
+            LayerRole::Copper {
+                index: 1,
+                side: CopperSide::Top,
+                kind: None,
+            },
+        );
+        let mut mask = Layer::new(
+            LayerId(1),
+            "TopMask".into(),
+            "top.gts".into(),
+            LayerRole::SolderMask {
+                side: Side::Top,
+                index: 1,
+            },
+        );
+        mask.file_polarity = FilePolarity::Negative;
+
+        // 1. Dark pad at (1mm, 0) completely erased by later %LPC% clear flash -> no violation.
+        push_rect_flash(
+            &mut cu,
+            0,
+            500_000,
+            500_000,
+            PointNm::new(1_000_000, 0),
+            MetaId::NONE,
+        );
+        push_shaped_flash(
+            &mut cu,
+            1,
+            ApertureShape::Rectangle {
+                width_nm: 600_000,
+                height_nm: 600_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(1_000_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Clear,
+            1,
+        );
+
+        // 2. Dark pad at (4mm, 0) trimmed on right by %LPC% clear flash; mask covers remaining half with 50um margin.
+        push_rect_flash(
+            &mut cu,
+            2,
+            1_000_000,
+            500_000,
+            PointNm::new(4_000_000, 0),
+            MetaId::NONE,
+        );
+        push_shaped_flash(
+            &mut cu,
+            3,
+            ApertureShape::Rectangle {
+                width_nm: 600_000,
+                height_nm: 600_000,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(4_300_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Clear,
+            3,
+        );
+        // Remaining copper is x in [3.500mm .. 4.000mm], y in [-0.250mm .. 0.250mm] (center 3.750mm, 0).
+        // Mask opening covers [3.450mm .. 4.050mm], [-0.300mm .. 0.300mm] -> exact 50um expansion!
+        push_rect_flash(
+            &mut mask,
+            0,
+            600_000,
+            600_000,
+            PointNm::new(3_750_000, 0),
+            MetaId::NONE,
+        );
+
+        // 3. Degenerate sub-micron (100nm) dummy flash at (7mm, 0) with no mask -> ignored.
+        push_shaped_flash(
+            &mut cu,
+            4,
+            ApertureShape::Circle {
+                diameter_nm: 100,
+                hole_diameter_nm: None,
+            },
+            PointNm::new(7_000_000, 0),
+            ApertureTransform::IDENTITY,
+            Polarity::Dark,
+            4,
+        );
+
+        board.layers.push(cu);
+        board.layers.push(mask);
+
+        let mut deck = mask_only_deck();
+        deck.solder_mask.min_mask_expansion.enabled = true;
+        deck.solder_mask.min_mask_expansion.value_nm = 50_000;
+
+        let cancel = AtomicBool::new(false);
+        let r = run_drc(&board, None, &deck, &cancel, |_| {}).expect("drc ok");
+        assert!(
+            r.violations.is_empty(),
+            "expected 0 violations, got {:?}",
+            r.violations
         );
     }
 }
