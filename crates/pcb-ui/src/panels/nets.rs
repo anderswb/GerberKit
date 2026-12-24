@@ -1,7 +1,8 @@
 //! Unified Nets panel: extracted physical nets plus imported IPC-D-356 / logical netlists.
 
 use pcb_ir::{
-    Board, NetKind, NetlistSourceKind, PhysicalNetId, PhysicalNetlist, PointNm, ResolvedLayer,
+    Board, LogicalNetlist, NetKind, NetlistSourceKind, PhysicalNetId, PhysicalNetlist, PointNm,
+    ResolvedLayer,
 };
 
 use crate::config::UnitsConfig;
@@ -127,13 +128,17 @@ pub fn show_nets_panel(
         let mut action = show_physical_nets(ui, physical, physical_state);
         if !has_logical {
             ui.add_space(6.0);
-            if ui.small_button("+ Add IPC-356 Netlist...").clicked() {
+            if ui.small_button("+ Import IPC-D-356 Netlist...").clicked() {
                 action = Some(NetsPanelAction::ImportNetlist);
             }
         }
         return action;
     }
-    show_logical_nets(ui, board, selected_net, search_query, filter, units)
+    if let Some(nl) = &board.netlist {
+        show_logical_nets(ui, board, nl, selected_net, search_query, filter, units)
+    } else {
+        None
+    }
 }
 
 fn search_box(ui: &mut egui::Ui, query: &mut String, hint: &str) {
@@ -210,7 +215,8 @@ fn show_physical_nets(
     ui.horizontal_wrapped(|ui| {
         ui.selectable_value(&mut state.filter, PhysicalNetsFilter::All, "All");
         ui.selectable_value(&mut state.filter, PhysicalNetsFilter::Named, "Named");
-        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::Unnamed, "Unnamed");
+        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::Unnamed, "Unnamed")
+            .on_hover_text("Show copper nets without a resolved net name (Net #1, Net #2, ...)");
         ui.selectable_value(
             &mut state.filter,
             PhysicalNetsFilter::MultiLayer,
@@ -313,6 +319,7 @@ fn show_physical_nets(
 fn show_logical_nets(
     ui: &mut egui::Ui,
     board: &Board,
+    nl: &LogicalNetlist,
     selected_net: Option<u32>,
     search_query: &mut String,
     filter: &mut NetsPanelFilter,
@@ -321,7 +328,7 @@ fn show_logical_nets(
     let mut action = None;
 
     ui.horizontal(|ui| {
-        ui.strong("Nets & Test Points");
+        ui.strong("IPC-D-356 Nets & Test Points");
         if selected_net.is_some() {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Clear").clicked() {
@@ -331,18 +338,6 @@ fn show_logical_nets(
         }
     });
     ui.separator();
-
-    let Some(nl) = &board.netlist else {
-        ui.weak("No logical netlist loaded.");
-        ui.small(
-            "Import an IPC-D-356 / 356A / 356B (.ipc, .356, .d356) file alongside your Gerbers.",
-        );
-        ui.add_space(6.0);
-        if ui.button("+ Add IPC-356 Netlist...").clicked() {
-            action = Some(NetsPanelAction::ImportNetlist);
-        }
-        return action;
-    };
 
     // Compact summary header
     let rev_str = match nl.source_kind {
@@ -374,9 +369,10 @@ fn show_logical_nets(
     search_box(ui, search_query, "Filter nets or RefDes...");
     ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(filter, NetsPanelFilter::Named, "Named");
-        ui.selectable_value(filter, NetsPanelFilter::Unnamed, "Unnamed");
         ui.selectable_value(filter, NetsPanelFilter::All, "All");
+        ui.selectable_value(filter, NetsPanelFilter::Named, "Named");
+        ui.selectable_value(filter, NetsPanelFilter::Unnamed, "Unnamed")
+            .on_hover_text("Show auto-generated EDA net names (e.g. N123, Net-(...))");
         ui.selectable_value(filter, NetsPanelFilter::Unconnected, "N/C");
         ui.selectable_value(filter, NetsPanelFilter::Tooling, "Tooling");
     });

@@ -522,7 +522,7 @@ pub(super) fn show_ipc356_section(
 
     let net_name = board.interner.resolve(net.name).unwrap_or("?");
 
-    section_eyebrow(ui, "IPC-356 NETLIST");
+    section_eyebrow(ui, "IPC-D-356 NETLIST");
     inspector_card(ui, |ui| {
         kv_grid(ui, "inspector_ipc356_grid", |ui| {
             // Net row: left-click highlights on canvas, right-click copies net name
@@ -575,7 +575,7 @@ pub(super) fn show_ipc356_section(
                 let (mask_base, mask_tip) = match first_pt.solder_mask_open {
                     Some(true) => ("Mask Open", "Solder mask opening exposes copper/pad"),
                     Some(false) => ("Tented / Masked", "Via covered by solder mask"),
-                    None => ("Unknown", "Solder mask state not specified in IPC-356"),
+                    None => ("Unknown", "Solder mask state not specified in IPC-D-356"),
                 };
                 let mask_text = if ps.is_midpoint {
                     format!("{mask_base} · Midpoint")
@@ -594,7 +594,7 @@ pub(super) fn show_ipc356_section(
                 let display = format!("{dia_str} ({plating})");
                 kv_value_row(
                     ui,
-                    "IPC Drill",
+                    "IPC-D-356 Drill",
                     &display,
                     &dia_str,
                     &[
@@ -619,7 +619,7 @@ pub(super) fn show_ipc356_section(
         {
             ui.add_space(6.0);
             let warn_col = crate::widgets::warning_amber(ui.visuals().dark_mode);
-            ui.colored_label(warn_col, "Warning: Gerber X2 net differs from IPC-356");
+            ui.colored_label(warn_col, "Warning: Gerber X2 net differs from IPC-D-356");
         }
     });
 }

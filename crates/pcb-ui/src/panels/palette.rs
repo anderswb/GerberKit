@@ -23,11 +23,14 @@ pub enum PaletteAction {
 }
 
 /// Draw the Command & Jump Palette modal for jumping to `(x, y)`, layers, components, or nets.
+#[allow(clippy::too_many_arguments)]
 pub fn show_command_palette(
     ctx: &egui::Context,
     open: &mut bool,
     query: &mut String,
     board: Option<&Board>,
+    in_diff_mode: bool,
+    has_active_plan: bool,
     units: &UnitsConfig,
 ) -> Option<PaletteAction> {
     if !*open {
@@ -74,6 +77,8 @@ pub fn show_command_palette(
                 action = Some(PaletteAction::OpenImport);
             }
             if board.is_some()
+                && !in_diff_mode
+                && has_active_plan
                 && (q_low.is_empty()
                     || "stackup".contains(&q_low)
                     || "format".contains(&q_low)
@@ -131,6 +136,7 @@ pub fn show_command_palette(
                 action = Some(PaletteAction::OpenDrcRules);
             }
             if board.is_some()
+                && !in_diff_mode
                 && (q_low.is_empty()
                     || "drc".contains(&q_low)
                     || "run".contains(&q_low)

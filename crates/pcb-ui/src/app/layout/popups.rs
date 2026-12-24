@@ -95,6 +95,8 @@ impl GerberKitApp {
             &mut self.palette_open,
             &mut self.palette_query,
             self.board.as_deref(),
+            self.diff_session.is_some(),
+            self.active_plan.is_some(),
             &self.config.units,
         ) {
             match action {

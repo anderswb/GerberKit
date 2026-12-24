@@ -229,16 +229,16 @@ pub fn format_selected_feature_summary(
             && let Some(net) = nl.nets.get(ps.net_idx as usize)
         {
             let net_name = board.interner.resolve(net.name).unwrap_or("?");
-            let _ = writeln!(out, "IPC-356 Net: {net_name}");
+            let _ = writeln!(out, "IPC-D-356 Net: {net_name}");
             if ps.is_via {
-                let _ = writeln!(out, "IPC-356 Pin: VIA");
+                let _ = writeln!(out, "IPC-D-356 Pin: VIA");
             } else if let Some(cs) = ps.component {
                 let comp = board.interner.resolve(cs).unwrap_or("?");
                 let pin = ps
                     .pin
                     .and_then(|p| board.interner.resolve(p))
                     .unwrap_or("—");
-                let _ = writeln!(out, "IPC-356 Pin: {comp}.{pin}");
+                let _ = writeln!(out, "IPC-D-356 Pin: {comp}.{pin}");
             }
         }
     }

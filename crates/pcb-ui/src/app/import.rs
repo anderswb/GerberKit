@@ -541,6 +541,14 @@ impl GerberKitApp {
                 LayerPanelAction::DisplayChanged => {
                     self.mark_project_dirty();
                 }
+                LayerPanelAction::VisibilityToggled => {
+                    self.solo_layer = None;
+                    self.pre_solo_visibility.clear();
+                    self.mark_project_dirty();
+                }
+                LayerPanelAction::ExitSolo => {
+                    self.exit_solo_mode();
+                }
                 LayerPanelAction::Transform(idx) => {
                     self.open_layer_transform_dialog(idx);
                 }

@@ -22,6 +22,7 @@ impl GerberKitApp {
         let right_drag_pan = self.config.viewport.right_drag_pan;
         let roam_hold_label = format!("Hold {} (Camera Roam)", kb.roam_hold);
         let overlap_label = format!("{} / {}", kb.cycle_overlap_next, kb.cycle_overlap_prev);
+        let palette_label = format!("{} / {} / /", kb.command_palette, kb.search);
         let zoom_label = match input_device {
             InputDeviceMode::Mouse => "+ / - / Scroll / Pinch",
             InputDeviceMode::Trackpad => "+ / - / Pinch / Ctrl+Scroll",
@@ -42,45 +43,87 @@ impl GerberKitApp {
             let scroll_out = egui::ScrollArea::vertical()
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
                 .show(ui, |ui| {
-                    egui::Grid::new("shortcuts_grid")
-                        .num_columns(2)
-                        .spacing([24.0, 6.0])
-                        .striped(true)
-                        .show(ui, |ui| {
-                            let rows: &[(&str, &str)] = &[
+                    let sections: &[(&str, &[(&str, &str)])] = &[
+                        (
+                            "File & Project",
+                            &[
                                 ("Import...", "Ctrl+O"),
+                                ("Open Project...", "Ctrl+Shift+O"),
                                 ("Save Project", &kb.save_session),
-                                ("Reload Board", "Ctrl+R / F5"),
+                                ("Save Project As...", "Ctrl+Shift+S"),
+                                ("Export Image (PNG)...", "Ctrl+Shift+E"),
+                                ("Reload Board", "Ctrl+R"),
+                                ("Reload Active Layer", "F5"),
                                 ("Close Board", "Ctrl+W"),
-                                ("Find / Jump to...", &kb.search),
-                                ("Command Palette", &kb.command_palette),
-                                ("Copy Cursor Coordinates", "Ctrl+Shift+C"),
-                                ("Copy Selected Feature", "Ctrl+C"),
+                                ("Exit", "Ctrl+Q"),
                                 ("Open Settings", "Ctrl+,"),
+                                ("Keyboard Shortcuts", "F1"),
+                            ],
+                        ),
+                        (
+                            "Navigation",
+                            &[
                                 ("Fit Board to View", &kb.fit_view),
                                 ("Zoom In / Out (at cursor)", zoom_label),
                                 ("Flip View (Top / Bottom)", &kb.flip_view),
-                                ("Toggle Realistic 2D / X-Ray", &kb.toggle_realistic),
-                                ("Toggle Grid", &kb.toggle_grid),
-                                ("Toggle Ruler (P2P)", &kb.ruler_toggle),
-                                ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
-                                ("Cycle Overlapping Hits", &overlap_label),
-                                ("Toggle Layer 1–9", "1 – 9"),
-                                ("Toggle Left Drawer", "Ctrl+B"),
-                                ("Toggle Parse Log", "Ctrl+J"),
-                                ("Clear Selection / Close Popup", &kb.cancel),
                                 ("Pan Canvas (Middle Button)", pan_mouse_label),
                                 ("Pan Canvas (Roam Key)", &roam_hold_label),
                                 ("Pan Canvas (Trackpad / Right-Drag)", pan_alt_label),
                                 ("Pan Canvas (Keyboard)", "Arrow Keys (Shift = Fast)"),
-                            ];
-                            for &(action, keys) in rows {
-                                ui.label(action);
-                                ui.monospace(keys);
-                                ui.end_row();
-                            }
-                        });
-                    ui.add_space(8.0);
+                            ],
+                        ),
+                        (
+                            "Inspection & Measure",
+                            &[
+                                ("Command Palette / Find", &palette_label),
+                                ("Copy Cursor Coordinates", "Ctrl+Shift+C"),
+                                ("Copy Selected Feature", "Ctrl+C"),
+                                ("Toggle Ruler (P2P)", &kb.ruler_toggle),
+                                ("Cycle Ruler Mode (P2P / Edge Gap)", &kb.ruler_cycle_mode),
+                                ("Cycle Overlapping Hits", &overlap_label),
+                                ("Clear Selection / Cancel", &kb.cancel),
+                            ],
+                        ),
+                        (
+                            "Layers, Panels & DRC",
+                            &[
+                                ("Toggle Layer 1–9", "1 – 9"),
+                                ("Edit Stackup & Formats...", "Ctrl+Shift+I"),
+                                ("Toggle Realistic 2D / X-Ray", &kb.toggle_realistic),
+                                ("Toggle Grid", &kb.toggle_grid),
+                                ("Run DRC", "Ctrl+Shift+D"),
+                                ("Toggle Left Drawer", "Ctrl+B"),
+                                ("Toggle Diagnostics Drawer", "Ctrl+J"),
+                            ],
+                        ),
+                        (
+                            "Revision Diff",
+                            &[
+                                ("Next / Previous Change", "N / P"),
+                                ("Blink Old / New", "Space"),
+                                ("Toggle Added / Removed / Unchanged", "1 / 2 / 3"),
+                            ],
+                        ),
+                    ];
+                    for (si, &(heading, rows)) in sections.iter().enumerate() {
+                        if si > 0 {
+                            ui.add_space(10.0);
+                        }
+                        ui.strong(heading);
+                        ui.add_space(2.0);
+                        egui::Grid::new(format!("shortcuts_grid_{si}"))
+                            .num_columns(2)
+                            .spacing([24.0, 5.0])
+                            .striped(true)
+                            .show(ui, |ui| {
+                                for &(action, keys) in rows {
+                                    ui.label(action);
+                                    ui.monospace(keys);
+                                    ui.end_row();
+                                }
+                            });
+                    }
+                    ui.add_space(10.0);
                     let sec_col = secondary_text_color(ui.visuals().dark_mode);
                     ui.horizontal(|ui| {
                         ui.colored_label(
@@ -119,7 +162,9 @@ impl GerberKitApp {
             },
         );
         if open_settings {
+            open = false;
             self.settings_dialog.open = true;
+            self.settings_dialog.category = crate::settings_dialog::SettingsCategory::Keybindings;
         }
         self.shortcuts_modal_open = open;
     }

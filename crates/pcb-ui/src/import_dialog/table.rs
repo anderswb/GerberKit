@@ -450,7 +450,7 @@ pub(super) fn show_review_table(
                         ui.strong("Role / Info")
                             .on_hover_text("Detected layer role or companion summary.");
                         ui.strong("Format / Units")
-                            .on_hover_text("Units or metadata format (click IPC-356 to toggle IN/MM).");
+                            .on_hover_text("Units or metadata format (click IPC-D-356 to toggle IN/MM).");
                         ui.strong("Source")
                             .on_hover_text("Detection source for this companion file.");
                         ui.end_row();

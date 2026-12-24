@@ -206,7 +206,7 @@ pub fn show_diff_controls_bar(
             if ui
                 .add_enabled(
                     bl_off.is_some_and(|o| o != session.alignment),
-                    egui::Button::new("Auto-Align Profile (Bottom-Left)"),
+                    egui::Button::new("Auto-Align Board Outline (Bottom-Left)"),
                 )
                 .clicked()
             {
@@ -218,7 +218,7 @@ pub fn show_diff_controls_bar(
             if ui
                 .add_enabled(
                     ctr_off.is_some_and(|o| o != session.alignment),
-                    egui::Button::new("Auto-Align Profile (Center)"),
+                    egui::Button::new("Auto-Align Board Outline (Center)"),
                 )
                 .clicked()
             {

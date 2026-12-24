@@ -53,7 +53,7 @@ impl LayerGroup {
 
     pub const fn title(self) -> &'static str {
         match self {
-            Self::DrillsProfile => "DRILLS & PROFILE",
+            Self::DrillsProfile => "DRILLS & OUTLINE",
             Self::TopSide => "TOP SIDE",
             Self::Copper => "COPPER",
             Self::BottomSide => "BOTTOM SIDE",
@@ -68,12 +68,14 @@ impl LayerGroup {
 pub enum LayerPanelAction {
     Solo(usize),
     SoloAdjacent(usize),
+    ExitSolo,
     Preset(LayerPreset),
     Transform(usize),
     ToggleInvert(usize),
     Reload(usize),
     Unload(usize),
     SetActive(usize),
+    VisibilityToggled,
     DisplayChanged,
 }
 
@@ -133,10 +135,15 @@ pub fn show_layers_panel(
                     .spacing([10.0, 4.0])
                     .show(ui, |ui| {
                         ui.strong("Crosshair");
-                        ui.label("Solo layer (Alt+Click). Shift+Click for Solo + Adjacent.");
+                        ui.label(
+                            "Click crosshair (or Alt+Click name) to Solo · Shift+Click for Solo + Adjacent",
+                        );
                         ui.end_row();
                         ui.strong("Film");
                         ui.label("Invert negative solder mask to show resist film.");
+                        ui.end_row();
+                        ui.strong("Refdes");
+                        ui.label("Show/hide component reference designator labels.");
                         ui.end_row();
                         ui.strong("INV");
                         ui.label("Display polarity inverted (negative view).");
@@ -185,6 +192,43 @@ pub fn show_layers_panel(
             }
         }
     });
+    if let Some(solo_idx) = solo_layer
+        && let Some(solo_l) = board.layers.get(solo_idx)
+    {
+        ui.add_space(4.0);
+        let sel_stroke = ui.visuals().selection.stroke.color;
+        let banner_fill = ui.visuals().selection.bg_fill.gamma_multiply(0.35);
+        egui::Frame::NONE
+            .fill(banner_fill)
+            .stroke(egui::Stroke::new(1.0, sel_stroke.gamma_multiply(0.7)))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .small_button("Exit Solo")
+                            .on_hover_text("Restore previous layer visibility")
+                            .clicked()
+                        {
+                            actions.push(LayerPanelAction::ExitSolo);
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("Solo: {}", solo_l.name))
+                                        .size(11.5)
+                                        .strong()
+                                        .color(ui.visuals().strong_text_color()),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&solo_l.name);
+                        });
+                    });
+                });
+            });
+    }
     ui.separator();
 
     let layer_count = board.layers.len();
@@ -272,7 +316,7 @@ pub fn show_layers_panel(
                             for disp in &mut layer_displays[start..end] {
                                 disp.visible = target;
                             }
-                            actions.push(LayerPanelAction::DisplayChanged);
+                            actions.push(LayerPanelAction::VisibilityToggled);
                         }
                     });
                 });
@@ -331,7 +375,7 @@ pub fn show_layers_panel(
                             .clicked()
                         {
                             disp.visible = !disp.visible;
-                            actions.push(LayerPanelAction::DisplayChanged);
+                            actions.push(LayerPanelAction::VisibilityToggled);
                         }
 
                         // Crisp high-contrast target/crosshair Solo button (Alt+Click / Shift+Click)
@@ -474,7 +518,13 @@ pub fn show_layers_panel(
                                 actions.push(LayerPanelAction::Reload(idx));
                                 ui.close();
                             }
-                            if ui.button("Unload / Remove Layer").clicked() {
+                            if ui
+                                .button("Unload Layer")
+                                .on_hover_text(
+                                    "Remove this layer from the loaded board (does not delete the file on disk)",
+                                )
+                                .clicked()
+                            {
                                 actions.push(LayerPanelAction::Unload(idx));
                                 ui.close();
                             }

@@ -203,16 +203,16 @@ impl GerberKitApp {
                 if missing_n > 0 || changed_n > 0 {
                     self.diagnostics_open = true;
                     self.diagnostics_tab = crate::panels::DiagnosticsTab::ParseWarnings;
+                    let kind = if is_autosave { "session" } else { "project" };
                     let msg = match (changed_n, missing_n) {
                         (c, m) if c > 0 && m > 0 => {
                             format!("Project opened: {c} changed, {m} missing source file(s)")
                         }
-                        (1, 0) => {
-                            "1 source file changed since session was saved — overrides applied"
-                                .to_owned()
-                        }
+                        (1, 0) => format!(
+                            "1 source file changed since {kind} was saved — overrides applied"
+                        ),
                         (c, 0) => format!(
-                            "{c} source files changed since session was saved — overrides applied"
+                            "{c} source files changed since {kind} was saved — overrides applied"
                         ),
                         (0, m) => format!("Project opened with {m} missing file(s)"),
                         _ => "Project opened".to_owned(),

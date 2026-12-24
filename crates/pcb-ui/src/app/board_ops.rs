@@ -455,6 +455,7 @@ impl GerberKitApp {
         self.selected_net = None;
         self.base_layer_snapshots.clear();
         self.layer_source_paths.clear();
+        self.last_import_paths.clear();
         self.active_layer_idx = None;
         self.layer_transform_dialog.open = false;
         self.two_object_align = TwoObjectAlignState::default();

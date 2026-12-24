@@ -20,6 +20,8 @@ impl GerberKitApp {
         ctx: &egui::Context,
         pending_diff_actions: &mut Vec<DiffUiAction>,
     ) {
+        let has_board = self.board.is_some();
+
         // Left activity rail with icon + compact label tabs (§7.8 / JR-03)
         egui::Panel::left("activity_rail")
             .resizable(false)
@@ -30,34 +32,36 @@ impl GerberKitApp {
             .show(ui, |ui| {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    for (tab, label, tip) in [
-                        (LeftTab::Layers, "Layers", "Layers"),
-                        (LeftTab::Drills, "Drills", "Drills & Spans"),
-                        (LeftTab::Apertures, "Apts", "Gerber Apertures"),
-                        (LeftTab::Nets, "Nets", "Nets & Test Points (IPC-356)"),
-                    ] {
-                        let active = self.left_drawer_open && self.left_tab == tab;
-                        if left_rail_icon_tab(ui, tab, label, tip, active).clicked() {
-                            self.left_tab = tab;
-                            self.left_drawer_open = true;
+                    ui.add_enabled_ui(has_board, |ui| {
+                        for (tab, label, tip) in [
+                            (LeftTab::Layers, "Layers", "Layers"),
+                            (LeftTab::Drills, "Drills", "Drills & Spans"),
+                            (LeftTab::Apertures, "Apts", "Gerber Apertures"),
+                            (LeftTab::Nets, "Nets", "Nets & Test Points (IPC-D-356)"),
+                        ] {
+                            let active = has_board && self.left_drawer_open && self.left_tab == tab;
+                            if left_rail_icon_tab(ui, tab, label, tip, active).clicked() {
+                                self.left_tab = tab;
+                                self.left_drawer_open = true;
+                            }
                         }
-                    }
-                    ui.separator();
-                    let drawer_icon = if self.left_drawer_open {
-                        Icon::PanelLeftClose
-                    } else {
-                        Icon::PanelLeftOpen
-                    };
-                    if icon_button(ui, drawer_icon, 16.0, false)
-                        .on_hover_text(if self.left_drawer_open {
-                            "Collapse sidebar"
+                        ui.separator();
+                        let drawer_icon = if self.left_drawer_open {
+                            Icon::PanelLeftClose
                         } else {
-                            "Expand sidebar"
-                        })
-                        .clicked()
-                    {
-                        self.left_drawer_open = !self.left_drawer_open;
-                    }
+                            Icon::PanelLeftOpen
+                        };
+                        if icon_button(ui, drawer_icon, 16.0, false)
+                            .on_hover_text(if self.left_drawer_open {
+                                "Collapse sidebar"
+                            } else {
+                                "Expand sidebar"
+                            })
+                            .clicked()
+                        {
+                            self.left_drawer_open = !self.left_drawer_open;
+                        }
+                    });
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                         ui.add_space(6.0);
                         if icon_button(ui, Icon::Settings, 18.0, self.settings_dialog.open)
@@ -74,8 +78,8 @@ impl GerberKitApp {
                 });
             });
 
-        // Collapsible left compact drawer
-        if self.left_drawer_open {
+        // Collapsible left compact drawer (auto-hidden when no board is loaded)
+        if has_board && self.left_drawer_open {
             let mut layer_actions = Vec::new();
             let mut jump_to_highlight: Option<PointNm> = None;
             let mut nets_action: Option<NetsPanelAction> = None;
@@ -248,8 +252,8 @@ impl GerberKitApp {
             }
         }
 
-        // Collapsible right Inspector dock
-        if self.inspector_open {
+        // Collapsible right Inspector dock (auto-hidden when no board is loaded)
+        if has_board && self.inspector_open {
             let mut inspector_action: Option<InspectorAction> = None;
             egui::Panel::right("right_inspector")
                 .resizable(true)
@@ -370,7 +374,10 @@ fn left_rail_icon_tab(
             );
         }
 
-        let tint = if active {
+        let enabled = ui.is_enabled();
+        let tint = if !enabled {
+            visuals.text_color().gamma_multiply(0.55)
+        } else if active {
             visuals.strong_text_color()
         } else {
             visuals.text_color()
@@ -442,6 +449,10 @@ fn left_rail_icon_tab(
             tint,
         );
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(tooltip)
+    let resp = if ui.is_enabled() {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    };
+    resp.on_hover_text(tooltip)
 }

@@ -310,7 +310,11 @@ impl ImportDialogState {
                     .on_hover_text(
                         "Replace existing layers with the same filename (preserving colors & visibility) and append new ones",
                     );
-                    ui.radio_value(&mut self.mode, ImportMode::Diff, "Compare (Diff)")
+                    ui.radio_value(
+                        &mut self.mode,
+                        ImportMode::Diff,
+                        "Compare Revisions (Diff)",
+                    )
                         .on_hover_text(
                             "Load as New revision and compare against the currently loaded Old board",
                         );

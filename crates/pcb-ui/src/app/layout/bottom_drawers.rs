@@ -150,7 +150,7 @@ impl GerberKitApp {
                                 ui.visuals().text_color(),
                                 false,
                             )
-                            .on_hover_text("Close drawer (Ctrl+J)")
+                            .on_hover_text("Close Diagnostics drawer (Ctrl+J)")
                             .clicked()
                             {
                                 self.diagnostics_open = false;
@@ -172,9 +172,10 @@ impl GerberKitApp {
                                         self.preflight_checklist_open,
                                         egui::RichText::new(chk_label).size(11.5),
                                     ))
-                                    .on_hover_text(
-                                        "Toggle pass/fail checklist for all 20 Pre-Flight checks",
-                                    )
+                                    .on_hover_text(format!(
+                                        "Toggle pass/fail checklist for all {} Pre-Flight checks",
+                                        pcb_drc::PreflightRuleId::ALL.len(),
+                                    ))
                                     .clicked()
                                 {
                                     self.preflight_checklist_open = !self.preflight_checklist_open;
@@ -281,9 +282,16 @@ impl GerberKitApp {
                                                     Color32::from_rgb(29, 78, 216)
                                                 }
                                             };
-                                            ui.colored_label(
-                                                sev_col,
-                                                format!("[{:?}]", w.severity),
+                                            let sev_badge = match w.severity {
+                                                WarningSeverity::Error => "ERR",
+                                                WarningSeverity::Warning => "WARN",
+                                                WarningSeverity::Info => "INFO",
+                                            };
+                                            ui.label(
+                                                egui::RichText::new(sev_badge)
+                                                    .color(sev_col)
+                                                    .strong()
+                                                    .size(11.0),
                                             );
                                             if ui
                                                 .small_button(&w.file)

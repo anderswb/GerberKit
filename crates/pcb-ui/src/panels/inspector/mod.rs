@@ -186,7 +186,7 @@ pub fn show_inspector_panel(
     let Some(&(layer_idx, prim_idx)) = overlap_stack.get(overlap_index) else {
         ui.add_space(6.0);
         ui.label(
-            "Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata. Hold Shift+Drag to box-select multiple objects.",
+            "Click any feature on the canvas to inspect coordinates, aperture, and netlist metadata. Shift+Click 2 pads/drills for Center-to-Center distance, or Shift+Drag to box-select.",
         );
         return action;
     };

@@ -156,6 +156,14 @@ fn severity_pill_colors(severity: PreflightSeverity, dark: bool) -> (Color32, Co
     }
 }
 
+fn severity_pill_label(severity: PreflightSeverity) -> &'static str {
+    match severity {
+        PreflightSeverity::Error => "ERR",
+        PreflightSeverity::Warning => "WARN",
+        PreflightSeverity::Info => "INFO",
+    }
+}
+
 fn paint_severity_pill(ui: &mut egui::Ui, severity: PreflightSeverity) {
     let (fill, stroke, text) = severity_pill_colors(severity, ui.visuals().dark_mode);
     egui::Frame::NONE
@@ -165,7 +173,7 @@ fn paint_severity_pill(ui: &mut egui::Ui, severity: PreflightSeverity) {
         .inner_margin(Margin::symmetric(6, 1))
         .show(ui, |ui| {
             ui.label(
-                RichText::new(severity.badge())
+                RichText::new(severity_pill_label(severity))
                     .size(10.5)
                     .strong()
                     .color(text),
@@ -354,7 +362,7 @@ pub(crate) fn show_preflight_status_pill(
         active,
         RichText::new(label).color(text_color).strong(),
     ))
-    .on_hover_text("Toggle CAM Intake Pre-Flight Audit drawer")
+    .on_hover_text("Toggle Diagnostics drawer (Pre-Flight Audit)")
 }
 
 /// Inline severity filter chips placed directly in the unified `diagnostics_drawer` header bar.
@@ -466,7 +474,11 @@ pub(crate) fn show_preflight_checks_checklist(
                                     matching.iter().map(|f| f.severity).min()
                                 {
                                     (
-                                        format!("{} ({})", worst.badge(), matching.len()),
+                                        format!(
+                                            "{} ({})",
+                                            severity_pill_label(worst),
+                                            matching.len()
+                                        ),
                                         severity_color(worst, dark),
                                     )
                                 } else if is_skipped {
@@ -670,7 +682,7 @@ fn show_findings_list(
                     // 1. Rounded severity pill
                     let (p_fill, p_stroke, p_text) = severity_pill_colors(finding.severity, dark);
                     let pill_galley = ui.painter().layout_no_wrap(
-                        finding.severity.badge().to_owned(),
+                        severity_pill_label(finding.severity).to_owned(),
                         egui::FontId::proportional(10.5),
                         p_text,
                     );

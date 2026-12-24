@@ -108,7 +108,7 @@ pub(crate) fn file_kind_label(kind: DetectedFileKind) -> &'static str {
         DetectedFileKind::NcRout => "NC Rout",
         DetectedFileKind::PickAndPlace => "Pick & Place",
         DetectedFileKind::GerberJob => "Job (.gbrjob)",
-        DetectedFileKind::NetlistIpc356 => "Netlist (IPC-356)",
+        DetectedFileKind::NetlistIpc356 => "Netlist (IPC-D-356)",
         DetectedFileKind::CompanionParam => "Param",
         DetectedFileKind::Unknown => "Unknown",
     }
@@ -121,7 +121,7 @@ pub(crate) fn source_badge(src: DetectionSource) -> &'static str {
         DetectionSource::XncAttribute => "XNC",
         DetectionSource::AllegroG04 => "Allegro G04",
         DetectionSource::AllegroNcParam => "nc_param",
-        DetectionSource::Ipc356Header => "IPC-356",
+        DetectionSource::Ipc356Header => "IPC-D-356",
         DetectionSource::AutoBBox => "Auto-bbox",
         DetectionSource::Filename => "Filename",
         DetectionSource::UserOverride => "Override",

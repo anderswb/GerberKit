@@ -637,7 +637,11 @@ fn show_svg_controls(
                         for choice in ExportBgChoice::SVG_ALL {
                             ui.selectable_value(&mut state.svg_bg, choice, choice.label());
                         }
-                    });
+                    })
+                    .response
+                    .on_hover_text(
+                        "Choose Transparent for editable vector layers, or a preset solid fill; custom solid backgrounds are available in PNG export",
+                    );
                 ui.end_row();
 
                 ui.colored_label(sec, "Polarity");

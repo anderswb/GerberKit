@@ -10,7 +10,7 @@ use crate::panels::{
 use crate::session::PendingBoardAction;
 use crate::widgets::{menu_checkbox_with_shortcut, menu_radio_with_shortcut};
 
-use super::{GerberKitApp, LeftTab, RulerMode};
+use super::{GerberKitApp, RulerMode};
 
 impl GerberKitApp {
     pub(super) fn show_menu_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -21,9 +21,12 @@ impl GerberKitApp {
         let can_reload = !self.last_import_paths.is_empty() && self.pending_import.is_none();
         let has_selection = has_board && self.overlap_stack.get(self.overlap_index).is_some();
         let has_clearable = !self.overlap_stack.is_empty()
+            || !self.multi_selection.is_empty()
             || self.tool_highlight != ToolHighlight::None
             || self.ruler_mode != RulerMode::Off
-            || self.overlap_popup_pos.is_some();
+            || self.overlap_popup_pos.is_some()
+            || self.two_object_align.active
+            || self.picking_custom_datum;
         let has_any_hidden = self.layer_displays.iter().any(|d| !d.visible);
         let has_any_visible = self.layer_displays.iter().any(|d| d.visible);
         let has_any_collapsed = self.board.as_ref().is_some_and(|b| {
@@ -87,9 +90,7 @@ impl GerberKitApp {
                 ui.add_enabled_ui(has_board, |ui| {
                     ui.menu_button("Export", |ui| {
                         if ui
-                            .add(
-                                egui::Button::new("Image (PNG)...").shortcut_text("Ctrl+Shift+E"),
-                            )
+                            .add(egui::Button::new("Image (PNG)...").shortcut_text("Ctrl+Shift+E"))
                             .clicked()
                         {
                             ui.close();
@@ -106,7 +107,7 @@ impl GerberKitApp {
                 ui.menu_button("Open Recent", |ui| {
                     if recent.is_empty() {
                         ui.label(
-                            egui::RichText::new("No recent sessions").color(
+                            egui::RichText::new("No recent projects or sessions").color(
                                 crate::widgets::secondary_text_color(ui.visuals().dark_mode),
                             ),
                         );
@@ -197,7 +198,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_selection,
-                        egui::Button::new("Copy Selected Feature Info").shortcut_text("Ctrl+C"),
+                        egui::Button::new("Copy Selected Feature").shortcut_text("Ctrl+C"),
                     )
                     .clicked()
                 {
@@ -279,7 +280,7 @@ impl GerberKitApp {
                 }
                 ui.add_enabled(
                     has_netlist,
-                    egui::Checkbox::new(&mut self.show_ipc356_overlay, "IPC-356 Test Points"),
+                    egui::Checkbox::new(&mut self.show_ipc356_overlay, "IPC-D-356 Test Points"),
                 );
                 ui.add_enabled(
                     has_netlist,
@@ -366,7 +367,7 @@ impl GerberKitApp {
                 if let Some(session) = &mut self.diff_session {
                     let mut exit_diff = false;
                     let mut swap_revs = false;
-                    ui.menu_button("Diff Mode", |ui| {
+                    ui.menu_button("Revision Diff", |ui| {
                         for &mode in DiffViewMode::ALL {
                             if ui
                                 .radio(session.global_mode == mode, mode.label())
@@ -383,7 +384,7 @@ impl GerberKitApp {
                             swap_revs = true;
                             ui.close();
                         }
-                        if ui.button("Exit Diff Mode").clicked() {
+                        if ui.button("Exit Diff").clicked() {
                             exit_diff = true;
                             ui.close();
                         }
@@ -492,9 +493,19 @@ impl GerberKitApp {
 
                 ui.separator();
                 ui.checkbox(&mut self.show_toolbar, "Toolbar");
-                menu_checkbox_with_shortcut(ui, &mut self.left_drawer_open, "Left Drawer", "Ctrl+B");
+                menu_checkbox_with_shortcut(
+                    ui,
+                    &mut self.left_drawer_open,
+                    "Left Drawer",
+                    "Ctrl+B",
+                );
                 ui.checkbox(&mut self.inspector_open, "Inspector Panel");
-                menu_checkbox_with_shortcut(ui, &mut self.diagnostics_open, "Parse Log", "Ctrl+J");
+                menu_checkbox_with_shortcut(
+                    ui,
+                    &mut self.diagnostics_open,
+                    "Diagnostics Drawer",
+                    "Ctrl+J",
+                );
             });
             self.menu_button_rects
                 .insert("View", view_menu_resp.response.rect);
@@ -526,10 +537,7 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    self.apply_layer_actions(
-                        vec![LayerPanelAction::Preset(LayerPreset::All)],
-                        ctx,
-                    );
+                    self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::All)], ctx);
                 }
                 if ui
                     .add_enabled(
@@ -539,10 +547,7 @@ impl GerberKitApp {
                     .clicked()
                 {
                     ui.close();
-                    self.apply_layer_actions(
-                        vec![LayerPanelAction::Preset(LayerPreset::Off)],
-                        ctx,
-                    );
+                    self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::Off)], ctx);
                 }
                 if ui
                     .add_enabled(
@@ -556,9 +561,7 @@ impl GerberKitApp {
                 }
 
                 ui.separator();
-                let target_layer = self
-                    .active_layer_idx
-                    .or_else(|| has_layers.then_some(0));
+                let target_layer = self.active_layer_idx.or_else(|| has_layers.then_some(0));
                 if ui
                     .add_enabled(
                         target_layer.is_some() && !in_diff_mode,
@@ -679,14 +682,6 @@ impl GerberKitApp {
                         ui.close();
                         self.set_ruler_mode(RulerMode::MinEdgeGap);
                     }
-                    if ui.button("Measure Center-to-Center").clicked() {
-                        ui.close();
-                        self.set_ruler_mode(RulerMode::Off);
-                        self.inspector_open = true;
-                        self.show_toast(
-                            "Select 2 flashes or drills (Shift+Click or Shift+Drag) to view Center-to-Center distance in Inspector",
-                        );
-                    }
                 });
 
                 ui.separator();
@@ -713,17 +708,6 @@ impl GerberKitApp {
                 }
 
                 ui.separator();
-                if ui.button("Drills").clicked() {
-                    ui.close();
-                    self.left_tab = LeftTab::Drills;
-                    self.left_drawer_open = true;
-                }
-                if ui.button("Apertures").clicked() {
-                    ui.close();
-                    self.left_tab = LeftTab::Apertures;
-                    self.left_drawer_open = true;
-                }
-                ui.separator();
                 if ui
                     .add_enabled(
                         has_board && !in_diff_mode && self.preflight_run.is_none(),
@@ -734,10 +718,7 @@ impl GerberKitApp {
                     ui.close();
                     self.run_preflight_audit(ctx);
                 }
-                if ui
-                    .add(egui::Button::new("DRC Rules & Presets…"))
-                    .clicked()
-                {
+                if ui.add(egui::Button::new("DRC Rules & Presets…")).clicked() {
                     ui.close();
                     self.open_drc_dialog();
                 }

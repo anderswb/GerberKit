@@ -36,13 +36,15 @@ impl GerberKitApp {
                             sec_col,
                             format!("{dims_str} · {} layers", board.layers.len()),
                         )
-                        .on_hover_text("Board dimensions (from outline profile or layer bounds)");
+                        .on_hover_text("Board dimensions (from board outline or layer bounds)");
                     } else {
                         ui.colored_label(sec_col, format!("({} layers)", board.layers.len()));
                     }
                     if ui
                         .small_button("Compare")
-                        .on_hover_text("Compare this board against another revision (File → Compare Revisions...)")
+                        .on_hover_text(
+                            "Compare Revisions... (overlay or XOR diff against another board)",
+                        )
                         .clicked()
                     {
                         self.open_diff_import_dialog();
@@ -56,7 +58,7 @@ impl GerberKitApp {
                 ui.separator();
                 let has_board = self.board.is_some();
                 let in_diff_mode = self.diff_session.is_some();
-                ui.add_enabled_ui(has_board, |ui| {
+                if has_board {
                     if icon_text_button(ui, Icon::Maximize2, 14.0, "Fit (F)", false).clicked() {
                         self.fit_board_to_view();
                     }
@@ -70,7 +72,7 @@ impl GerberKitApp {
                         Icon::Ruler,
                         14.0,
                         ruler_label,
-                        has_board && self.ruler_mode != RulerMode::Off,
+                        self.ruler_mode != RulerMode::Off,
                     )
                     .clicked()
                     {
@@ -86,13 +88,13 @@ impl GerberKitApp {
                         Icon::FlipHorizontal2,
                         14.0,
                         "Flip (V)",
-                        has_board && self.camera.flipped_x,
+                        self.camera.flipped_x,
                     )
                     .clicked()
                     {
                         self.camera.flipped_x = !self.camera.flipped_x;
                     }
-                });
+                }
                 if toolbar_toggle_button(
                     ui,
                     Icon::Grid3x3,
@@ -105,88 +107,89 @@ impl GerberKitApp {
                     self.config.viewport.show_grid = !self.config.viewport.show_grid;
                     let _ = self.config.save();
                 }
-                ui.separator();
-                let is_realistic = self.render_mode == RenderMode::Realistic2D;
-                ui.add_enabled_ui(has_board && !in_diff_mode, |ui| {
-                    let resp = toolbar_toggle_button(
-                        ui,
-                        Icon::CircuitBoard,
-                        14.0,
-                        "Realistic (R)",
-                        has_board && !in_diff_mode && is_realistic,
-                    )
-                    .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
-                    .on_disabled_hover_text(if in_diff_mode {
-                        "Realistic 2D is unavailable during Revision Diff"
-                    } else {
-                        "Load a board to enable Realistic 2D Preview"
+                if has_board {
+                    ui.separator();
+                    let is_realistic = self.render_mode == RenderMode::Realistic2D;
+                    ui.add_enabled_ui(!in_diff_mode, |ui| {
+                        let resp = toolbar_toggle_button(
+                            ui,
+                            Icon::CircuitBoard,
+                            14.0,
+                            "Realistic (R)",
+                            !in_diff_mode && is_realistic,
+                        )
+                        .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
+                        .on_disabled_hover_text("Realistic 2D is unavailable during Revision Diff");
+                        if resp.clicked() {
+                            self.render_mode = if is_realistic {
+                                RenderMode::CamXRay
+                            } else {
+                                RenderMode::Realistic2D
+                            };
+                        }
                     });
-                    if resp.clicked() {
-                        self.render_mode = if is_realistic {
-                            RenderMode::CamXRay
-                        } else {
-                            RenderMode::Realistic2D
-                        };
+                    if is_realistic {
+                        let (eff_mask, eff_finish) = self.realistic_style.resolve_materials(
+                            self.board.as_deref().and_then(|b| b.specs.as_ref()),
+                        );
+                        let badge = format!("{} · {}", eff_mask.label(), eff_finish.label());
+                        let caret_tint = ui.visuals().text_color();
+                        ui.menu_button((badge, Icon::ChevronDown.image(12.0, caret_tint)), |ui| {
+                            ui.strong("Solder Mask");
+                            if ui
+                                .radio(self.realistic_style.mask_color.is_none(), "Auto (.gbrjob)")
+                                .clicked()
+                            {
+                                self.realistic_style.mask_color = None;
+                            }
+                            for &color in SolderMaskColor::ALL {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.mask_color == Some(color),
+                                        color.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.mask_color = Some(color);
+                                }
+                            }
+                            ui.separator();
+                            ui.strong("Surface Finish");
+                            if ui
+                                .radio(
+                                    self.realistic_style.surface_finish.is_none(),
+                                    "Auto (.gbrjob)",
+                                )
+                                .clicked()
+                            {
+                                self.realistic_style.surface_finish = None;
+                            }
+                            for &finish in SurfaceFinish::ALL {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.surface_finish == Some(finish),
+                                        finish.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.surface_finish = Some(finish);
+                                }
+                            }
+                            ui.separator();
+                            ui.strong("Silkscreen Ink");
+                            for &silk in SilkscreenColor::ALL {
+                                if ui
+                                    .radio(
+                                        self.realistic_style.silkscreen_color == silk,
+                                        silk.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    self.realistic_style.silkscreen_color = silk;
+                                }
+                            }
+                        });
                     }
-                });
-                if has_board && is_realistic {
-                    let (eff_mask, eff_finish) = self
-                        .realistic_style
-                        .resolve_materials(self.board.as_deref().and_then(|b| b.specs.as_ref()));
-                    let badge = format!("{} · {}", eff_mask.label(), eff_finish.label());
-                    let caret_tint = ui.visuals().text_color();
-                    ui.menu_button((badge, Icon::ChevronDown.image(12.0, caret_tint)), |ui| {
-                        ui.strong("Solder Mask");
-                        if ui
-                            .radio(self.realistic_style.mask_color.is_none(), "Auto (.gbrjob)")
-                            .clicked()
-                        {
-                            self.realistic_style.mask_color = None;
-                        }
-                        for &color in SolderMaskColor::ALL {
-                            if ui
-                                .radio(
-                                    self.realistic_style.mask_color == Some(color),
-                                    color.label(),
-                                )
-                                .clicked()
-                            {
-                                self.realistic_style.mask_color = Some(color);
-                            }
-                        }
-                        ui.separator();
-                        ui.strong("Surface Finish");
-                        if ui
-                            .radio(
-                                self.realistic_style.surface_finish.is_none(),
-                                "Auto (.gbrjob)",
-                            )
-                            .clicked()
-                        {
-                            self.realistic_style.surface_finish = None;
-                        }
-                        for &finish in SurfaceFinish::ALL {
-                            if ui
-                                .radio(
-                                    self.realistic_style.surface_finish == Some(finish),
-                                    finish.label(),
-                                )
-                                .clicked()
-                            {
-                                self.realistic_style.surface_finish = Some(finish);
-                            }
-                        }
-                        ui.separator();
-                        ui.strong("Silkscreen");
-                        for &silk in SilkscreenColor::ALL {
-                            if ui
-                                .radio(self.realistic_style.silkscreen_color == silk, silk.label())
-                                .clicked()
-                            {
-                                self.realistic_style.silkscreen_color = silk;
-                            }
-                        }
-                    });
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if icon_text_button(ui, Icon::Search, 14.0, "Command Palette (Ctrl+K)", false)
