@@ -180,6 +180,7 @@ impl GerberKitApp {
                 self.collapsed_layer_groups.clear();
                 self.solo_layer = None;
                 self.pre_solo_visibility.clear();
+                self.pre_realistic_visibility.clear();
                 self.base_layer_snapshots.clear();
                 self.active_layer_idx = if n > 0 { Some(0) } else { None };
                 self.session.cancel_pending_autosave();

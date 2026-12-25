@@ -136,6 +136,7 @@ pub struct GerberKitApp {
     collapsed_layer_groups: HashSet<LayerGroup>,
     solo_layer: Option<usize>,
     pre_solo_visibility: Vec<bool>,
+    pre_realistic_visibility: Vec<bool>,
 
     // Modals & status feedback
     settings_dialog: SettingsDialogState,
@@ -325,6 +326,7 @@ impl GerberKitApp {
             collapsed_layer_groups: HashSet::new(),
             solo_layer: None,
             pre_solo_visibility: Vec::new(),
+            pre_realistic_visibility: Vec::new(),
             settings_dialog: SettingsDialogState::default(),
             shortcuts_modal_open: false,
             menu_button_rects: HashMap::new(),

@@ -13,7 +13,7 @@ use pcb_render::RenderMode;
 use crate::config::{FitMode, LoadLayerPreset};
 use crate::panels::{
     ActiveSelection, DiagnosticsTab, DrillsAndAperturesStats, InlineDrillFixState, LayerGroup,
-    PreflightUiAction, ToolHighlight, TwoObjectAlignState,
+    LayerPreset, PreflightUiAction, ToolHighlight, TwoObjectAlignState, apply_layer_preset,
 };
 use crate::project::ProjectOriginMode;
 use crate::viewport::clear_viewport_overlay_caches;
@@ -245,16 +245,20 @@ impl GerberKitApp {
                 self.jump_camera_to(location_nm);
                 self.tool_highlight = ToolHighlight::None;
                 self.highlighted_features = affected_features;
-                if let Some(li) = layer_idx {
-                    self.solo_layer_index(li);
-                }
-                if let Some(&id) = physical_nets.first()
-                    && self.physical_netlist().is_some()
-                {
+                let highlight_net = physical_nets
+                    .first()
+                    .copied()
+                    .filter(|_| self.physical_netlist().is_some());
+                if highlight_net.is_some() {
                     if self.render_mode == RenderMode::Realistic2D {
                         self.show_toast("Switched to CAM X-Ray mode to highlight net");
                     }
-                    self.render_mode = RenderMode::CamXRay;
+                    self.set_render_mode(RenderMode::CamXRay);
+                }
+                if let Some(li) = layer_idx {
+                    self.solo_layer_index(li);
+                }
+                if let Some(id) = highlight_net {
                     self.highlight_physical_net(id);
                 }
             }
@@ -427,6 +431,76 @@ impl GerberKitApp {
         self.status_toast = Some((msg.into(), Instant::now()));
     }
 
+    pub(super) fn set_render_mode(&mut self, mode: RenderMode) {
+        if self.render_mode == mode {
+            return;
+        }
+        match (self.render_mode, mode) {
+            (RenderMode::CamXRay, RenderMode::Realistic2D) => {
+                self.render_mode = RenderMode::Realistic2D;
+                self.pre_realistic_visibility =
+                    self.layer_displays.iter().map(|d| d.visible).collect();
+                self.solo_layer = None;
+                self.pre_solo_visibility.clear();
+                if let Some(board) = self.board.as_deref() {
+                    let preset = if self.camera.flipped_x {
+                        LayerPreset::Bottom
+                    } else {
+                        LayerPreset::Top
+                    };
+                    apply_layer_preset(board, &mut self.layer_displays, preset);
+                }
+            }
+            (RenderMode::Realistic2D, RenderMode::CamXRay) => {
+                self.render_mode = RenderMode::CamXRay;
+                if self.pre_realistic_visibility.len() == self.layer_displays.len() {
+                    for (disp, vis) in self
+                        .layer_displays
+                        .iter_mut()
+                        .zip(self.pre_realistic_visibility.iter().copied())
+                    {
+                        disp.visible = vis;
+                    }
+                }
+                self.pre_realistic_visibility.clear();
+                self.solo_layer = None;
+                self.pre_solo_visibility.clear();
+            }
+            (_, next) => {
+                self.render_mode = next;
+            }
+        }
+    }
+
+    pub(super) fn toggle_realistic_mode(&mut self) {
+        match self.render_mode {
+            RenderMode::CamXRay => self.set_render_mode(RenderMode::Realistic2D),
+            RenderMode::Realistic2D => self.set_render_mode(RenderMode::CamXRay),
+            RenderMode::Diff => {}
+        }
+    }
+
+    pub(super) fn set_flipped_x(&mut self, flipped: bool) {
+        self.camera.flipped_x = flipped;
+        if self.render_mode == RenderMode::Realistic2D
+            && self.diff_session.is_none()
+            && let Some(board) = self.board.as_deref()
+        {
+            self.solo_layer = None;
+            self.pre_solo_visibility.clear();
+            let preset = if flipped {
+                LayerPreset::Bottom
+            } else {
+                LayerPreset::Top
+            };
+            apply_layer_preset(board, &mut self.layer_displays, preset);
+        }
+    }
+
+    pub(super) fn toggle_flip_view(&mut self) {
+        self.set_flipped_x(!self.camera.flipped_x);
+    }
+
     pub(super) fn close_board(&mut self) {
         self.exit_diff_mode();
         self.board = None;
@@ -440,6 +514,7 @@ impl GerberKitApp {
         self.collapsed_layer_groups.clear();
         self.solo_layer = None;
         self.pre_solo_visibility.clear();
+        self.pre_realistic_visibility.clear();
         self.cached_stats_key = None;
         self.cached_stats = DrillsAndAperturesStats::default();
         self.netlist_index = None;
@@ -461,5 +536,160 @@ impl GerberKitApp {
         self.two_object_align = TwoObjectAlignState::default();
         self.pending_unload_layer = None;
         self.clear_selection_and_tools();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcb_ir::{CopperSide, Layer, LayerId, LayerRole, Side};
+
+    fn make_test_app() -> GerberKitApp {
+        let mut app =
+            GerberKitApp::new_headless(&egui::Context::default(), None, UserConfig::default());
+        let mut board = Board::new("test");
+        board.layers = vec![
+            Layer::new(
+                LayerId(0),
+                "Top Copper".into(),
+                "top.gtl".into(),
+                LayerRole::Copper {
+                    index: 1,
+                    side: CopperSide::Top,
+                    kind: None,
+                },
+            ),
+            Layer::new(
+                LayerId(1),
+                "Bottom Copper".into(),
+                "bot.gbl".into(),
+                LayerRole::Copper {
+                    index: 2,
+                    side: CopperSide::Bottom,
+                    kind: None,
+                },
+            ),
+            Layer::new(
+                LayerId(2),
+                "Top Silk".into(),
+                "top.gto".into(),
+                LayerRole::Silkscreen {
+                    side: Side::Top,
+                    index: 0,
+                },
+            ),
+            Layer::new(
+                LayerId(3),
+                "Bottom Silk".into(),
+                "bot.gbo".into(),
+                LayerRole::Silkscreen {
+                    side: Side::Bottom,
+                    index: 0,
+                },
+            ),
+        ];
+        app.layer_displays = board.layers.iter().map(|l| l.display).collect();
+        app.board = Some(Arc::new(board));
+        app.render_mode = RenderMode::CamXRay;
+        app.camera.flipped_x = false;
+        app
+    }
+
+    fn vis(app: &GerberKitApp) -> Vec<bool> {
+        app.layer_displays.iter().map(|d| d.visible).collect()
+    }
+
+    #[test]
+    fn realistic_enter_unflipped_applies_top_preset_and_saves_snapshot() {
+        let mut app = make_test_app();
+        // Custom initial visibility: only Bottom Copper + Top Silk visible
+        for (i, d) in app.layer_displays.iter_mut().enumerate() {
+            d.visible = matches!(i, 1 | 2);
+        }
+        let initial = vis(&app);
+
+        app.set_render_mode(RenderMode::Realistic2D);
+
+        assert_eq!(app.render_mode, RenderMode::Realistic2D);
+        assert!(!app.camera.flipped_x);
+        assert_eq!(app.pre_realistic_visibility, initial);
+        assert_eq!(vis(&app), vec![true, false, true, false]);
+    }
+
+    #[test]
+    fn realistic_enter_while_flipped_applies_bottom_preset_and_saves_snapshot() {
+        let mut app = make_test_app();
+        app.camera.flipped_x = true;
+        let initial = vis(&app);
+
+        app.set_render_mode(RenderMode::Realistic2D);
+
+        assert_eq!(app.render_mode, RenderMode::Realistic2D);
+        assert!(app.camera.flipped_x);
+        assert_eq!(app.pre_realistic_visibility, initial);
+        assert_eq!(vis(&app), vec![false, true, false, true]);
+    }
+
+    #[test]
+    fn realistic_flip_toggles_top_and_bottom_presets() {
+        let mut app = make_test_app();
+        app.set_render_mode(RenderMode::Realistic2D);
+        assert_eq!(vis(&app), vec![true, false, true, false]);
+
+        app.toggle_flip_view();
+        assert!(app.camera.flipped_x);
+        assert_eq!(vis(&app), vec![false, true, false, true]);
+
+        app.toggle_flip_view();
+        assert!(!app.camera.flipped_x);
+        assert_eq!(vis(&app), vec![true, false, true, false]);
+    }
+
+    #[test]
+    fn realistic_flip_in_cam_xray_preserves_visibility() {
+        let mut app = make_test_app();
+        for (i, d) in app.layer_displays.iter_mut().enumerate() {
+            d.visible = i == 0 || i == 3;
+        }
+        let initial = vis(&app);
+
+        app.toggle_flip_view();
+
+        assert!(app.camera.flipped_x);
+        assert_eq!(app.render_mode, RenderMode::CamXRay);
+        assert_eq!(vis(&app), initial);
+    }
+
+    #[test]
+    fn realistic_exit_restores_saved_snapshot_after_flipping() {
+        let mut app = make_test_app();
+        for (i, d) in app.layer_displays.iter_mut().enumerate() {
+            d.visible = matches!(i, 0 | 3);
+        }
+        let initial = vis(&app);
+
+        app.set_render_mode(RenderMode::Realistic2D);
+        app.toggle_flip_view();
+        assert_eq!(vis(&app), vec![false, true, false, true]);
+
+        app.set_render_mode(RenderMode::CamXRay);
+
+        assert_eq!(app.render_mode, RenderMode::CamXRay);
+        assert_eq!(vis(&app), initial);
+        assert!(app.pre_realistic_visibility.is_empty());
+    }
+
+    #[test]
+    fn realistic_exit_ignores_mismatched_snapshot_length() {
+        let mut app = make_test_app();
+        app.set_render_mode(RenderMode::Realistic2D);
+        app.pre_realistic_visibility = vec![true, false]; // mismatched length
+        let before_exit = vis(&app);
+
+        app.set_render_mode(RenderMode::CamXRay);
+
+        assert_eq!(app.render_mode, RenderMode::CamXRay);
+        assert_eq!(vis(&app), before_exit);
+        assert!(app.pre_realistic_visibility.is_empty());
     }
 }

@@ -362,6 +362,7 @@ impl GerberKitApp {
                     }
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
+                    self.pre_realistic_visibility.clear();
                     self.clear_selection_and_tools();
                     if done.is_edit_loaded {
                         if !imported_paths.is_empty() {
@@ -455,6 +456,7 @@ impl GerberKitApp {
                     self.selected_net = None;
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
+                    self.pre_realistic_visibility.clear();
                     for p in imported_paths {
                         if !self.last_import_paths.contains(&p) {
                             self.last_import_paths.push(p);

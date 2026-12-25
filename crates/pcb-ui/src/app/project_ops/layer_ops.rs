@@ -310,6 +310,7 @@ impl GerberKitApp {
                     board.layers.push(new_layer);
                     board.recompute_bounds();
                     self.layer_displays.push(disp);
+                    self.pre_realistic_visibility.clear();
                     self.layer_revs.push(1);
                     crate::app::spatial_indices_mut(&mut self.spatial_indices, &board.layers)
                         .push(done.spatial_index);
@@ -370,6 +371,7 @@ impl GerberKitApp {
 
         if layer_idx < self.layer_displays.len() {
             self.layer_displays.remove(layer_idx);
+            self.pre_realistic_visibility.clear();
         }
         if layer_idx < self.layer_revs.len() {
             self.layer_revs.remove(layer_idx);

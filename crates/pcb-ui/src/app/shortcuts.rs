@@ -1,7 +1,6 @@
 //! Keyboard shortcut dispatch and keybinding chord matching.
 
 use egui::Key;
-use pcb_render::RenderMode;
 
 use crate::diff_mode::SnapAlignState;
 use crate::session::PendingBoardAction;
@@ -204,7 +203,7 @@ impl GerberKitApp {
             self.fit_board_to_view();
         }
         if shortcut_pressed(ctx, &kb.flip_view) && self.board.is_some() {
-            self.camera.flipped_x = !self.camera.flipped_x;
+            self.toggle_flip_view();
         }
         if shortcut_pressed(ctx, &kb.toggle_grid) {
             self.config.viewport.show_grid = !self.config.viewport.show_grid;
@@ -214,11 +213,7 @@ impl GerberKitApp {
             && self.diff_session.is_none()
             && shortcut_pressed(ctx, &kb.toggle_realistic)
         {
-            self.render_mode = match self.render_mode {
-                RenderMode::CamXRay => RenderMode::Realistic2D,
-                RenderMode::Realistic2D => RenderMode::CamXRay,
-                RenderMode::Diff => RenderMode::Diff,
-            };
+            self.toggle_realistic_mode();
         }
 
         // Diff Mode shortcuts: N/P next/prev change, Space blink Old↔New, 1/2/3 channel toggles

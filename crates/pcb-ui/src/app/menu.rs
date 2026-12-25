@@ -255,14 +255,16 @@ impl GerberKitApp {
                     self.zoom_viewport(1.0 / 1.25);
                 }
                 ui.add_enabled_ui(has_board, |ui| {
+                    let mut flipped = self.camera.flipped_x;
                     if menu_checkbox_with_shortcut(
                         ui,
-                        &mut self.camera.flipped_x,
+                        &mut flipped,
                         "Flip View (Top / Bottom)",
                         &kb.flip_view,
                     )
                     .changed()
                     {
+                        self.set_flipped_x(flipped);
                         ui.close();
                     }
                 });
@@ -402,7 +404,7 @@ impl GerberKitApp {
                             .radio(self.render_mode == RenderMode::CamXRay, "CAM X-Ray")
                             .clicked()
                         {
-                            self.render_mode = RenderMode::CamXRay;
+                            self.set_render_mode(RenderMode::CamXRay);
                             ui.close();
                         }
                         if menu_radio_with_shortcut(
@@ -413,7 +415,7 @@ impl GerberKitApp {
                         )
                         .clicked()
                         {
-                            self.render_mode = RenderMode::Realistic2D;
+                            self.set_render_mode(RenderMode::Realistic2D);
                             ui.close();
                         }
                     });

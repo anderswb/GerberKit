@@ -92,7 +92,7 @@ impl GerberKitApp {
                     )
                     .clicked()
                     {
-                        self.camera.flipped_x = !self.camera.flipped_x;
+                        self.toggle_flip_view();
                     }
                 }
                 if toolbar_toggle_button(
@@ -121,11 +121,7 @@ impl GerberKitApp {
                         .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
                         .on_disabled_hover_text("Realistic 2D is unavailable during Revision Diff");
                         if resp.clicked() {
-                            self.render_mode = if is_realistic {
-                                RenderMode::CamXRay
-                            } else {
-                                RenderMode::Realistic2D
-                            };
+                            self.toggle_realistic_mode();
                         }
                     });
                     if is_realistic {

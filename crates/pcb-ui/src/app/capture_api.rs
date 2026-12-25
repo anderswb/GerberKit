@@ -422,7 +422,7 @@ impl GerberKitApp {
     }
 
     pub(crate) fn capture_set_flipped(&mut self, flipped: bool) {
-        self.camera.flipped_x = flipped;
+        self.set_flipped_x(flipped);
     }
 
     pub(crate) fn capture_open_diagnostics_tab(
@@ -447,7 +447,7 @@ impl GerberKitApp {
     }
 
     pub(crate) fn capture_set_render_mode(&mut self, mode: RenderMode) {
-        self.render_mode = mode;
+        self.set_render_mode(mode);
     }
 
     pub(crate) fn capture_set_left_tab(&mut self, tab: LeftTab) {
