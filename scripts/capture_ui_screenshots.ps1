@@ -33,4 +33,4 @@ Write-Host "Capturing GerberKit UI screenshots into '$OutDir'..."
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
-Write-Host "Done! Screenshots saved under '$OutDir\dark' and '$OutDir\light'."
+Write-Host "Done! Open '$OutDir\index.html' (or '$OutDir\README.md') to browse screenshots under '$OutDir\dark' and '$OutDir\light'."

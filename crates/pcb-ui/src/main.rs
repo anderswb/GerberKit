@@ -4,6 +4,7 @@
 
 mod app;
 mod capture;
+mod capture_gallery;
 mod component;
 mod config;
 mod diff_mode;

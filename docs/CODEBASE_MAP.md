@@ -166,7 +166,8 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/diff_mode/state.rs` (15.6 KB) — `DiffSessionState`, pair matching, and background `rayon` XOR worker.
 - `src/diff_mode/toolbar.rs` (16.2 KB) — Replacement single-row Diff Toolbar (Old/New names, View, Filter, Tools, Navigate, first-use coach mark).
 - `src/diff_mode/drawer.rs` (31.4 KB) — Diff Layers panel, Drill & Rout Diff panel, and bottom Changes drawer.
-- `src/capture.rs` (35.5 KB) — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`).
+- `src/capture.rs` (47.0 KB) — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`).
+- `src/capture_gallery.rs` (13.2 KB) — Generates `README.md` and offline mobile-friendly `index.html` gallery viewer (`assets/gallery_viewer.html`).
 - `src/app/mod.rs` (14.8 KB) — Core `GerberKitApp` state, DRC worker/dialog state, constructors, `eframe::App` impl, OS path launcher, and module declarations.
 - `src/app/drc_ops.rs` (11.7 KB) — Background `rayon` DRC worker dispatch, polling, waiver management, & finding jump/selection.
 - `src/app/board_ops.rs` (15.8 KB) — Board envelope/origin/layer display helpers, preflight audit & action dispatch, solo mode, selection/DRC clearing, camera fit/jump, and board close.

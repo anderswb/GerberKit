@@ -333,11 +333,11 @@ fn default_sample_paths() -> (Option<PathBuf>, Option<PathBuf>) {
     (board, diff_new)
 }
 
-struct CaptureEntry {
-    filename: &'static str,
-    section: &'static str,
-    title: &'static str,
-    description: &'static str,
+pub(crate) struct CaptureEntry {
+    pub(crate) filename: &'static str,
+    pub(crate) section: &'static str,
+    pub(crate) title: &'static str,
+    pub(crate) description: &'static str,
 }
 
 /// Options controlling headless UI screenshot capture.
@@ -365,7 +365,7 @@ impl CaptureOptions {
 }
 
 /// Capture a headless UI screenshot gallery into `out_dir`,
-/// along with a generated `README.md` describing every captured view.
+/// along with generated `README.md` and offline `index.html` viewers.
 pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), String> {
     let (def_board, def_diff) = default_sample_paths();
     let board_path: Option<PathBuf> = options.board_path.clone().or(def_board);
@@ -1142,84 +1142,19 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
     }
 
     let theme_dirs: Vec<&str> = themes.iter().map(|(_, name)| *name).collect();
-    write_gallery_markdown(
-        out_dir,
-        &ctx.gpu_info,
-        board_path.as_deref(),
-        diff_new_path.as_deref(),
-        &theme_dirs,
-        &manifest,
-    )?;
+    let meta = crate::capture_gallery::GalleryMeta {
+        capture_w: CAPTURE_W,
+        capture_h: CAPTURE_H,
+        logical_w: LOGICAL_W,
+        logical_h: LOGICAL_H,
+        pixels_per_point: PIXELS_PER_POINT,
+        gpu_name: &ctx.gpu_info.name,
+        gpu_backend: format!("{:?}", ctx.gpu_info.backend),
+        board_path: board_path.as_deref(),
+        diff_new_path: diff_new_path.as_deref(),
+        theme_dirs: &theme_dirs,
+    };
+    crate::capture_gallery::write_gallery_outputs(out_dir, &meta, &manifest)?;
 
-    Ok(())
-}
-
-fn write_gallery_markdown(
-    out_dir: &Path,
-    gpu_info: &wgpu::AdapterInfo,
-    board_path: Option<&Path>,
-    diff_new_path: Option<&Path>,
-    theme_dirs: &[&str],
-    manifest: &[CaptureEntry],
-) -> Result<(), String> {
-    use std::fmt::Write as _;
-
-    let mut md = String::new();
-    let _ = writeln!(md, "# GerberKit UI Screenshot Gallery\n");
-    let _ = writeln!(
-        md,
-        "- **Resolution:** `{CAPTURE_W}×{CAPTURE_H}` (`{LOGICAL_W:.0}×{LOGICAL_H:.0}` logical @ `{PIXELS_PER_POINT:.0}x` HiDPI)"
-    );
-    let _ = writeln!(
-        md,
-        "- **GPU Adapter:** `{}` (`{:?}`)",
-        gpu_info.name, gpu_info.backend
-    );
-    if let Some(bp) = board_path {
-        let _ = writeln!(md, "- **Board Sample:** `{}`", bp.display());
-    }
-    if let Some(np) = diff_new_path {
-        let _ = writeln!(md, "- **Diff New Sample:** `{}`", np.display());
-    }
-    let _ = writeln!(
-        md,
-        "- **Views Captured:** {} views × {} theme(s) (`{}`) = {} PNGs\n",
-        manifest.len(),
-        theme_dirs.len(),
-        theme_dirs.join("`, `"),
-        manifest.len() * theme_dirs.len()
-    );
-
-    let has_dark = theme_dirs.contains(&"dark");
-    let has_light = theme_dirs.contains(&"light");
-    let mut current_section = "";
-    for entry in manifest {
-        if entry.section != current_section {
-            current_section = entry.section;
-            let _ = writeln!(md, "## {current_section}\n");
-            let _ = writeln!(md, "| File | View | Dark | Light | What Is Shown |");
-            let _ = writeln!(md, "| :--- | :--- | :---: | :---: | :--- |");
-        }
-        let dark_cell = if has_dark {
-            format!("[Dark](dark/{})", entry.filename)
-        } else {
-            "—".to_string()
-        };
-        let light_cell = if has_light {
-            format!("[Light](light/{})", entry.filename)
-        } else {
-            "—".to_string()
-        };
-        let _ = writeln!(
-            md,
-            "| `{}` | **{}** | {} | {} | {} |",
-            entry.filename, entry.title, dark_cell, light_cell, entry.description
-        );
-    }
-
-    let index_path = out_dir.join("README.md");
-    std::fs::write(&index_path, md)
-        .map_err(|e| format!("failed writing {}: {e}", index_path.display()))?;
-    println!("Saved {}", index_path.display());
     Ok(())
 }
