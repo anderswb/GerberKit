@@ -26,7 +26,7 @@ impl GerberKitApp {
 
         // Poll background import, project load, single-layer reload, export, auto-save & diff XOR worker
         self.poll_background_import(&ctx);
-        self.poll_pending_project_load();
+        self.poll_pending_project_load(&ctx);
         self.poll_pending_project_save();
         self.poll_pending_layer_reload();
         self.poll_pending_export(&ctx);

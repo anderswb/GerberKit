@@ -278,11 +278,13 @@ impl GerberKitApp {
                         prev.cancel_worker();
                     }
                     self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
-                    let mut session = DiffSessionState::new(
+                    let mut session = DiffSessionState::new_with_options(
                         board_old,
                         Arc::new(done.board),
                         self.diff_board_gen,
                         done.spatial_indices,
+                        imported_paths,
+                        pcb_diff::AlignmentOffset::ZERO,
                         done.diff_links,
                         ctx.clone(),
                     );
@@ -302,6 +304,7 @@ impl GerberKitApp {
                     self.left_drawer_open = true;
                     self.left_tab = LeftTab::Layers;
                     self.clear_selection_and_tools();
+                    self.mark_project_dirty();
                     self.show_toast(format!(
                         "Diff started vs \"{board_label}\" ({linked_n} linked pairs)"
                     ));
@@ -363,18 +366,24 @@ impl GerberKitApp {
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
                     self.pre_realistic_visibility.clear();
+                    self.sync_component_refdes_defaults();
                     self.clear_selection_and_tools();
                     if done.is_edit_loaded {
                         if !imported_paths.is_empty() {
                             self.last_import_paths = imported_paths;
                         }
+                        self.mark_drc_stale();
                         self.mark_project_dirty();
                         self.show_toast("Applied stackup & format changes");
                     } else {
+                        self.clear_drc_state();
                         self.needs_fit_on_next_frame = true;
                         if !imported_paths.is_empty() {
                             self.last_import_paths = imported_paths;
+                            self.auto_load_board_waivers(None);
                             self.schedule_autosave_on_import(ctx.clone());
+                        } else {
+                            self.reset_drc_waivers();
                         }
                     }
                 } else if let Some(board_arc) = &mut self.board {
@@ -457,6 +466,7 @@ impl GerberKitApp {
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();
                     self.pre_realistic_visibility.clear();
+                    self.sync_component_refdes_defaults();
                     for p in imported_paths {
                         if !self.last_import_paths.contains(&p) {
                             self.last_import_paths.push(p);
@@ -542,6 +552,9 @@ impl GerberKitApp {
                 }
                 LayerPanelAction::DisplayChanged => {
                     self.mark_project_dirty();
+                }
+                LayerPanelAction::RefdesConfigChanged => {
+                    let _ = self.config.save();
                 }
                 LayerPanelAction::VisibilityToggled => {
                     self.solo_layer = None;

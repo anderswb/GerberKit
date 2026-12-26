@@ -77,6 +77,7 @@ pub enum LayerPanelAction {
     SetActive(usize),
     VisibilityToggled,
     DisplayChanged,
+    RefdesConfigChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +112,7 @@ pub fn show_layers_panel(
     collapsed_groups: &mut HashSet<LayerGroup>,
     solo_layer: Option<usize>,
     compact_badges: &mut bool,
+    show_refdes_labels: &mut bool,
     component_refdes_visible: &mut HashSet<LayerId>,
     units: &UnitsConfig,
 ) -> Vec<LayerPanelAction> {
@@ -323,6 +325,21 @@ pub fn show_layers_panel(
 
                 if is_collapsed {
                     continue;
+                }
+
+                if group == LayerGroup::OverlaysCompanions {
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        if ui
+                            .checkbox(show_refdes_labels, "Show Refdes Labels")
+                            .on_hover_text(
+                                "Show world-space reference designator labels on visible component layers",
+                            )
+                            .changed()
+                        {
+                            actions.push(LayerPanelAction::RefdesConfigChanged);
+                        }
+                    });
                 }
 
                 for idx in start..end {
@@ -568,17 +585,23 @@ pub fn show_layers_panel(
                             actions.push(LayerPanelAction::DisplayChanged);
                         }
                         if is_component {
-                            let refdes_on = component_refdes_visible.contains(&layer.id);
+                            let refdes_on =
+                                *show_refdes_labels && component_refdes_visible.contains(&layer.id);
                             if ui
-                                .selectable_label(refdes_on, "Refdes")
-                                .on_hover_text(if refdes_on {
+                                .add_enabled(
+                                    *show_refdes_labels,
+                                    egui::Button::selectable(refdes_on, "Refdes"),
+                                )
+                                .on_hover_text(if !*show_refdes_labels {
+                                    "Enable 'Show Refdes Labels' above to display RefDes overlays"
+                                } else if refdes_on {
                                     "Hide RefDes labels for this layer"
                                 } else {
                                     "Show RefDes labels for this layer"
                                 })
                                 .clicked()
                             {
-                                if refdes_on {
+                                if component_refdes_visible.contains(&layer.id) {
                                     component_refdes_visible.remove(&layer.id);
                                 } else {
                                     component_refdes_visible.insert(layer.id);

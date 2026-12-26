@@ -423,10 +423,12 @@ fn severity_badge_pill(ui: &mut egui::Ui, severity: DrcSeverity) {
 }
 
 /// Inspector view for a selected geometric [`DrcViolation`].
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show_drc_violation_section(
     ui: &mut egui::Ui,
     board: &Board,
     layer_displays: &[LayerDisplay],
+    violation_idx: usize,
     violation: &DrcViolation,
     physical_netlist: Option<&PhysicalNetlist>,
     units: &UnitsConfig,
@@ -436,8 +438,9 @@ pub(super) fn show_drc_violation_section(
         violation.rule_id,
         DrcRuleId::Drc013MaxAspectRatio | DrcRuleId::Drc021MaxMaskExpansion
     );
+    let is_angle_rule = violation.rule_id == DrcRuleId::Drc052AcidTrap;
 
-    let involved_nets: Vec<String> = physical_netlist
+    let mut involved_nets: Vec<String> = physical_netlist
         .map(|pnl| {
             use std::collections::BTreeSet;
             let mut ids = BTreeSet::new();
@@ -457,6 +460,13 @@ pub(super) fn show_drc_violation_section(
                 .collect()
         })
         .unwrap_or_default();
+    if involved_nets.is_empty() {
+        for n in [&violation.net_a, &violation.net_b].into_iter().flatten() {
+            if !n.is_empty() && !involved_nets.contains(n) {
+                involved_nets.push(n.clone());
+            }
+        }
+    }
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -466,6 +476,9 @@ pub(super) fn show_drc_violation_section(
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(violation.rule_id.code()).size(15.0).strong());
                     severity_badge_pill(ui, violation.severity);
+                    if violation.waived {
+                        badge_pill(ui, "Waived");
+                    }
                 });
                 ui.add_space(4.0);
                 ui.label(RichText::new(&violation.title).strong());
@@ -485,6 +498,18 @@ pub(super) fn show_drc_violation_section(
                 }
             });
 
+            if violation.waived {
+                section_eyebrow(ui, "WAIVER");
+                inspector_card(ui, |ui| {
+                    let reason = violation
+                        .waiver_reason
+                        .as_deref()
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or("Waived");
+                    ui.label(reason);
+                });
+            }
+
             if !violation.detail.is_empty() {
                 section_eyebrow(ui, "EXPLANATION");
                 inspector_card(ui, |ui| {
@@ -497,10 +522,20 @@ pub(super) fn show_drc_violation_section(
                 inspector_card(ui, |ui| {
                     kv_grid(ui, "inspector_drc_metrics_grid", |ui| {
                         if let Some(meas) = violation.measured_nm {
-                            kv_dim_row(ui, "Measured", meas, units, action);
+                            if is_angle_rule {
+                                let s = format!("{:.1}°", meas as f64 / 1_000.0);
+                                kv_text_row(ui, "Measured", &s, action);
+                            } else {
+                                kv_dim_row(ui, "Measured", meas, units, action);
+                            }
                         }
                         if let Some(req) = violation.required_nm {
-                            kv_dim_row(ui, "Required", req, units, action);
+                            if is_angle_rule {
+                                let s = format!("{:.1}°", req as f64 / 1_000.0);
+                                kv_text_row(ui, "Required", &s, action);
+                            } else {
+                                kv_dim_row(ui, "Required", req, units, action);
+                            }
                         }
                         if let (Some(meas), Some(req)) =
                             (violation.measured_nm, violation.required_nm)
@@ -510,7 +545,12 @@ pub(super) fn show_drc_violation_section(
                             } else {
                                 ("Shortfall", req.saturating_sub(meas))
                             };
-                            kv_dim_row(ui, label, delta, units, action);
+                            if is_angle_rule {
+                                let s = format!("{:.1}°", delta as f64 / 1_000.0);
+                                kv_text_row(ui, label, &s, action);
+                            } else {
+                                kv_dim_row(ui, label, delta, units, action);
+                            }
                         }
                     });
                 });
@@ -520,8 +560,15 @@ pub(super) fn show_drc_violation_section(
             inspector_card(ui, |ui| {
                 kv_grid(ui, "inspector_drc_violation_grid", |ui| {
                     kv_text_row(ui, "Rule", violation.rule_id.code(), action);
+                    kv_text_row(ui, "Rule Name", violation.rule_id.label(), action);
                     kv_text_row(ui, "Severity", violation.severity.label(), action);
                     kv_text_row(ui, "Category", violation.category.label(), action);
+                    kv_text_row(
+                        ui,
+                        "Status",
+                        if violation.waived { "Waived" } else { "Active" },
+                        action,
+                    );
                     kv_point_row(ui, "Location", violation.location_nm, units, action);
                     if !involved_nets.is_empty() {
                         let net_label = if involved_nets.len() == 1 {
@@ -532,11 +579,23 @@ pub(super) fn show_drc_violation_section(
                         let joined = involved_nets.join(", ");
                         kv_text_row(ui, net_label, &joined, action);
                     }
+                    let fp = violation.effective_fingerprint();
+                    kv_text_row(ui, "Fingerprint", &fp, action);
                 });
                 ui.add_space(6.0);
-                if ui.small_button("Jump to Location").clicked() {
-                    *action = Some(InspectorAction::JumpToPoint(violation.location_nm));
-                }
+                ui.horizontal(|ui| {
+                    if ui.small_button("Jump to Location").clicked() {
+                        *action = Some(InspectorAction::JumpToPoint(violation.location_nm));
+                    }
+                    let waive_lbl = if violation.waived {
+                        "Remove Waiver"
+                    } else {
+                        "Waive Finding"
+                    };
+                    if ui.small_button(waive_lbl).clicked() {
+                        *action = Some(InspectorAction::ToggleDrcWaiver(violation_idx));
+                    }
+                });
             });
         });
 }

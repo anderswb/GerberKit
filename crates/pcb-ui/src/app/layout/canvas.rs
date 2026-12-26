@@ -429,13 +429,18 @@ impl GerberKitApp {
                         }
                     }
 
-                    // 4.4. Per-layer Component RefDes labels (independent of origin marker eye toggle)
-                    if !self.component_refdes_visible.is_empty() && self.diff_session.is_none() {
+                    // 4.4. World-space Component RefDes labels anchored at visible component centroids
+                    if self.config.viewport.show_refdes_labels
+                        && !self.component_refdes_visible.is_empty()
+                        && self.diff_session.is_none()
+                    {
                         paint_component_refdes_overlay(
                             &painter,
                             board,
                             &self.layer_displays,
+                            &self.spatial_indices,
                             &self.component_refdes_visible,
+                            self.config.viewport.show_refdes_labels,
                             &self.camera,
                             rect,
                             ppp,

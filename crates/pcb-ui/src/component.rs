@@ -252,7 +252,7 @@ fn detect_part_kind_and_group(
         );
     }
 
-    // Case D: ComponentOutline — group all outline primitives sharing the same refdes
+    // Case D: ComponentOutline — group all component primitives (outline + center crosshair) sharing the same refdes
     if aper_fn == Some(AperFunction::ComponentOutline) {
         if let Some(target_ref) = refdes_sym {
             let outline_group: Vec<usize> = layer
@@ -262,8 +262,10 @@ fn detect_part_kind_and_group(
                 .filter(|(_, p)| {
                     !p.meta_id.is_none() && {
                         let m = board.meta.get(p.meta_id);
-                        m.aper_function == Some(AperFunction::ComponentOutline)
-                            && m.component_ref == Some(target_ref)
+                        matches!(
+                            m.aper_function,
+                            Some(AperFunction::ComponentOutline | AperFunction::ComponentMain)
+                        ) && m.component_ref == Some(target_ref)
                     }
                 })
                 .map(|(i, _)| i)

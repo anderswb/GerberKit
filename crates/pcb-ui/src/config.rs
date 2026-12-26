@@ -384,6 +384,8 @@ pub struct ViewportConfig {
     pub magnetic_snap: bool,
     pub snap_radius_px: f32,
     pub show_fps: bool,
+    #[serde(default = "default_true")]
+    pub show_refdes_labels: bool,
 }
 
 impl Default for ViewportConfig {
@@ -400,6 +402,7 @@ impl Default for ViewportConfig {
             magnetic_snap: true,
             snap_radius_px: 12.0,
             show_fps: false,
+            show_refdes_labels: true,
         }
     }
 }

@@ -151,6 +151,28 @@ pub(super) fn load_project_worker(
         }
     }
 
+    // Fallback: if `layers` had no matching files (e.g. a hand-authored `[diff]` project with
+    // `rev_a_sources` or `source_roots` only), stage Rev A from those root sources.
+    if paths_to_stage.is_empty() && project.layers.is_empty() {
+        let fallback_roots: Vec<&str> = match &project.diff {
+            Some(d) if !d.rev_a_sources.is_empty() => {
+                d.rev_a_sources.iter().map(String::as_str).collect()
+            }
+            _ => project
+                .source_roots
+                .iter()
+                .map(|sr| sr.path.as_str())
+                .collect(),
+        };
+        for raw in fallback_roots {
+            if let Some(resolved) = GkProject::resolve_source_path(&project_path, raw)
+                && staged_keys.insert(canonical_key(&resolved))
+            {
+                paths_to_stage.push(resolved);
+            }
+        }
+    }
+
     let excluded_norm: HashSet<String> = project
         .excluded_files
         .iter()
@@ -317,6 +339,71 @@ pub(super) fn load_project_worker(
     // Ensure plan.board_name stays in sync
     plan.board_name = board.name.clone();
 
+    // Restore persisted `[diff]` Revision Diff session when present in `.gkproj`.
+    let mut loaded_diff: Option<LoadedDiffSession> = None;
+    if let Some(diff_cfg) = &project.diff
+        && diff_cfg.is_active()
+    {
+        let mut rev_b_seen: HashSet<PathBuf> = HashSet::new();
+        let mut rev_b_paths: Vec<PathBuf> = Vec::new();
+        for raw_b in &diff_cfg.rev_b_sources {
+            if let Some(resolved_b) = GkProject::resolve_source_path(&project_path, raw_b) {
+                if rev_b_seen.insert(canonical_key(&resolved_b)) {
+                    rev_b_paths.push(resolved_b);
+                }
+            } else {
+                board.warnings.push(ParseWarning {
+                    file: raw_b.clone(),
+                    line: None,
+                    severity: WarningSeverity::Warning,
+                    category: WarningCategory::Config,
+                    message: format!(
+                        "Missing Revision Diff Rev B source '{raw_b}' — Diff Mode could not restore that source."
+                    ),
+                    location_nm: None,
+                });
+            }
+        }
+
+        if !rev_b_paths.is_empty() {
+            match stage_paths(&rev_b_paths).and_then(|p| import_plan(&p)) {
+                Ok(board_new) => {
+                    let spatial_indices_new: Vec<LayerSpatialIndex> = board_new
+                        .layers
+                        .par_iter()
+                        .map(LayerSpatialIndex::from_layer)
+                        .collect();
+                    let manual_overrides: HashMap<usize, Option<usize>> = diff_cfg
+                        .manual_links
+                        .iter()
+                        .map(|link| (link.rev_b, link.rev_a))
+                        .collect();
+                    let alignment = pcb_diff::AlignmentOffset {
+                        dx_nm: diff_cfg.dx_nm,
+                        dy_nm: diff_cfg.dy_nm,
+                    };
+                    loaded_diff = Some(LoadedDiffSession {
+                        board_new,
+                        spatial_indices_new,
+                        rev_b_paths,
+                        alignment,
+                        manual_overrides,
+                    });
+                }
+                Err(err) => {
+                    board.warnings.push(ParseWarning {
+                        file: "Diff".into(),
+                        line: None,
+                        severity: WarningSeverity::Warning,
+                        category: WarningCategory::Config,
+                        message: format!("Failed to restore Revision Diff Rev B board: {err}"),
+                        location_nm: None,
+                    });
+                }
+            }
+        }
+    }
+
     Ok(CompletedProjectLoad {
         project_path,
         project,
@@ -328,6 +415,7 @@ pub(super) fn load_project_worker(
         resolved_paths,
         missing_files,
         changed_files,
+        loaded_diff,
     })
 }
 

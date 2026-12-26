@@ -23,10 +23,10 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use egui::{Pos2, Rect};
-use pcb_drc::{DrcReport, DrcRuleDeck, PreflightReport, PreflightSeverity};
+use pcb_drc::{DrcReport, DrcRuleDeck, DrcWaiverFile, PreflightReport, PreflightSeverity};
 use pcb_geom::{EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget};
 use pcb_import::{ImportMode, ImportPlan};
-use pcb_ir::{Board, Layer, LayerDisplay, LayerId, ParseWarning, PointNm};
+use pcb_ir::{Board, Layer, LayerDisplay, LayerId, LayerRole, ParseWarning, PointNm};
 use pcb_render::{Camera2D, RealisticStyle, RenderMode};
 
 use crate::config::{ThemeMode, UserConfig};
@@ -238,6 +238,9 @@ pub struct GerberKitApp {
     drc_stale: bool,
     drc_filter: DrcFilterState,
     drc_run: Option<DrcRunState>,
+    drc_waivers: DrcWaiverFile,
+    drc_waivers_path: Option<PathBuf>,
+    drc_waivers_dirty: bool,
 }
 
 impl GerberKitApp {
@@ -406,6 +409,21 @@ impl GerberKitApp {
             drc_stale: false,
             drc_filter: DrcFilterState::default(),
             drc_run: None,
+            drc_waivers: DrcWaiverFile::new(),
+            drc_waivers_path: None,
+            drc_waivers_dirty: false,
+        }
+    }
+
+    /// Enable RefDes label overlays by default for every `LayerRole::Component` layer on the active board.
+    pub(super) fn sync_component_refdes_defaults(&mut self) {
+        self.component_refdes_visible.clear();
+        if let Some(board) = &self.board {
+            for layer in &board.layers {
+                if matches!(layer.role, LayerRole::Component { .. }) {
+                    self.component_refdes_visible.insert(layer.id);
+                }
+            }
         }
     }
 }

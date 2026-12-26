@@ -305,9 +305,13 @@ impl GerberKitApp {
                     let new_id = pcb_ir::LayerId(board.layers.len() as u32);
                     let mut new_layer = done.layer;
                     new_layer.id = new_id;
+                    let is_comp = matches!(new_layer.role, LayerRole::Component { .. });
                     let disp = new_layer.display;
                     let name = new_layer.name.clone();
                     board.layers.push(new_layer);
+                    if is_comp {
+                        self.component_refdes_visible.insert(new_id);
+                    }
                     board.recompute_bounds();
                     self.layer_displays.push(disp);
                     self.pre_realistic_visibility.clear();

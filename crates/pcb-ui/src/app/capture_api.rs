@@ -72,7 +72,7 @@ impl GerberKitApp {
         self.preflight_banner_elapsed_secs = 0.0;
         self.preflight_selected_row = None;
         self.inline_drill_fix = None;
-        self.component_refdes_visible.clear();
+        self.sync_component_refdes_defaults();
         self.collapsed_layer_groups.clear();
         self.expanded_layers = vec![false; n];
         self.solo_layer = None;
@@ -81,6 +81,7 @@ impl GerberKitApp {
         self.clear_selection_and_tools();
         self.needs_fit_on_next_frame = true;
         self.last_import_paths = paths.to_vec();
+        self.auto_load_board_waivers(None);
         Ok(())
     }
 
@@ -102,11 +103,13 @@ impl GerberKitApp {
             .map(LayerSpatialIndex::from_layer)
             .collect();
         self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
-        let mut session = DiffSessionState::new(
+        let mut session = DiffSessionState::new_with_options(
             board_old,
             Arc::new(board_new),
             self.diff_board_gen,
             spatial_indices_new,
+            new_paths.to_vec(),
+            pcb_diff::AlignmentOffset::ZERO,
             std::collections::HashMap::new(),
             ctx.clone(),
         );
@@ -288,6 +291,9 @@ impl GerberKitApp {
             let netlist_ref = self.physical_nets.netlist.as_deref();
             if let Ok(mut report) = run_drc(&board, netlist_ref, &self.drc_deck, &cancel, |_| {}) {
                 report.preset_name = self.drc_preset_name.clone();
+                if !self.drc_waivers.is_empty() {
+                    pcb_drc::apply_waivers(&mut report, &self.drc_waivers);
+                }
                 self.drc_report = Some(report);
                 self.drc_stale = false;
             }

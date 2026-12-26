@@ -1,18 +1,21 @@
 //! Background DRC worker orchestration and `GerberKitApp` DRC operations.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use pcb_drc::{
-    DrcError, DrcReport, DrcRuleDeck, ExtractionConfig, builtin_presets, discover_presets,
-    extract_physical_netlist, run_drc,
+    DEFAULT_WAIVER_FILENAME, DrcError, DrcReport, DrcRuleDeck, DrcWaiverEntry, DrcWaiverFile,
+    ExtractionConfig, apply_waivers, builtin_presets, discover_presets, extract_physical_netlist,
+    load_waiver_file, run_drc, save_waiver_file,
 };
 use pcb_ir::{BBoxNm, PhysicalNetlist};
 
 use crate::config::UserConfig;
 use crate::panels::{ActiveSelection, DiagnosticsTab};
+use crate::project::GkProject;
 
 use super::GerberKitApp;
 
@@ -24,10 +27,13 @@ pub(crate) struct DrcRunProgress {
     pub(crate) total: usize,
 }
 
+/// Outcome returned when a background DRC worker job finishes.
+type DrcWorkerOutcome = Result<Box<(DrcReport, Option<PhysicalNetlist>)>, String>;
+
 /// Messages sent from the background DRC worker to the UI thread.
 pub(crate) enum DrcWorkerEvent {
     Progress(DrcRunProgress),
-    Finished(Result<(DrcReport, Option<PhysicalNetlist>), String>),
+    Finished(DrcWorkerOutcome),
 }
 
 /// Active background DRC run handle stored on [`GerberKitApp`].
@@ -66,6 +72,102 @@ pub(super) fn resolve_drc_preset_tuple(preset_id: &str) -> (String, String, DrcR
             DrcRuleDeck::default(),
         ),
     }
+}
+
+/// Discover an existing `pcb-drc-waivers.toml` file for the active board/project:
+/// 1. Explicit `recorded_waivers` path from `.gkproj` (resolved relative to `project_path`),
+/// 2. Sibling `pcb-drc-waivers.toml` next to `project_path` (when a user `.gkproj` is active),
+/// 3. Sibling `pcb-drc-waivers.toml` inside an imported directory or next to an imported `.zip`/CAM file.
+#[must_use]
+pub(crate) fn discover_board_waiver_path(
+    project_path: Option<&Path>,
+    recorded_waivers: Option<&str>,
+    import_paths: &[PathBuf],
+) -> Option<PathBuf> {
+    if let Some(raw) = recorded_waivers.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(proj) = project_path
+            && let Some(resolved) = GkProject::resolve_layer_path(proj, raw)
+        {
+            return Some(resolved);
+        }
+        let direct = PathBuf::from(raw);
+        if direct.is_file() {
+            return Some(direct);
+        }
+    }
+
+    if let Some(proj) = project_path
+        && let Some(dir) = proj.parent()
+    {
+        let candidate = dir.join(DEFAULT_WAIVER_FILENAME);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    for src in import_paths {
+        if src.is_dir() {
+            let candidate = src.join(DEFAULT_WAIVER_FILENAME);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        } else if let Some(parent) = src.parent() {
+            let candidate = parent.join(DEFAULT_WAIVER_FILENAME);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
+}
+
+/// Suggest the default target path for saving `pcb-drc-waivers.toml` alongside `.gkproj` or the board folder.
+#[must_use]
+pub(crate) fn default_waiver_save_path(
+    project_path: Option<&Path>,
+    current_waivers_path: Option<&Path>,
+    import_paths: &[PathBuf],
+) -> Option<PathBuf> {
+    if let Some(existing) = current_waivers_path {
+        return Some(existing.to_path_buf());
+    }
+    if let Some(proj) = project_path
+        && let Some(dir) = proj.parent()
+    {
+        return Some(dir.join(DEFAULT_WAIVER_FILENAME));
+    }
+    for src in import_paths {
+        if src.is_dir() {
+            return Some(src.join(DEFAULT_WAIVER_FILENAME));
+        }
+        if let Some(parent) = src.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            return Some(parent.join(DEFAULT_WAIVER_FILENAME));
+        }
+    }
+    None
+}
+
+/// Toggle waiver state for `report.violations[violation_idx]` inside `waivers` and re-apply
+/// `apply_waivers(report, waivers)`. Returns `Some(now_waived)` if `violation_idx` was valid.
+pub(crate) fn toggle_violation_waiver_in_file(
+    waivers: &mut DrcWaiverFile,
+    report: &mut DrcReport,
+    violation_idx: usize,
+) -> Option<bool> {
+    let target = report.violations.get(violation_idx)?.clone();
+    if target.waived {
+        waivers.waivers.retain(|entry| !entry.matches(&target));
+    } else if !waivers.waivers.iter().any(|entry| entry.matches(&target)) {
+        waivers.waivers.push(DrcWaiverEntry::from_violation(
+            &target,
+            "Waived in GerberKit",
+        ));
+    }
+    apply_waivers(report, waivers);
+    report.violations.get(violation_idx).map(|v| v.waived)
 }
 
 impl GerberKitApp {
@@ -166,7 +268,10 @@ impl GerberKitApp {
             match result {
                 Ok(mut report) => {
                     report.preset_name = preset_name;
-                    let _ = tx.send(DrcWorkerEvent::Finished(Ok((report, newly_extracted))));
+                    let _ = tx.send(DrcWorkerEvent::Finished(Ok(Box::new((
+                        report,
+                        newly_extracted,
+                    )))));
                 }
                 Err(DrcError::Cancelled) => {
                     let _ = tx.send(DrcWorkerEvent::Finished(Err("cancelled".to_owned())));
@@ -187,7 +292,7 @@ impl GerberKitApp {
 
     /// Non-blockingly poll the background DRC worker channel each frame.
     pub(super) fn poll_drc_worker(&mut self, ctx: &egui::Context) {
-        let mut finished: Option<Result<(DrcReport, Option<PhysicalNetlist>), String>> = None;
+        let mut finished: Option<DrcWorkerOutcome> = None;
         let mut disconnected = false;
 
         if let Some(run) = &mut self.drc_run {
@@ -215,7 +320,8 @@ impl GerberKitApp {
         if let Some(res) = finished {
             self.drc_run = None;
             match res {
-                Ok((report, newly_extracted)) => {
+                Ok(boxed) => {
+                    let (mut report, newly_extracted) = *boxed;
                     if let Some(nl) = newly_extracted
                         && self.physical_nets.netlist.is_none()
                     {
@@ -223,9 +329,13 @@ impl GerberKitApp {
                         self.physical_nets.netlist_gen =
                             self.physical_nets.netlist_gen.wrapping_add(1);
                     }
+                    if !self.drc_waivers.is_empty() {
+                        apply_waivers(&mut report, &self.drc_waivers);
+                    }
                     let viol_len = report.violations.len();
                     let err_n = report.error_count;
                     let warn_n = report.warning_count;
+                    let waived_n = report.waived_count;
                     self.drc_report = Some(report);
                     self.drc_stale = false;
                     if let ActiveSelection::DrcViolation(i) = self.active_selection
@@ -235,10 +345,17 @@ impl GerberKitApp {
                     }
                     self.diagnostics_open = true;
                     self.diagnostics_tab = DiagnosticsTab::Drc;
-                    let toast = if err_n == 0 && warn_n == 0 {
-                        "DRC passed: 0 errors, 0 warnings".to_owned()
+                    let waived_suffix = if waived_n > 0 {
+                        format!(" ({waived_n} waived)")
                     } else {
-                        format!("DRC complete: {err_n} error(s), {warn_n} warning(s)")
+                        String::new()
+                    };
+                    let toast = if err_n == 0 && warn_n == 0 {
+                        format!("DRC passed: 0 errors, 0 warnings{waived_suffix}")
+                    } else {
+                        format!(
+                            "DRC complete: {err_n} error(s), {warn_n} warning(s){waived_suffix}"
+                        )
                     };
                     self.show_toast(toast);
                 }
@@ -269,6 +386,163 @@ impl GerberKitApp {
         self.drc_stale = false;
         if matches!(self.active_selection, ActiveSelection::DrcViolation(_)) {
             self.active_selection = ActiveSelection::None;
+        }
+    }
+
+    /// Clear loaded DRC waivers when closing a board or starting a fresh project.
+    pub(super) fn reset_drc_waivers(&mut self) {
+        self.drc_waivers = DrcWaiverFile::new();
+        self.drc_waivers_path = None;
+        self.drc_waivers_dirty = false;
+    }
+
+    /// Auto-discover and load `pcb-drc-waivers.toml` alongside `.gkproj` or the board directory.
+    pub(super) fn auto_load_board_waivers(&mut self, recorded_waivers: Option<&str>) {
+        self.reset_drc_waivers();
+        let Some(path) = discover_board_waiver_path(
+            self.project_path.as_deref(),
+            recorded_waivers,
+            &self.last_import_paths,
+        ) else {
+            return;
+        };
+
+        match load_waiver_file(&path) {
+            Ok(waivers) => {
+                if let Some(report) = &mut self.drc_report {
+                    apply_waivers(report, &waivers);
+                }
+                self.drc_waivers = waivers;
+                self.drc_waivers_path = Some(path);
+                self.drc_waivers_dirty = false;
+            }
+            Err(err) => {
+                self.startup_warnings.push(pcb_ir::ParseWarning {
+                    file: path.display().to_string(),
+                    line: None,
+                    severity: pcb_ir::WarningSeverity::Warning,
+                    category: pcb_ir::WarningCategory::Config,
+                    message: format!("Failed to load DRC waivers '{}': {err}", path.display()),
+                    location_nm: None,
+                });
+            }
+        }
+    }
+
+    /// Toggle waive/unwaive for `violation_idx`, syncing `self.drc_waivers` and active counts.
+    pub(super) fn toggle_drc_violation_waiver(&mut self, violation_idx: usize) {
+        let Some(report) = &mut self.drc_report else {
+            return;
+        };
+        if let Some(now_waived) =
+            toggle_violation_waiver_in_file(&mut self.drc_waivers, report, violation_idx)
+        {
+            self.drc_waivers_dirty = true;
+            let msg = if now_waived {
+                "Finding waived (click 'Save Waivers' to persist to pcb-drc-waivers.toml)"
+            } else {
+                "Waiver removed (click 'Save Waivers' to update pcb-drc-waivers.toml)"
+            };
+            self.show_toast(msg);
+        }
+    }
+
+    /// Open a file picker to load a `pcb-drc-waivers.toml` file and immediately apply it.
+    pub(super) fn load_drc_waivers_dialog(&mut self) {
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Load DRC Waivers")
+            .add_filter("DRC Waivers TOML", &["toml"]);
+        if let Some(suggested) = default_waiver_save_path(
+            self.project_path.as_deref(),
+            self.drc_waivers_path.as_deref(),
+            &self.last_import_paths,
+        ) && let Some(parent) = suggested.parent()
+            && parent.is_dir()
+        {
+            dialog = dialog.set_directory(parent);
+        }
+        let Some(picked) = dialog.pick_file() else {
+            return;
+        };
+        match load_waiver_file(&picked) {
+            Ok(waivers) => {
+                let entry_count = waivers.waivers.len();
+                let mut matched_n = 0;
+                if let Some(report) = &mut self.drc_report {
+                    matched_n = apply_waivers(report, &waivers);
+                }
+                self.drc_waivers = waivers;
+                self.drc_waivers_path = Some(picked.clone());
+                self.drc_waivers_dirty = false;
+                self.mark_project_dirty();
+                let fname = picked
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(DEFAULT_WAIVER_FILENAME);
+                if self.drc_report.is_some() {
+                    self.show_toast(format!(
+                        "Loaded {entry_count} waiver rule(s) from {fname} ({matched_n} matched)"
+                    ));
+                } else {
+                    self.show_toast(format!("Loaded {entry_count} waiver rule(s) from {fname}"));
+                }
+            }
+            Err(err) => {
+                self.show_toast(format!("Failed to load waivers: {err}"));
+            }
+        }
+    }
+
+    /// Save active `self.drc_waivers` to `self.drc_waivers_path` (or prompt for a destination).
+    pub(super) fn save_drc_waivers_dialog(&mut self) {
+        let target = if let Some(existing) = self.drc_waivers_path.clone() {
+            Some(existing)
+        } else {
+            let mut dialog = rfd::FileDialog::new()
+                .set_title("Save DRC Waivers")
+                .set_file_name(DEFAULT_WAIVER_FILENAME)
+                .add_filter("DRC Waivers TOML", &["toml"]);
+            if let Some(suggested) = default_waiver_save_path(
+                self.project_path.as_deref(),
+                None,
+                &self.last_import_paths,
+            ) && let Some(parent) = suggested.parent()
+                && parent.is_dir()
+            {
+                dialog = dialog.set_directory(parent);
+            }
+            dialog.save_file().map(|mut p| {
+                if p.extension().is_none() {
+                    p.set_extension("toml");
+                }
+                p
+            })
+        };
+
+        let Some(dest) = target else {
+            return;
+        };
+
+        match save_waiver_file(&dest, &self.drc_waivers) {
+            Ok(()) => {
+                let changed_path = self.drc_waivers_path.as_deref() != Some(dest.as_path());
+                self.drc_waivers_path = Some(dest.clone());
+                self.drc_waivers_dirty = false;
+                if changed_path {
+                    self.mark_project_dirty();
+                }
+                let fname = dest
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(DEFAULT_WAIVER_FILENAME);
+                self.show_toast(format!(
+                    "Saved {} waiver(s) to {fname}",
+                    self.drc_waivers.waivers.len()
+                ));
+            }
+            Err(err) => {
+                self.show_toast(format!("Failed to save waivers: {err}"));
+            }
         }
     }
 
@@ -303,5 +577,144 @@ impl GerberKitApp {
         } else {
             self.jump_camera_to(violation.location_nm);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcb_drc::{DrcCategory, DrcRuleId, DrcSeverity, DrcViolation, violation_fingerprint};
+    use pcb_ir::PointNm;
+
+    fn unique_test_dir(tag: &str) -> PathBuf {
+        let mut dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        dir.push(format!("gerberkit_ui_waivers_{tag}_{pid}_{nanos}"));
+        std::fs::create_dir_all(&dir).expect("create temp test dir");
+        dir
+    }
+
+    fn make_synthetic_report() -> DrcReport {
+        let mut v0 = DrcViolation {
+            rule_id: DrcRuleId::Drc050MinTraceWidth,
+            category: DrcCategory::Copper,
+            severity: DrcSeverity::Error,
+            title: "Minimum trace width on F.Cu".into(),
+            detail: "Copper trace width below minimum".into(),
+            measured_nm: Some(90_000),
+            required_nm: Some(125_000),
+            layer_idx: Some(0),
+            location_nm: PointNm::new(5_000_000, 8_000_000),
+            witness_segment_nm: None,
+            affected_features: vec![(0, 0)],
+            layer_name: Some("F.Cu".into()),
+            net_a: Some("RF_FEED".into()),
+            net_b: None,
+            fingerprint: String::new(),
+            waived: false,
+            waiver_reason: None,
+        };
+        v0.fingerprint = violation_fingerprint(&v0);
+
+        let mut v1 = DrcViolation {
+            rule_id: DrcRuleId::Drc052AcidTrap,
+            category: DrcCategory::Copper,
+            severity: DrcSeverity::Warning,
+            title: "Acid trap (42.5°) on F.Cu".into(),
+            detail: "Acute concave copper junction".into(),
+            measured_nm: Some(42_500),
+            required_nm: Some(60_000),
+            layer_idx: Some(0),
+            location_nm: PointNm::new(12_000_000, 4_000_000),
+            witness_segment_nm: None,
+            affected_features: vec![(0, 1)],
+            layer_name: Some("F.Cu".into()),
+            net_a: Some("GND".into()),
+            net_b: None,
+            fingerprint: String::new(),
+            waived: false,
+            waiver_reason: None,
+        };
+        v1.fingerprint = violation_fingerprint(&v1);
+
+        let mut report = DrcReport {
+            preset_name: "Default".into(),
+            violations: vec![v0, v1],
+            checks_run: 5,
+            capped_rules: Vec::new(),
+            error_count: 0,
+            warning_count: 0,
+            info_count: 0,
+            waived_count: 0,
+            elapsed_ms: 4,
+        };
+        report.recompute_counts();
+        report
+    }
+
+    #[test]
+    fn waiver_discovery_toggle_and_toml_roundtrip_auto_apply() {
+        let dir = unique_test_dir("roundtrip");
+        let cam_zip = dir.join("RevA_cam.zip");
+        std::fs::write(&cam_zip, b"synthetic").expect("write dummy zip");
+        let waiver_path = dir.join(DEFAULT_WAIVER_FILENAME);
+
+        // No waiver file yet -> discovery returns None, default save points next to cam_zip.
+        assert_eq!(
+            discover_board_waiver_path(None, None, std::slice::from_ref(&cam_zip)),
+            None
+        );
+        assert_eq!(
+            default_waiver_save_path(None, None, std::slice::from_ref(&cam_zip)),
+            Some(waiver_path.clone())
+        );
+
+        // Toggle waiver ON for finding #0 (DRC050), save to `pcb-drc-waivers.toml`,
+        // then discover, reload, and auto-apply to a fresh report.
+        let mut report = make_synthetic_report();
+        assert_eq!(report.error_count, 1);
+        assert_eq!(report.warning_count, 1);
+        assert_eq!(report.waived_count, 0);
+
+        let mut waivers = DrcWaiverFile::new();
+        assert_eq!(
+            toggle_violation_waiver_in_file(&mut waivers, &mut report, 0),
+            Some(true)
+        );
+        assert_eq!(report.error_count, 0);
+        assert_eq!(report.warning_count, 1);
+        assert_eq!(report.waived_count, 1);
+        assert_eq!(waivers.waivers.len(), 1);
+
+        save_waiver_file(&waiver_path, &waivers).expect("save waivers toml");
+        let discovered = discover_board_waiver_path(None, None, std::slice::from_ref(&cam_zip))
+            .expect("discover sibling pcb-drc-waivers.toml");
+        assert_eq!(discovered, waiver_path);
+
+        let loaded = load_waiver_file(&discovered).expect("load waivers toml");
+        assert_eq!(loaded, waivers);
+
+        let mut fresh_report = make_synthetic_report();
+        let waived_n = apply_waivers(&mut fresh_report, &loaded);
+        assert_eq!(waived_n, 1);
+        assert_eq!(fresh_report.error_count, 0);
+        assert_eq!(fresh_report.warning_count, 1);
+        assert!(fresh_report.violations[0].waived);
+        assert!(!fresh_report.violations[1].waived);
+
+        // Unwaiving removes the matching entry and restores active error count.
+        let mut unwaived_file = loaded;
+        assert_eq!(
+            toggle_violation_waiver_in_file(&mut unwaived_file, &mut fresh_report, 0),
+            Some(false)
+        );
+        assert!(unwaived_file.is_empty());
+        assert_eq!(fresh_report.error_count, 1);
+        assert_eq!(fresh_report.waived_count, 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

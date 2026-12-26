@@ -526,6 +526,7 @@ impl GerberKitApp {
         self.preflight_checklist_open = false;
         self.inline_drill_fix = None;
         self.clear_drc_state();
+        self.reset_drc_waivers();
         self.component_refdes_visible.clear();
         self.selected_net = None;
         self.base_layer_snapshots.clear();

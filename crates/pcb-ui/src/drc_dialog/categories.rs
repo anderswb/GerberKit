@@ -1,7 +1,7 @@
 //! Category editor panes and reusable rule-row widgets for [`super::DrcRulesDialog`].
 //!
-//! Only Milestone 3a rules are rendered as active controls; reserved Milestone 3b
-//! fields remain omitted per `docs/DRC_SPEC.md` §5 and §8.
+//! Exposes all Milestone 3a and Milestone 3b geometric DRC rules formatted in the
+//! user's active [`DisplayUnit`] (and degrees for `acid_trap_angle_deg`).
 
 use egui::{CornerRadius, Margin, RichText, Ui};
 use pcb_drc::{
@@ -88,8 +88,14 @@ fn section_heading(ui: &mut Ui, title: &str) {
     ui.add_space(4.0);
 }
 
+const DEFAULT_MIN_TRACE_WIDTH_NM: i64 = 125_000;
+const DEFAULT_MIN_COPPER_SLIVER_NM: i64 = 80_000;
+const DEFAULT_ACID_TRAP_ANGLE_DEG: f64 = 60.0;
+const DEFAULT_MIN_MASK_BRIDGE_NM: i64 = 80_000;
+const DEFAULT_MIN_SILK_LINE_WIDTH_NM: i64 = 120_000;
+
 fn show_copper_section(ui: &mut Ui, rules: &mut CopperRules, unit: DisplayUnit) {
-    section_heading(ui, "Copper Clearances");
+    section_heading(ui, "Copper Clearances & Geometry");
 
     copper_distance_rule_row(
         ui,
@@ -114,6 +120,33 @@ fn show_copper_section(ui: &mut Ui, rules: &mut CopperRules, unit: DisplayUnit) 
         "Clearance from copper features to milled interior cutouts",
         &mut rules.to_cutout,
         unit,
+    );
+    opt_copper_distance_rule_row(
+        ui,
+        "cu_min_trace_width",
+        "Minimum Trace Width",
+        "Minimum copper conductor width (supports separate Outer and Inner thresholds)",
+        &mut rules.min_trace_width,
+        DrcSeverity::Error,
+        DEFAULT_MIN_TRACE_WIDTH_NM,
+        unit,
+    );
+    opt_distance_rule_row(
+        ui,
+        "cu_min_sliver",
+        "Minimum Copper Sliver",
+        "Minimum surviving copper island or pour web width",
+        &mut rules.min_copper_sliver,
+        DrcSeverity::Warning,
+        DEFAULT_MIN_COPPER_SLIVER_NM,
+        unit,
+    );
+    acid_trap_angle_rule_row(
+        ui,
+        "cu_acid_trap_angle",
+        "Acid Trap Angle",
+        "Flag acute concave copper junctions narrower than this angle",
+        &mut rules.acid_trap_angle_deg,
     );
 }
 
@@ -219,6 +252,16 @@ fn show_solder_mask_section(ui: &mut Ui, rules: &mut SolderMaskRules, unit: Disp
         "Flag traces or copper pours exposed through solder mask openings",
         &mut rules.exposed_non_pad_copper,
     );
+    opt_distance_rule_row(
+        ui,
+        "mask_min_bridge",
+        "Minimum Mask Bridge",
+        "Minimum solder mask dam width between adjacent mask openings",
+        &mut rules.min_mask_bridge,
+        DrcSeverity::Warning,
+        DEFAULT_MIN_MASK_BRIDGE_NM,
+        unit,
+    );
 
     rule_card(ui, |ui| {
         let secondary = secondary_text_color(ui.visuals().dark_mode);
@@ -258,6 +301,16 @@ fn show_silkscreen_section(ui: &mut Ui, rules: &mut SilkscreenRules, unit: Displ
         "Silkscreen to Board Edge",
         "Clearance between legend ink and the outer board outline",
         &mut rules.to_board_edge,
+        unit,
+    );
+    opt_distance_rule_row(
+        ui,
+        "silk_min_line_width",
+        "Minimum Silkscreen Line Width",
+        "Minimum stroke or feature width for legend ink",
+        &mut rules.min_line_width,
+        DrcSeverity::Warning,
+        DEFAULT_MIN_SILK_LINE_WIDTH_NM,
         unit,
     );
 }
@@ -514,6 +567,161 @@ fn flag_rule_row(ui: &mut Ui, id_salt: &str, title: &str, description: &str, rul
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_enabled_ui(rule.enabled, |ui| {
                     severity_combo(ui, (id_salt, "sev"), &mut rule.severity);
+                });
+            });
+        });
+        ui.indent((id_salt, "desc"), |ui| {
+            ui.label(RichText::new(description).small().color(secondary));
+        });
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn opt_distance_rule_row(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    description: &str,
+    opt_rule: &mut Option<DistanceRule>,
+    default_severity: DrcSeverity,
+    default_value_nm: i64,
+    unit: DisplayUnit,
+) {
+    if let Some(rule) = opt_rule.as_mut() {
+        distance_rule_row(ui, id_salt, title, description, rule, unit);
+        return;
+    }
+
+    // Render inactive state without mutating `None` unless the user checks the box,
+    // so built-in presets with `None` stay unmodified on open.
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+    let mut enabled = false;
+    let mut preview_nm = default_value_nm;
+    let mut preview_sev = default_severity;
+    rule_card(ui, |ui| {
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut enabled, RichText::new(title).strong())
+                .changed()
+                && enabled
+            {
+                *opt_rule = Some(DistanceRule {
+                    enabled: true,
+                    severity: default_severity,
+                    value_nm: default_value_nm,
+                });
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(false, |ui| {
+                    unit_drag_value(ui, &mut preview_nm, unit);
+                    severity_combo(ui, (id_salt, "sev"), &mut preview_sev);
+                });
+            });
+        });
+        ui.indent((id_salt, "desc"), |ui| {
+            ui.label(RichText::new(description).small().color(secondary));
+        });
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn opt_copper_distance_rule_row(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    description: &str,
+    opt_rule: &mut Option<CopperDistanceRule>,
+    default_severity: DrcSeverity,
+    default_value_nm: i64,
+    unit: DisplayUnit,
+) {
+    if let Some(rule) = opt_rule.as_mut() {
+        copper_distance_rule_row(ui, id_salt, title, description, rule, unit);
+        return;
+    }
+
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+    let mut enabled = false;
+    let mut preview_nm = default_value_nm;
+    let mut preview_sev = default_severity;
+    let mut separate_inner = false;
+    rule_card(ui, |ui| {
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut enabled, RichText::new(title).strong())
+                .changed()
+                && enabled
+            {
+                *opt_rule = Some(CopperDistanceRule {
+                    enabled: true,
+                    severity: default_severity,
+                    value_nm: default_value_nm,
+                    inner_value_nm: None,
+                });
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(false, |ui| {
+                    unit_drag_value(ui, &mut preview_nm, unit);
+                    severity_combo(ui, (id_salt, "sev"), &mut preview_sev);
+                });
+            });
+        });
+        ui.indent((id_salt, "details"), |ui| {
+            ui.label(RichText::new(description).small().color(secondary));
+            ui.add_space(3.0);
+            ui.add_enabled_ui(false, |ui| {
+                ui.checkbox(&mut separate_inner, "Separate Inner Copper threshold");
+            });
+        });
+    });
+}
+
+fn acid_trap_angle_rule_row(
+    ui: &mut Ui,
+    id_salt: &str,
+    title: &str,
+    description: &str,
+    angle_deg: &mut Option<f64>,
+) {
+    let secondary = secondary_text_color(ui.visuals().dark_mode);
+    rule_card(ui, |ui| {
+        let mut enabled = angle_deg.is_some();
+        ui.horizontal(|ui| {
+            if ui
+                .checkbox(&mut enabled, RichText::new(title).strong())
+                .changed()
+            {
+                if enabled {
+                    *angle_deg = Some(DEFAULT_ACID_TRAP_ANGLE_DEG);
+                } else {
+                    *angle_deg = None;
+                }
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_enabled_ui(enabled, |ui| {
+                    if let Some(deg) = angle_deg.as_mut() {
+                        ui.add(
+                            egui::DragValue::new(deg)
+                                .speed(1.0)
+                                .range(5.0..=175.0)
+                                .fixed_decimals(1)
+                                .suffix("°"),
+                        );
+                    } else {
+                        let mut preview_deg = DEFAULT_ACID_TRAP_ANGLE_DEG;
+                        ui.add(
+                            egui::DragValue::new(&mut preview_deg)
+                                .speed(1.0)
+                                .range(5.0..=175.0)
+                                .fixed_decimals(1)
+                                .suffix("°"),
+                        );
+                    }
+                    ui.label(
+                        RichText::new(DrcSeverity::Warning.label())
+                            .size(11.5)
+                            .color(secondary),
+                    );
                 });
             });
         });

@@ -6,9 +6,11 @@ mod layer_ops;
 mod tests;
 mod worker;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use pcb_diff::AlignmentOffset;
 use pcb_geom::{LayerSpatialIndex, NetlistSpatialIndex};
 use pcb_import::ImportPlan;
 use pcb_ir::{Board, Layer, ParseWarning};
@@ -18,6 +20,14 @@ use crate::project::{ChangedProjectFile, GkProject, MissingProjectFile};
 use crate::session::PendingBoardAction;
 
 use super::GerberKitApp;
+
+pub(super) struct LoadedDiffSession {
+    pub board_new: Board,
+    pub spatial_indices_new: Vec<LayerSpatialIndex>,
+    pub rev_b_paths: Vec<PathBuf>,
+    pub alignment: AlignmentOffset,
+    pub manual_overrides: HashMap<usize, Option<usize>>,
+}
 
 pub(super) struct CompletedProjectLoad {
     pub project_path: PathBuf,
@@ -30,6 +40,7 @@ pub(super) struct CompletedProjectLoad {
     pub resolved_paths: Vec<Option<PathBuf>>,
     pub missing_files: Vec<MissingProjectFile>,
     pub changed_files: Vec<ChangedProjectFile>,
+    pub loaded_diff: Option<LoadedDiffSession>,
 }
 
 struct ProjectSnapshot {

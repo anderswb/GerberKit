@@ -494,6 +494,15 @@ impl GerberKitApp {
                 );
 
                 ui.separator();
+                if ui
+                    .checkbox(
+                        &mut self.config.viewport.show_refdes_labels,
+                        "Show Refdes Labels",
+                    )
+                    .changed()
+                {
+                    let _ = self.config.save();
+                }
                 ui.checkbox(&mut self.show_toolbar, "Toolbar");
                 menu_checkbox_with_shortcut(
                     ui,

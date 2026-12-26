@@ -256,6 +256,26 @@ impl DrcRulesDialog {
         self.selected_category = category;
     }
 
+    /// Loaded presets available in the preset selector (built-ins followed by custom presets).
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn presets(&self) -> &[DrcPreset] {
+        &self.presets
+    }
+
+    /// Current buffered draft state.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn draft(&self) -> &DrcRulesDraft {
+        &self.draft
+    }
+
+    /// Mutable reference to the buffered draft state.
+    #[cfg(test)]
+    pub(crate) fn draft_mut(&mut self) -> &mut DrcRulesDraft {
+        &mut self.draft
+    }
+
     fn reload_presets(&mut self, presets_dir: Option<&Path>) {
         if let Some(dir) = presets_dir.filter(|d| d.exists()) {
             let (presets, warnings) = discover_presets(dir);
@@ -524,10 +544,11 @@ impl DrcRulesDialog {
         ui.horizontal(|ui| {
             ui.label("Preset:");
             let selected_name = self.draft.preset_name.clone();
+            let selected_desc = self.draft.preset_description.clone();
             let mut switch_to: Option<usize> = None;
-            egui::ComboBox::from_id_salt("drc_preset_selector")
+            let combo_resp = egui::ComboBox::from_id_salt("drc_preset_selector")
                 .selected_text(selected_name)
-                .width(240.0)
+                .width(290.0)
                 .show_ui(ui, |ui| {
                     for (idx, preset) in self.presets.iter().enumerate() {
                         let is_selected =
@@ -538,11 +559,20 @@ impl DrcRulesDialog {
                             ""
                         };
                         let label = format!("{}{}", preset.meta.name, suffix);
-                        if ui.selectable_label(is_selected, label).clicked() && !is_selected {
+                        let item_resp = ui.selectable_label(is_selected, label);
+                        let item_resp = if preset.meta.description.is_empty() {
+                            item_resp
+                        } else {
+                            item_resp.on_hover_text(&preset.meta.description)
+                        };
+                        if item_resp.clicked() && !is_selected {
                             switch_to = Some(idx);
                         }
                     }
                 });
+            if !selected_desc.is_empty() {
+                combo_resp.response.on_hover_text(selected_desc);
+            }
 
             if let Some(idx) = switch_to {
                 let preset = self.presets[idx].clone();

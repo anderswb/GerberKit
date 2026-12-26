@@ -12,8 +12,10 @@ use pcb_ir::{
 use pcb_render::RealisticStyle;
 
 use crate::config::{UserConfig, is_path_inside_dir};
+use crate::diff_mode::DiffSessionState;
 use crate::project::{
-    GkProject, ProjectDrcConfig, ProjectRealisticStyle, ProjectSourceEntry, store_path_for_project,
+    GkProject, ProjectDiffConfig, ProjectDiffLayerLink, ProjectDrcConfig, ProjectRealisticStyle,
+    ProjectSourceEntry, store_path_for_project,
 };
 use crate::session::{
     AUTOSAVE_DEBOUNCE, CompletedAutosave, autosave_path_for_sources, delete_autosave_file,
@@ -71,7 +73,7 @@ impl GerberKitApp {
         });
     }
 
-    pub(in crate::app) fn poll_pending_project_load(&mut self) {
+    pub(in crate::app) fn poll_pending_project_load(&mut self, ctx: &egui::Context) {
         let Some(rx) = &self.pending_project_load else {
             return;
         };
@@ -103,6 +105,11 @@ impl GerberKitApp {
                 if let Some(style) = done.project.realistic_style {
                     self.realistic_style = style.into();
                 }
+                let recorded_waivers = done
+                    .project
+                    .drc
+                    .as_ref()
+                    .and_then(|d| d.waivers_path.clone());
                 if let Some(drc_cfg) = done.project.drc {
                     let (id, name, preset_deck) =
                         crate::app::drc_ops::resolve_drc_preset_tuple(&drc_cfg.preset_id);
@@ -194,6 +201,41 @@ impl GerberKitApp {
                 self.session.autosave_dirty_since = None;
                 self.project_dirty = false;
                 self.missing_project_files = done.missing_files;
+                self.sync_component_refdes_defaults();
+                self.auto_load_board_waivers(recorded_waivers.as_deref());
+
+                if let (Some(mut diff_loaded), Some(board_old)) = (done.loaded_diff, &self.board) {
+                    let default_opacity = self
+                        .config
+                        .appearance
+                        .default_layer_opacity
+                        .clamp(0.05, 1.0);
+                    for layer in &mut diff_loaded.board_new.layers {
+                        layer.display.color_rgb =
+                            self.config.layer_colors.color_for_role(layer.role);
+                        layer.display.opacity = default_opacity;
+                    }
+                    self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
+                    let mut session = DiffSessionState::new_with_options(
+                        board_old,
+                        Arc::new(diff_loaded.board_new),
+                        self.diff_board_gen,
+                        diff_loaded.spatial_indices_new,
+                        diff_loaded.rev_b_paths,
+                        diff_loaded.alignment,
+                        diff_loaded.manual_overrides,
+                        ctx.clone(),
+                    );
+                    session.style.palette = self.config.appearance.diff_palette.to_diff_palette();
+                    session.style.unchanged_opacity = self
+                        .config
+                        .appearance
+                        .diff_unchanged_opacity
+                        .clamp(0.05, 0.85);
+                    self.diff_session = Some(session);
+                    self.render_mode = pcb_render::RenderMode::Diff;
+                }
+
                 self.clear_selection_and_tools();
                 self.needs_fit_on_next_frame = true;
 
@@ -455,6 +497,13 @@ impl GerberKitApp {
         } else {
             None
         };
+        let waivers_path = self.drc_waivers_path.as_ref().map(|wp| {
+            let (stored, fell_back) = store_path_for_project(base_dir, wp, use_relative_paths);
+            if fell_back {
+                cross_drive_keys.insert(wp.clone());
+            }
+            stored
+        });
         proj.drc = Some(ProjectDrcConfig {
             preset_id: self.drc_preset_id.clone(),
             custom_deck: if self.drc_deck_custom {
@@ -462,6 +511,49 @@ impl GerberKitApp {
             } else {
                 None
             },
+            waivers_path,
+        });
+
+        proj.diff = self.diff_session.as_ref().and_then(|session| {
+            if session.source_paths_new.is_empty() {
+                return None;
+            }
+            let rev_a_sources: Vec<String> = abs_source_roots
+                .iter()
+                .map(|abs| {
+                    let (stored, fell_back) =
+                        store_path_for_project(base_dir, abs, use_relative_paths);
+                    if fell_back {
+                        cross_drive_keys.insert(abs.clone());
+                    }
+                    stored
+                })
+                .collect();
+            let rev_b_sources: Vec<String> = session
+                .source_paths_new
+                .iter()
+                .map(|abs| {
+                    let (stored, fell_back) =
+                        store_path_for_project(base_dir, abs, use_relative_paths);
+                    if fell_back {
+                        cross_drive_keys.insert(abs.clone());
+                    }
+                    stored
+                })
+                .collect();
+            let mut manual_links: Vec<ProjectDiffLayerLink> = session
+                .manual_overrides
+                .iter()
+                .map(|(&rev_b, &rev_a)| ProjectDiffLayerLink { rev_b, rev_a })
+                .collect();
+            manual_links.sort_by_key(|l| l.rev_b);
+            Some(ProjectDiffConfig {
+                rev_a_sources,
+                rev_b_sources,
+                dx_nm: session.alignment.dx_nm,
+                dy_nm: session.alignment.dy_nm,
+                manual_links,
+            })
         });
 
         Some(ProjectSnapshot {

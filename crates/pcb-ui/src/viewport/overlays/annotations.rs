@@ -1,12 +1,25 @@
+use std::collections::{HashMap, HashSet};
+
 use egui::{Color32, FontId, Painter, Pos2, Rect, Stroke, Vec2};
-use pcb_drc::{DrcReport, DrcSeverity};
-use pcb_geom::compute_primitive_bbox;
-use pcb_ir::{BBoxNm, Board, LayerDisplay, PointNm, PrimitiveKind};
+use pcb_drc::{DrcReport, DrcRuleId, DrcSeverity};
+use pcb_geom::{LayerSpatialIndex, compute_primitive_bbox};
+use pcb_ir::{
+    AperFunction, BBoxNm, Board, Layer, LayerDisplay, LayerId, LayerRole, PointNm, Primitive,
+    PrimitiveKind, SymbolId,
+};
 use pcb_render::Camera2D;
 
 use crate::config::UnitsConfig;
 
-use super::super::input::{world_bbox_to_screen_rect, world_to_screen};
+use super::super::input::{screen_to_world, world_bbox_to_screen_rect, world_to_screen};
+
+/// Minimum projected component screen size (in logical `egui` points / px at 1x DPI)
+/// required to draw world-space RefDes labels (`docs/PNP_SPEC.md` §4 `#67`).
+pub const MIN_REFDES_LOD_PX: f64 = 18.0;
+
+/// Fallback nominal component body extent (`1.2 mm`) when a component primitive has
+/// neither `ComponentMeta::body_size_nm` nor a multi-primitive outline bbox.
+const DEFAULT_COMPONENT_BODY_SPAN_NM: i64 = 1_200_000;
 
 /// Draw a crisp highlight box (for active `DiffRegion`) or target crosshair (for `DrillDiffItem`)
 /// on top of the Diff Mode canvas.
@@ -176,9 +189,9 @@ pub fn draw_drc_violations_overlay(
 ) {
     let view_bounds = rect.expand(24.0);
 
-    // Subtle background markers for unselected violations
+    // Subtle background markers for unselected active (unwaived) violations
     for (idx, violation) in report.violations.iter().enumerate() {
-        if selected_idx == Some(idx) {
+        if selected_idx == Some(idx) || violation.waived {
             continue;
         }
         let sp = world_to_screen(violation.location_nm, camera, rect, ppp);
@@ -248,13 +261,20 @@ pub fn draw_drc_violations_overlay(
             Stroke::new(1.8, accent),
         );
 
-        // Measured-distance pill callout in active display unit
-        let dist_nm = violation.measured_nm.unwrap_or_else(|| {
-            let dx = (b.x as i128 - a.x as i128) as f64;
-            let dy = (b.y as i128 - a.y as i128) as f64;
-            dx.hypot(dy).round() as i64
-        });
-        let label = units.format_len(dist_nm);
+        // Measured-distance (or acid-trap angle) pill callout in active display unit
+        let label = if violation.rule_id == DrcRuleId::Drc052AcidTrap {
+            match violation.measured_nm {
+                Some(mdeg) => format!("{:.1}°", mdeg as f64 / 1_000.0),
+                None => violation.rule_id.code().to_owned(),
+            }
+        } else {
+            let dist_nm = violation.measured_nm.unwrap_or_else(|| {
+                let dx = (b.x as i128 - a.x as i128) as f64;
+                let dy = (b.y as i128 - a.y as i128) as f64;
+                dx.hypot(dy).round() as i64
+            });
+            units.format_len(dist_nm)
+        };
         let text_col = if canvas_dark {
             Color32::WHITE
         } else {
@@ -315,29 +335,168 @@ pub fn draw_drc_violations_overlay(
     }
 }
 
-/// Paint crisp, non-overlapping component RefDes text labels (`U1`, `R12`, `C33`, ...) for
-/// each `LayerRole::Component` layer enabled in `refdes_visible` (independent of the layer's
-/// eye toggle, which controls origin markers).
+/// Screen-projected candidate RefDes label produced by [`collect_visible_refdes_labels`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectedRefdesLabel {
+    pub layer_idx: usize,
+    pub refdes: String,
+    pub world_centroid: PointNm,
+    pub screen_anchor: Pos2,
+    pub projected_span_px: f32,
+}
+
+#[derive(Default)]
+struct ComponentCandidate {
+    first_prim_idx: usize,
+    main_origin: Option<PointNm>,
+    meta_ref_pos: Option<PointNm>,
+    body_span_nm: Option<i64>,
+    union_bbox: Option<BBoxNm>,
+    has_outline: bool,
+}
+
+impl ComponentCandidate {
+    fn observe(&mut self, board: &Board, layer: &Layer, prim: &Primitive) {
+        let meta = board.meta.get(prim.meta_id);
+        if let Some(cm) = &meta.component_meta {
+            if self.body_span_nm.is_none()
+                && let Some((w, h)) = cm.body_size_nm
+            {
+                let span = w.max(h);
+                if span > 0 {
+                    self.body_span_nm = Some(span);
+                }
+            }
+            if self.meta_ref_pos.is_none() {
+                self.meta_ref_pos = cm.ref_pos_nm;
+            }
+        }
+
+        if meta.aper_function == Some(AperFunction::ComponentOutline) {
+            self.has_outline = true;
+        }
+
+        if self.main_origin.is_none()
+            && meta.aper_function == Some(AperFunction::ComponentMain)
+            && let Some(pt) = primitive_centroid_hint(prim, layer)
+        {
+            self.main_origin = Some(pt);
+        }
+
+        if let Some(bb) = compute_primitive_bbox(prim, layer) {
+            self.union_bbox = Some(match self.union_bbox {
+                Some(acc) => acc.union(bb),
+                None => bb,
+            });
+        }
+    }
+
+    fn resolve_centroid_and_span(&self) -> Option<(PointNm, i64)> {
+        let centroid = self
+            .main_origin
+            .or(self.meta_ref_pos)
+            .or_else(|| self.union_bbox.map(|b| b.center()))?;
+
+        let span_nm = if let Some(body) = self.body_span_nm {
+            body
+        } else if let Some(bb) = self.union_bbox {
+            let bw = bb.width().clamp(0, i128::from(i64::MAX)) as i64;
+            let bh = bb.height().clamp(0, i128::from(i64::MAX)) as i64;
+            let bbox_span = bw.max(bh);
+            if self.has_outline && bbox_span > 0 {
+                bbox_span
+            } else {
+                bbox_span.max(DEFAULT_COMPONENT_BODY_SPAN_NM)
+            }
+        } else {
+            DEFAULT_COMPONENT_BODY_SPAN_NM
+        };
+
+        Some((centroid, span_nm))
+    }
+}
+
+fn primitive_centroid_hint(prim: &Primitive, layer: &Layer) -> Option<PointNm> {
+    match &prim.kind {
+        PrimitiveKind::Flash { position, .. } => Some(*position),
+        PrimitiveKind::TraceSegment { start, end, .. } => Some(PointNm::new(
+            ((i128::from(start.x) + i128::from(end.x)) / 2) as i64,
+            ((i128::from(start.y) + i128::from(end.y)) / 2) as i64,
+        )),
+        PrimitiveKind::TraceArc { center, .. } => Some(*center),
+        PrimitiveKind::DrillHit { center, .. } => Some(*center),
+        _ => compute_primitive_bbox(prim, layer).map(|bb| bb.center()),
+    }
+}
+
+/// Compute high-contrast `(bg_col, text_col, border_col)` for a component RefDes pill
+/// matching `docs/GUI_STYLE_GUIDE.md` across Dark and Light canvas backgrounds.
+#[must_use]
+pub fn refdes_pill_colors(layer_rgb: [u8; 3], canvas_dark: bool) -> (Color32, Color32, Color32) {
+    let [lr, lg, lb] = layer_rgb;
+    if canvas_dark {
+        // Guarantee WCAG AA legibility against dark slate pill background even if user chose a dark swatch.
+        let boost = 210_u8.saturating_sub(lr.max(lg).max(lb)).max(60);
+        (
+            Color32::from_rgba_unmultiplied(12, 16, 24, 215),
+            Color32::from_rgb(
+                lr.saturating_add(boost),
+                lg.saturating_add(boost),
+                lb.saturating_add(boost),
+            ),
+            Color32::from_rgba_unmultiplied(lr.max(90), lg.max(90), lb.max(90), 170),
+        )
+    } else {
+        (
+            Color32::from_rgba_unmultiplied(252, 253, 255, 234),
+            Color32::from_rgb(22, 28, 38),
+            Color32::from_rgba_unmultiplied(lr / 2, lg / 2, lb / 2, 185),
+        )
+    }
+}
+
+/// Collect visible, viewport-culled (`rstar`), Auto-LOD (`>= 18 px`), mirror-safe component
+/// RefDes label anchors across all visible `LayerRole::Component` layers (`docs/PNP_SPEC.md` §4 `#67`).
 #[allow(clippy::too_many_arguments)]
-pub fn paint_component_refdes_overlay(
-    painter: &Painter,
+#[must_use]
+pub fn collect_visible_refdes_labels(
     board: &Board,
     layer_displays: &[LayerDisplay],
-    refdes_visible: &std::collections::HashSet<pcb_ir::LayerId>,
+    spatial_indices: &[LayerSpatialIndex],
+    refdes_visible: &HashSet<LayerId>,
+    show_refdes_labels: bool,
     camera: &Camera2D,
     rect: Rect,
     ppp: f32,
-    canvas_dark: bool,
-) {
-    if refdes_visible.is_empty() {
-        return;
+) -> Vec<ProjectedRefdesLabel> {
+    if !show_refdes_labels
+        || refdes_visible.is_empty()
+        || rect.width() <= 0.0
+        || rect.height() <= 0.0
+        || camera.nm_per_pixel <= 0.0
+    {
+        return Vec::new();
     }
-    let mut occupied: Vec<Rect> = Vec::new();
-    let font = FontId::monospace(10.5);
-    let pad = Vec2::new(3.0, 1.0);
+
+    let safe_ppp = f64::from(ppp.max(0.5));
+    let nm_per_pt = camera.nm_per_pixel * safe_ppp;
+    if !nm_per_pt.is_finite() || nm_per_pt <= 0.0 {
+        return Vec::new();
+    }
+
+    // World-space viewport envelope (expanded slightly so edge centroids don't pop).
+    let padded_screen = rect.expand(36.0);
+    let c0 = screen_to_world(padded_screen.left_top(), camera, rect, ppp);
+    let c1 = screen_to_world(padded_screen.right_bottom(), camera, rect, ppp);
+    let world_view_bbox = BBoxNm::new(
+        PointNm::new(c0.x.min(c1.x), c0.y.min(c1.y)),
+        PointNm::new(c0.x.max(c1.x), c0.y.max(c1.y)),
+    );
+
+    let mut out = Vec::new();
 
     for (li, layer) in board.layers.iter().enumerate() {
-        if !matches!(layer.role, pcb_ir::LayerRole::Component { .. }) {
+        if !matches!(layer.role, LayerRole::Component { .. }) {
             continue;
         }
         if !refdes_visible.contains(&layer.id) {
@@ -346,85 +505,378 @@ pub fn paint_component_refdes_overlay(
         let Some(disp) = layer_displays.get(li) else {
             continue;
         };
+        if !disp.visible || disp.opacity <= 0.0 {
+            continue;
+        }
 
-        // Deduplicate by SymbolId per layer so 2-arm PnP crosshairs emit one label at their center
-        let mut seen: std::collections::HashSet<pcb_ir::SymbolId> =
-            std::collections::HashSet::new();
+        let mut grouped: HashMap<SymbolId, ComponentCandidate> = HashMap::new();
 
-        let [lr, lg, lb] = disp.color_rgb;
-        let (bg_col, text_col, border_col) = if canvas_dark {
-            (
-                Color32::from_rgba_unmultiplied(10, 14, 22, 195),
-                Color32::from_rgb(
-                    lr.saturating_add(70),
-                    lg.saturating_add(70),
-                    lb.saturating_add(70),
-                ),
-                Color32::from_rgba_unmultiplied(lr, lg, lb, 150),
-            )
-        } else {
-            (
-                Color32::from_rgba_unmultiplied(252, 253, 255, 220),
-                Color32::from_rgb(22, 28, 38),
-                Color32::from_rgba_unmultiplied(lr / 2, lg / 2, lb / 2, 160),
-            )
-        };
-
-        for prim in &layer.primitives {
+        let mut visit_prim = |prim_idx: usize, prim: &Primitive| {
             if prim.meta_id.is_none() {
-                continue;
+                return;
             }
             let meta = board.meta.get(prim.meta_id);
             let Some(ref_sym) = meta.component_ref else {
-                continue;
+                return;
             };
-            if !seen.insert(ref_sym) {
-                continue;
+            let entry = grouped
+                .entry(ref_sym)
+                .and_modify(|c| {
+                    if prim_idx < c.first_prim_idx {
+                        c.first_prim_idx = prim_idx;
+                    }
+                })
+                .or_insert_with(|| ComponentCandidate {
+                    first_prim_idx: prim_idx,
+                    ..ComponentCandidate::default()
+                });
+            entry.observe(board, layer, prim);
+        };
+
+        if let Some(index) = spatial_indices.get(li)
+            && !index.is_empty()
+        {
+            index.visit_in_bbox(world_view_bbox, |indexed| {
+                if let Some(prim) = layer.primitives.get(indexed.primitive_index) {
+                    visit_prim(indexed.primitive_index, prim);
+                }
+            });
+        } else {
+            for (pi, prim) in layer.primitives.iter().enumerate() {
+                visit_prim(pi, prim);
             }
+        }
+
+        // Order deterministically: larger components first (so ICs/connectors win collision
+        // priority over adjacent passives without pan flicker), tie-broken by layer primitive order.
+        let mut ordered_candidates: Vec<(SymbolId, &ComponentCandidate, PointNm, i64)> = grouped
+            .iter()
+            .filter_map(|(&sym, cand)| {
+                let (pt, span) = cand.resolve_centroid_and_span()?;
+                Some((sym, cand, pt, span))
+            })
+            .collect();
+        ordered_candidates
+            .sort_by_key(|&(_, cand, _, span)| (std::cmp::Reverse(span), cand.first_prim_idx));
+
+        for (ref_sym, _, world_centroid, span_nm) in ordered_candidates {
             let Some(refdes) = board.interner.resolve(ref_sym) else {
                 continue;
             };
-
-            let origin = match &prim.kind {
-                PrimitiveKind::Flash { position, .. } => *position,
-                PrimitiveKind::TraceSegment { start, end, .. } => {
-                    PointNm::new(start.x / 2 + end.x / 2, start.y / 2 + end.y / 2)
-                }
-                PrimitiveKind::TraceArc { center, .. } => *center,
-                PrimitiveKind::DrillHit { center, .. } => *center,
-                _ => match compute_primitive_bbox(prim, layer) {
-                    Some(bb) => bb.center(),
-                    None => continue,
-                },
-            };
-
-            let sp = world_to_screen(origin, camera, rect, ppp);
-            if !rect.expand(40.0).contains(sp) {
+            let projected_span = (span_nm as f64) / nm_per_pt;
+            if projected_span < MIN_REFDES_LOD_PX {
                 continue;
             }
-
-            let galley = painter.layout_no_wrap(refdes.to_owned(), font.clone(), text_col);
-            let box_size = galley.size() + pad * 2.0;
-            let label_pos = Pos2::new(sp.x - box_size.x * 0.5, sp.y - box_size.y - 3.0);
-            let label_rect = Rect::from_min_size(label_pos, box_size);
-
-            if !rect.intersects(label_rect) {
+            let screen_anchor = world_to_screen(world_centroid, camera, rect, ppp);
+            if !padded_screen.contains(screen_anchor) {
                 continue;
             }
-            let padded_check = label_rect.expand(1.5);
-            if occupied.iter().any(|r| r.intersects(padded_check)) {
-                continue;
-            }
-            occupied.push(label_rect);
-
-            painter.rect(
-                label_rect,
-                2.0,
-                bg_col,
-                Stroke::new(0.8, border_col),
-                egui::StrokeKind::Inside,
-            );
-            painter.galley(label_pos + pad, galley, text_col);
+            out.push(ProjectedRefdesLabel {
+                layer_idx: li,
+                refdes: refdes.to_owned(),
+                world_centroid,
+                screen_anchor,
+                projected_span_px: projected_span as f32,
+            });
         }
+    }
+
+    out
+}
+
+/// Paint crisp, right-reading, non-overlapping component RefDes text labels (`U4`, `R12`, `C103`, ...)
+/// anchored at visible `LayerRole::Component` centroids (`docs/PNP_SPEC.md` §4 `#67`).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_component_refdes_overlay(
+    painter: &Painter,
+    board: &Board,
+    layer_displays: &[LayerDisplay],
+    spatial_indices: &[LayerSpatialIndex],
+    refdes_visible: &HashSet<LayerId>,
+    show_refdes_labels: bool,
+    camera: &Camera2D,
+    rect: Rect,
+    ppp: f32,
+    canvas_dark: bool,
+) {
+    let candidates = collect_visible_refdes_labels(
+        board,
+        layer_displays,
+        spatial_indices,
+        refdes_visible,
+        show_refdes_labels,
+        camera,
+        rect,
+        ppp,
+    );
+    if candidates.is_empty() {
+        return;
+    }
+
+    let mut occupied: Vec<Rect> = Vec::new();
+    let font = FontId::monospace(10.5);
+    let pad = Vec2::new(3.0, 1.0);
+
+    for item in candidates {
+        let Some(disp) = layer_displays.get(item.layer_idx) else {
+            continue;
+        };
+        let (bg_col, text_col, border_col) = refdes_pill_colors(disp.color_rgb, canvas_dark);
+
+        let galley = painter.layout_no_wrap(item.refdes, font.clone(), text_col);
+        let box_size = galley.size() + pad * 2.0;
+        // Centered right-reading screen-space pill (mirror-safe under `camera.flipped_x`).
+        let label_rect = Rect::from_center_size(item.screen_anchor, box_size);
+
+        if !rect.intersects(label_rect) {
+            continue;
+        }
+        let padded_check = label_rect.expand(1.5);
+        if occupied.iter().any(|r| r.intersects(padded_check)) {
+            continue;
+        }
+        occupied.push(label_rect);
+
+        painter.rect(
+            label_rect,
+            2.0,
+            bg_col,
+            Stroke::new(0.85, border_col),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(label_rect.min + pad, galley, text_col);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pcb_ir::{CapStyle, ComponentMeta, FeatureKind, FeatureMeta, Layer, Polarity, Side};
+
+    fn add_synthetic_pnp_component(
+        board: &mut Board,
+        layer_idx: usize,
+        refdes: &str,
+        center: PointNm,
+        body_size_nm: (i64, i64),
+    ) {
+        let sym = board.interner.intern(refdes);
+        let comp_meta = ComponentMeta {
+            rotation_udeg: Some(90_000_000),
+            body_size_nm: Some(body_size_nm),
+            ..ComponentMeta::default()
+        };
+        let main_meta = board.meta.insert(FeatureMeta {
+            kind: Some(FeatureKind::Component),
+            aper_function: Some(AperFunction::ComponentMain),
+            component_ref: Some(sym),
+            component_meta: Some(Box::new(comp_meta.clone())),
+            ..FeatureMeta::default()
+        });
+        let outline_meta = board.meta.insert(FeatureMeta {
+            kind: Some(FeatureKind::Component),
+            aper_function: Some(AperFunction::ComponentOutline),
+            component_ref: Some(sym),
+            component_meta: Some(Box::new(comp_meta)),
+            ..FeatureMeta::default()
+        });
+
+        let layer = &mut board.layers[layer_idx];
+        let arm = 200_000;
+        let hw = body_size_nm.0 / 2;
+        let hh = body_size_nm.1 / 2;
+        for (s, e, meta_id) in [
+            (
+                PointNm::new(center.x - arm, center.y),
+                PointNm::new(center.x + arm, center.y),
+                main_meta,
+            ),
+            (
+                PointNm::new(center.x, center.y - arm),
+                PointNm::new(center.x, center.y + arm),
+                main_meta,
+            ),
+            (
+                PointNm::new(center.x - hw, center.y - hh),
+                PointNm::new(center.x + hw, center.y - hh),
+                outline_meta,
+            ),
+            (
+                PointNm::new(center.x + hw, center.y - hh),
+                PointNm::new(center.x + hw, center.y + hh),
+                outline_meta,
+            ),
+        ] {
+            let order = layer.primitives.len() as u32;
+            layer.primitives.push(Primitive {
+                polarity: Polarity::Dark,
+                draw_order: order,
+                meta_id,
+                kind: PrimitiveKind::TraceSegment {
+                    start: s,
+                    end: e,
+                    width_nm: 0,
+                    cap_style: CapStyle::Round,
+                },
+            });
+        }
+    }
+
+    #[test]
+    fn refdes_overlay_auto_lod_culling_visibility_and_mirror_safety() {
+        let mut board = Board::new("pnp_overlay_test");
+        let comp_layer = Layer::new(
+            LayerId(0),
+            "Components Top".into(),
+            "cpl_top.csv".into(),
+            LayerRole::Component {
+                side: Side::Top,
+                layer_index: 1,
+            },
+        );
+        board.layers.push(comp_layer);
+
+        // U4: large 10 mm x 10 mm QFP at (+8 mm, +4 mm)
+        add_synthetic_pnp_component(
+            &mut board,
+            0,
+            "U4",
+            PointNm::new(8_000_000, 4_000_000),
+            (10_000_000, 10_000_000),
+        );
+        // R12: tiny 0402 passive (1.0 mm x 0.5 mm) at (-6 mm, +2 mm)
+        add_synthetic_pnp_component(
+            &mut board,
+            0,
+            "R12",
+            PointNm::new(-6_000_000, 2_000_000),
+            (1_000_000, 500_000),
+        );
+        // J99: far offscreen connector at (+500 mm, +500 mm)
+        add_synthetic_pnp_component(
+            &mut board,
+            0,
+            "J99",
+            PointNm::new(500_000_000, 500_000_000),
+            (12_000_000, 6_000_000),
+        );
+
+        let spatial: Vec<LayerSpatialIndex> = board
+            .layers
+            .iter()
+            .map(LayerSpatialIndex::from_layer)
+            .collect();
+        let mut displays = vec![board.layers[0].display];
+        displays[0].visible = true;
+        let mut refdes_set = HashSet::new();
+        refdes_set.insert(LayerId(0));
+
+        let rect = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(800.0, 600.0));
+
+        // 1. Zoomed out (`100_000 nm/px` = 100 um/px):
+        //    - U4 projects to 100 px (>= 18 px -> visible)
+        //    - R12 projects to 10 px (< 18 px -> culled by Auto-LOD)
+        //    - J99 is outside viewport -> culled by rstar spatial query
+        let cam_overview = Camera2D {
+            center_x_nm: 0.0,
+            center_y_nm: 0.0,
+            nm_per_pixel: 100_000.0,
+            flipped_x: false,
+        };
+        let overview = collect_visible_refdes_labels(
+            &board,
+            &displays,
+            &spatial,
+            &refdes_set,
+            true,
+            &cam_overview,
+            rect,
+            1.0,
+        );
+        assert_eq!(overview.len(), 1);
+        assert_eq!(overview[0].refdes, "U4");
+        assert_eq!(
+            overview[0].world_centroid,
+            PointNm::new(8_000_000, 4_000_000)
+        );
+
+        // 2. Zoomed in (`40_000 nm/px` = 40 um/px):
+        //    - R12 projects to 25 px (>= 18 px -> now visible alongside U4; J99 still culled)
+        let cam_zoomed = Camera2D {
+            nm_per_pixel: 40_000.0,
+            ..cam_overview
+        };
+        let zoomed_top = collect_visible_refdes_labels(
+            &board,
+            &displays,
+            &spatial,
+            &refdes_set,
+            true,
+            &cam_zoomed,
+            rect,
+            1.0,
+        );
+        let names: Vec<&str> = zoomed_top.iter().map(|l| l.refdes.as_str()).collect();
+        assert_eq!(names, vec!["U4", "R12"]);
+
+        // 3. Mirror-safety under `Flip View (V)` (`camera.flipped_x = true`):
+        //    - Screen X mirrors symmetrically across `rect.center().x` (400.0), Y stays identical,
+        //      and label text remains right-reading ("U4", "R12").
+        let cam_flipped = Camera2D {
+            flipped_x: true,
+            ..cam_zoomed
+        };
+        let zoomed_flipped = collect_visible_refdes_labels(
+            &board,
+            &displays,
+            &spatial,
+            &refdes_set,
+            true,
+            &cam_flipped,
+            rect,
+            1.0,
+        );
+        assert_eq!(zoomed_flipped.len(), 2);
+        for (normal, flipped) in zoomed_top.iter().zip(zoomed_flipped.iter()) {
+            assert_eq!(normal.refdes, flipped.refdes);
+            let dx_top = normal.screen_anchor.x - rect.center().x;
+            let dx_flip = flipped.screen_anchor.x - rect.center().x;
+            assert!(
+                (dx_top + dx_flip).abs() < 1e-3,
+                "expected mirrored X anchor across center: top={dx_top}, flip={dx_flip}"
+            );
+            assert!((normal.screen_anchor.y - flipped.screen_anchor.y).abs() < 1e-3);
+        }
+
+        // 4. Companion Overlay `Show Refdes Labels = false` hides all labels.
+        assert!(
+            collect_visible_refdes_labels(
+                &board,
+                &displays,
+                &spatial,
+                &refdes_set,
+                false,
+                &cam_zoomed,
+                rect,
+                1.0,
+            )
+            .is_empty()
+        );
+
+        // 5. Hiding the `LayerRole::Component` layer eye toggle hides its RefDes labels too.
+        displays[0].visible = false;
+        assert!(
+            collect_visible_refdes_labels(
+                &board,
+                &displays,
+                &spatial,
+                &refdes_set,
+                true,
+                &cam_zoomed,
+                rect,
+                1.0,
+            )
+            .is_empty()
+        );
     }
 }

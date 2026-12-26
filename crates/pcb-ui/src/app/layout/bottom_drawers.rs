@@ -41,7 +41,10 @@ impl GerberKitApp {
                 .preflight_report
                 .as_ref()
                 .map_or(0, |r| r.findings.len());
-            let drc_count = self.drc_report.as_ref().map_or(0, |r| r.violations.len());
+            let drc_count = self
+                .drc_report
+                .as_ref()
+                .map_or(0, |r| r.error_count + r.warning_count + r.info_count);
             let warn_count = self.warning_count();
             let has_board = self.board.is_some();
 
@@ -112,6 +115,9 @@ impl GerberKitApp {
                                     self.drc_report.as_ref(),
                                     prog,
                                     &mut self.drc_filter,
+                                    self.drc_waivers.waivers.len(),
+                                    self.drc_waivers_dirty,
+                                    self.drc_waivers_path.as_deref(),
                                 ) {
                                     drawer_drc_action = Some(act);
                                 }
@@ -335,6 +341,9 @@ impl GerberKitApp {
                     DrcUiAction::CancelDrc => self.cancel_drc_run(),
                     DrcUiAction::OpenRules => self.open_drc_dialog(),
                     DrcUiAction::SelectViolation(idx) => self.jump_to_drc_violation(idx),
+                    DrcUiAction::ToggleWaiver(idx) => self.toggle_drc_violation_waiver(idx),
+                    DrcUiAction::LoadWaivers => self.load_drc_waivers_dialog(),
+                    DrcUiAction::SaveWaivers => self.save_drc_waivers_dialog(),
                 }
             }
         }

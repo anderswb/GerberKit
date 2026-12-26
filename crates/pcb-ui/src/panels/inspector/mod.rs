@@ -56,6 +56,7 @@ pub enum InspectorAction {
     AlignToSelection,
     HighlightPhysicalNet(PhysicalNetId),
     FitPhysicalNet(PhysicalNetId),
+    ToggleDrcWaiver(usize),
 }
 
 /// Draw the right-hand Feature Inspector dock with `1 / N` overlap pager, `Copy All`,
@@ -172,6 +173,7 @@ pub fn show_inspector_panel(
                     ui,
                     board,
                     layer_displays,
+                    row_idx,
                     violation,
                     physical_netlist,
                     units,

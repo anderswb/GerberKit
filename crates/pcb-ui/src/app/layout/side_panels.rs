@@ -103,6 +103,7 @@ impl GerberKitApp {
                                 &mut self.collapsed_layer_groups,
                                 self.solo_layer,
                                 &mut self.layers_compact_badges,
+                                &mut self.config.viewport.show_refdes_labels,
                                 &mut self.component_refdes_visible,
                                 &self.config.units,
                             );
@@ -304,6 +305,9 @@ impl GerberKitApp {
                 }
                 Some(InspectorAction::FitPhysicalNet(id)) => {
                     self.fit_physical_net_to_view(id);
+                }
+                Some(InspectorAction::ToggleDrcWaiver(idx)) => {
+                    self.toggle_drc_violation_waiver(idx);
                 }
                 _ => {}
             }

@@ -15,11 +15,15 @@ use super::*;
 
 impl GerberKitApp {
     pub(super) fn exit_diff_mode(&mut self) {
+        let had_diff = self.diff_session.is_some();
         if let Some(mut s) = self.diff_session.take() {
             s.cancel_worker();
         }
         if self.render_mode == RenderMode::Diff {
             self.render_mode = RenderMode::CamXRay;
+        }
+        if had_diff {
+            self.mark_project_dirty();
         }
     }
 
@@ -33,6 +37,9 @@ impl GerberKitApp {
         let new_old_board = session.board_new;
         let new_old_displays = session.layer_displays_new;
         let new_old_spatial = session.spatial_indices_new;
+        let new_old_sources = session.source_paths_new;
+        let new_new_sources = std::mem::replace(&mut self.last_import_paths, new_old_sources);
+        self.layer_source_paths.clear();
 
         let new_new_board = old_board;
         let new_new_spatial = match Arc::try_unwrap(std::mem::take(&mut self.spatial_indices)) {
@@ -58,20 +65,23 @@ impl GerberKitApp {
         self.expanded_layers = vec![false; n];
         self.solo_layer = None;
         self.pre_solo_visibility.clear();
+        self.sync_component_refdes_defaults();
 
         self.diff_board_gen = self.diff_board_gen.wrapping_add(1).max(1);
-        let mut swapped = DiffSessionState::new(
+        let mut swapped = DiffSessionState::new_with_options(
             &new_old_board,
             new_new_board,
             self.diff_board_gen,
             new_new_spatial,
+            new_new_sources,
+            session.alignment.negated(),
             HashMap::new(),
             ctx,
         );
-        swapped.alignment = session.alignment.negated();
         swapped.global_mode = session.global_mode;
         swapped.style = session.style;
         self.diff_session = Some(swapped);
+        self.mark_project_dirty();
         self.show_toast("Swapped Old <-> New revisions");
     }
 
@@ -125,15 +135,25 @@ impl GerberKitApp {
                 }
             }
             DiffUiAction::SetAlignment(offset) => {
+                let mut updated = false;
                 if let (Some(board_old), Some(session)) = (&self.board, &mut self.diff_session) {
                     session.alignment = offset;
                     session.snap_align = SnapAlignState::Off;
                     session.restart_worker(board_old, ctx.clone());
+                    updated = true;
+                }
+                if updated {
+                    self.mark_project_dirty();
                 }
             }
             DiffUiAction::RelinkPair { rev_b, new_rev_a } => {
+                let mut updated = false;
                 if let (Some(board_old), Some(session)) = (&self.board, &mut self.diff_session) {
                     session.relink_pair(board_old, rev_b, new_rev_a, ctx.clone());
+                    updated = true;
+                }
+                if updated {
+                    self.mark_project_dirty();
                 }
             }
             DiffUiAction::StepRegion(delta) => {

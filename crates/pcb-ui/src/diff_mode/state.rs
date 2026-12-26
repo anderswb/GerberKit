@@ -1,6 +1,7 @@
 //! Revision Diff session state, layer pair matching, and background `rayon` XOR worker.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -79,6 +80,7 @@ pub struct DiffSessionState {
     pub board_new_gen: u64,
     pub layer_displays_new: Vec<LayerDisplay>,
     pub spatial_indices_new: Vec<LayerSpatialIndex>,
+    pub source_paths_new: Vec<PathBuf>,
 
     pub pairs: Vec<LayerPair>,
     pub pair_states: Vec<PairUiState>,
@@ -117,11 +119,14 @@ pub struct DiffSessionState {
 }
 
 impl DiffSessionState {
-    pub fn new(
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_options(
         board_old: &Arc<Board>,
         board_new: Arc<Board>,
         board_new_gen: u64,
         spatial_indices_new: Vec<LayerSpatialIndex>,
+        source_paths_new: Vec<PathBuf>,
+        alignment: AlignmentOffset,
         manual_overrides: HashMap<usize, Option<usize>>,
         ctx: egui::Context,
     ) -> Self {
@@ -143,6 +148,7 @@ impl DiffSessionState {
             board_new_gen,
             layer_displays_new,
             spatial_indices_new,
+            source_paths_new,
             pairs,
             pair_states,
             manual_overrides,
@@ -150,7 +156,7 @@ impl DiffSessionState {
             pre_solo_visibility: Vec::new(),
             global_mode: DiffViewMode::Overlay,
             style: DiffStyle::default(),
-            alignment: AlignmentOffset::ZERO,
+            alignment,
             config: DiffConfig::default(),
             auto_blink_hz: None,
             last_blink_toggle: Instant::now(),

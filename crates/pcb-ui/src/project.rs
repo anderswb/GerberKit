@@ -240,17 +240,56 @@ pub struct GkProject {
     #[serde(default)]
     pub layers: Vec<ProjectLayerEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub diff: Option<toml::Value>,
+    pub diff: Option<ProjectDiffConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drc: Option<ProjectDrcConfig>,
 }
 
-/// Optional per-project DRC preset and custom rule-deck override stored in `.gkproj`.
+/// Persisted Revision Diff session configuration stored in `[diff]` of `.gkproj`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectDiffConfig {
+    /// Rev A (Old / baseline) source paths stored relative to the `.gkproj` directory when possible.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rev_a_sources: Vec<String>,
+    /// Rev B (New / comparison) source paths stored relative to the `.gkproj` directory when possible.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rev_b_sources: Vec<String>,
+    /// Registration offset in nanometers (`x_old = x_new + dx_nm`).
+    #[serde(default)]
+    pub dx_nm: i64,
+    /// Registration offset in nanometers (`y_old = y_new + dy_nm`).
+    #[serde(default)]
+    pub dy_nm: i64,
+    /// Optional manual layer-pair overrides (`rev_b` -> `Option<rev_a>`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub manual_links: Vec<ProjectDiffLayerLink>,
+}
+
+impl ProjectDiffConfig {
+    /// Returns `true` when at least one Rev B comparison source is recorded.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        !self.rev_b_sources.is_empty()
+    }
+}
+
+/// Manual layer-pair link entry inside [`ProjectDiffConfig`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectDiffLayerLink {
+    pub rev_b: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rev_a: Option<usize>,
+}
+
+/// Optional per-project DRC preset, custom rule-deck override, and waiver file stored in `.gkproj`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProjectDrcConfig {
     pub preset_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_deck: Option<pcb_drc::DrcRuleDeck>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waivers_path: Option<String>,
 }
 
 const fn default_schema_version() -> u32 {
@@ -710,7 +749,7 @@ color_rgb = [220, 68, 55]
                 format_override: None,
                 transform: None,
             }],
-            diff: Some(toml::Value::Table(toml::map::Map::new())),
+            diff: Some(ProjectDiffConfig::default()),
             drc: None,
         };
         let toml_text = proj.to_toml_string().unwrap();
@@ -786,6 +825,7 @@ color_rgb = [220, 68, 55]
             drc: Some(ProjectDrcConfig {
                 preset_id: "my_4layer_fab".into(),
                 custom_deck: None,
+                waivers_path: None,
             }),
         };
         let toml_text = proj.to_toml_string().unwrap();
@@ -815,11 +855,66 @@ color_rgb = [220, 68, 55]
             drc: Some(ProjectDrcConfig {
                 preset_id: "default".into(),
                 custom_deck: Some(deck),
+                waivers_path: Some("pcb-drc-waivers.toml".into()),
             }),
         };
         let toml_text = proj.to_toml_string().unwrap();
+        assert!(toml_text.contains("waivers_path = \"pcb-drc-waivers.toml\""));
         let decoded = GkProject::from_toml_str(&toml_text).unwrap();
         assert_eq!(decoded, proj);
+    }
+
+    #[test]
+    fn gkproj_diff_section_toml_roundtrip() {
+        let proj = GkProject {
+            schema_version: GKPROJ_SCHEMA_VERSION,
+            board_name: "rev-a-board".into(),
+            render_mode: ProjectRenderMode::CamXRay,
+            origin_mode: ProjectOriginMode::GerberZero,
+            user_datum_nm: [0, 0],
+            external_tool_table: None,
+            source_roots: vec![ProjectSourceEntry {
+                path: "cam/Rev_A.zip".into(),
+                size: Some(4096),
+                sha256: None,
+            }],
+            excluded_files: Vec::new(),
+            display_unit: Some(DisplayUnit::Mm),
+            realistic_style: None,
+            layers: Vec::new(),
+            diff: Some(ProjectDiffConfig {
+                rev_a_sources: vec!["cam/Rev_A.zip".into()],
+                rev_b_sources: vec!["../rev_b/Rev_B.zip".into()],
+                dx_nm: 1_250_000,
+                dy_nm: -450_000,
+                manual_links: vec![
+                    ProjectDiffLayerLink {
+                        rev_b: 0,
+                        rev_a: Some(1),
+                    },
+                    ProjectDiffLayerLink {
+                        rev_b: 2,
+                        rev_a: None,
+                    },
+                ],
+            }),
+            drc: None,
+        };
+
+        let toml_text = proj.to_toml_string().expect("serialize diff gkproj");
+        assert!(toml_text.contains("[diff]"));
+        assert!(toml_text.contains("rev_a_sources = [\"cam/Rev_A.zip\"]"));
+        assert!(toml_text.contains("rev_b_sources = [\"../rev_b/Rev_B.zip\"]"));
+        assert!(toml_text.contains("dx_nm = 1250000"));
+        assert!(toml_text.contains("dy_nm = -450000"));
+
+        let decoded = GkProject::from_toml_str(&toml_text).expect("deserialize diff gkproj");
+        assert_eq!(decoded, proj);
+        let diff_cfg = decoded.diff.expect("diff section present");
+        assert!(diff_cfg.is_active());
+        assert_eq!(diff_cfg.dx_nm, 1_250_000);
+        assert_eq!(diff_cfg.dy_nm, -450_000);
+        assert_eq!(diff_cfg.manual_links.len(), 2);
     }
 
     #[test]
