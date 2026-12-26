@@ -51,9 +51,11 @@ fn diff_pipelines_compile_on_all_available_gpu_backends() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
     let mut tested = 0usize;
+    let mut cpu_adapters = Vec::new();
     for adapter in adapters {
         let info = adapter.get_info();
         if info.device_type == wgpu::DeviceType::Cpu {
+            cpu_adapters.push(adapter);
             continue;
         }
         let Ok((device, queue)) =
@@ -68,9 +70,26 @@ fn diff_pipelines_compile_on_all_available_gpu_backends() {
         let _r2 = BoardRenderer::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
         tested += 1;
     }
+    // On headless CI VMs (e.g., Windows WARP or Linux lavapipe) without a hardware GPU,
+    // fall back to verifying pipeline compilation on the available software adapter(s).
+    if tested == 0 {
+        for adapter in cpu_adapters {
+            let Ok((device, queue)) =
+                pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                    label: Some("diff_cpu_backend_check"),
+                    ..Default::default()
+                }))
+            else {
+                continue;
+            };
+            let _r1 = BoardRenderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+            let _r2 = BoardRenderer::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+            tested += 1;
+        }
+    }
     assert!(
         tested > 0 || cfg!(target_os = "linux"),
-        "expected at least one non-CPU GPU adapter"
+        "expected at least one usable GPU or software fallback adapter"
     );
 }
 
