@@ -600,9 +600,11 @@ mod tests {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
         let mut verified = 0usize;
+        let mut cpu_adapters = Vec::new();
         for adapter in adapters {
             let info = adapter.get_info();
             if matches!(info.device_type, wgpu::DeviceType::Cpu) {
+                cpu_adapters.push(adapter);
                 continue;
             }
             let Ok((device, queue)) =
@@ -616,6 +618,23 @@ mod tests {
             let _renderer =
                 crate::BoardRenderer::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
             verified += 1;
+        }
+        // On headless CI VMs (e.g., Windows WARP or Linux lavapipe) without a hardware GPU,
+        // fall back to verifying pipeline compilation on the available software adapter(s).
+        if verified == 0 {
+            for adapter in cpu_adapters {
+                let Ok((device, queue)) =
+                    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                        label: Some("pcb_cpu_backend_check"),
+                        ..Default::default()
+                    }))
+                else {
+                    continue;
+                };
+                let _renderer =
+                    crate::BoardRenderer::new(&device, &queue, wgpu::TextureFormat::Bgra8UnormSrgb);
+                verified += 1;
+            }
         }
         assert!(verified > 0 || cfg!(target_os = "linux"));
     }
