@@ -149,10 +149,14 @@ pub fn format_check_markdown(report: &CheckSummaryReport, board: &Board) -> Stri
                 };
                 let (measured, required) = if v.rule_id == DrcRuleId::Drc052AcidTrap {
                     (
-                        v.measured_nm
-                            .map_or_else(|| String::from("—"), |m| format!("{:.1}°", m as f64 / 1_000.0)),
-                        v.required_nm
-                            .map_or_else(|| String::from("—"), |r| format!("{:.1}°", r as f64 / 1_000.0)),
+                        v.measured_nm.map_or_else(
+                            || String::from("—"),
+                            |m| format!("{:.1}°", m as f64 / 1_000.0),
+                        ),
+                        v.required_nm.map_or_else(
+                            || String::from("—"),
+                            |r| format!("{:.1}°", r as f64 / 1_000.0),
+                        ),
                     )
                 } else {
                     (

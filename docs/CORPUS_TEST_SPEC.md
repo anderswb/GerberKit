@@ -1,5 +1,8 @@
 # Importer & Pre-Flight Corpus Test Harness Specification
 
+**Status:** Implemented  
+**Parent Document:** [SPEC.md](./SPEC.md)
+
 ## 1. Purpose & Goals
 
 The local test corpus in `reference/samples/eval-kits/` (reproducible via [scripts/fetch_samples.py](../scripts/fetch_samples.py) and [docs/SAMPLE_SOURCES.md](SAMPLE_SOURCES.md)) contains 65+ real-world PCB manufacturing packages from Texas Instruments, Analog Devices, Olimex, BeagleBoard, and open-source test suites across Cadence Allegro, Altium Designer, PADS, KiCad, and Eagle.
@@ -11,8 +14,8 @@ This specification defines an **independent, agentic ground-truth test harness**
    * Run `pcb-import` (`stage_paths` / `stage_raw_files` + `import_plan`) against the independent ground-truth JSONs to measure real accuracy on **file kind detection** (`DetectedFileKind`), **layer role guessing** (`LayerRole`), **polarity** (`FilePolarity`), **Excellon format** (`ExcellonFormat`), and **IPC-D-356 netlist detection**.
    * Catch unit / zero-suppression scaling bugs (10×, 25.4×) via bounding-box sanity bounds.
    * Expose real blind spots in `pcb-import`'s classifier so heuristics can be improved systematically.
-2. **Phase 2 — Pre-Flight Audit (`pcb-drc::preflight`) Regression (Future):**
-   * Record expected `PF001`–`PF014` findings per board on the same corpus.
+2. **Phase 2 — Pre-Flight Audit (`pcb-drc::preflight`) Regression (Implemented):**
+   * Record and verify expected `PF001`–`PF020` findings per board on the same corpus (`crates/pcb-drc/examples/preflight_corpus.rs` and `crates/pcb-drc/tests/reference_preflight.rs`).
 3. **Phase 3 — Headless Render & Format-Parity Smoke Tests (Future):**
    * Verify `pcb-render` headless rasterization and ODB++ / IPC-2581 parity against Gerber layers on dual-format packages.
 

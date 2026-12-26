@@ -1,5 +1,6 @@
 # IPC-D-356 / 356A / 356B Netlist Importer & Toolset Integration Specification
 
+**Status:** Implemented  
 **Parent Document**: [SPEC.md](./SPEC.md)
 
 ---
@@ -7,24 +8,24 @@
 ## Section Index
 | Section | Lines |
 |---|---|
-| 1. Purpose, Scope & Evidence Basis | L31-L58 |
-| 2. Standard Lineage & Revision Support | L59-L79 |
-| 3. File-Level Structure | L80-L114 |
-| 4. Record Type Catalogue | L115-L147 |
-| 5. Parameter & Comment Records | L148-L208 |
-| 6. Test Point Records: Column Map | L209-L262 |
-| 7. Field Semantics & Per-Field Deviations | L263-L316 |
-| 8. Extended Records (IPC-D-356A & IPC-D-356B) | L317-L356 |
-| 9. Units, Scaling & Coordinates | L357-L375 |
-| 10. Tool Dialects & Known Deviations | L376-L396 |
-| 11. Format, Revision & Dialect Detection | L397-L424 |
-| 12. Three-Level Tolerant Parser Pipeline | L425-L443 |
-| 13. Unified `pcb-ir` Data Model | L444-L599 |
-| 14. Toolset Integration | L600-L662 |
-| 15. Diagnostics, Import Summary & Strict Mode | L663-L698 |
-| 16. Test Corpus & Acceptance Criteria | L699-L730 |
-| 17. Open Questions & Clauses Requiring Purchased IPC-D-356B | L731-L757 |
-| 18. Sources | L758-L761 |
+| 1. Purpose, Scope & Evidence Basis | L32-L59 |
+| 2. Standard Lineage & Revision Support | L60-L80 |
+| 3. File-Level Structure | L81-L115 |
+| 4. Record Type Catalogue | L116-L148 |
+| 5. Parameter & Comment Records | L149-L209 |
+| 6. Test Point Records: Column Map | L210-L263 |
+| 7. Field Semantics & Per-Field Deviations | L264-L317 |
+| 8. Extended Records (IPC-D-356A & IPC-D-356B) | L318-L357 |
+| 9. Units, Scaling & Coordinates | L358-L376 |
+| 10. Tool Dialects & Known Deviations | L377-L397 |
+| 11. Format, Revision & Dialect Detection | L398-L425 |
+| 12. Three-Level Tolerant Parser Pipeline | L426-L444 |
+| 13. Unified `pcb-ir` Data Model | L445-L600 |
+| 14. Toolset Integration | L601-L663 |
+| 15. Diagnostics, Import Summary & Strict Mode | L664-L699 |
+| 16. Test Corpus & Acceptance Criteria | L700-L731 |
+| 17. Open Questions & Clauses Requiring Purchased IPC-D-356B | L732-L758 |
+| 18. Sources | L759-L762 |
 
 ---
 
@@ -36,7 +37,7 @@ The importer reads any file claiming to be **IPC-D-356**, **IPC-D-356A**, or **I
 - Parsing all three revisions (`IPC-D-356`, `IPC-D-356A`, `IPC-D-356B`) and known EDA vendor dialects (Cadence Allegro/OrCAD, Altium Designer, KiCad, Siemens/Mentor PADS, DownStream CAM350, EAGLE/Fusion, P-CAD, NI Ultiboard, gEDA/pcb-rnd, FAB 3000) into one unified `pcb-ir` data model.
 - Automatic detection of format, revision, units, bottom-side layer number, solder-mask convention, and writer dialect from file contents, with user overrides.
 - Tolerant 3-level parsing that recovers from real-world column shifts, blank-for-zero digits, short/long lines, and encoding quirks while recording every deviation as a structured diagnostic.
-- Full toolset integration across `pcb-ir`, `pcb-geom`, `pcb-import`, `pcb-drc` (Pre-Flight Audit + Milestone 2 netlist verification), `pcb-ui` (Import Review Dialog, Feature Inspector enrichment for RS-274X boards, Nets & Test Points panel, `Ctrl+K` Jump Palette, and toggleable canvas Test-Point / Ratsnest overlay), and future `pcb-cli`.
+- Full toolset integration across `pcb-ir`, `pcb-geom`, `pcb-import`, `pcb-drc` (Pre-Flight Audit + Milestone 2 netlist verification), `pcb-ui` (Import Review Dialog, Feature Inspector enrichment for RS-274X boards, Nets & Test Points panel, `Ctrl+K` Jump Palette, and toggleable canvas Test-Point / Ratsnest overlay), and `pcb-cli`.
 
 **Out of Scope:**
 - Writing/exporting IPC-D-356 files *(though the data model preserves raw record text and original `file_name` fields so an exporter can be added later)*.
@@ -422,7 +423,7 @@ Store both `declared_revision` and `inferred_revision`; disagreeing values raise
 
 ---
 
-## 12. Three-Level Tolerant Parser Pipeline (`crates/pcb-import/src/ipc356.rs`)
+## 12. Three-Level Tolerant Parser Pipeline (`crates/pcb-import/src/ipc356/`)
 
 1. **Load**: Read `&[u8]`, strip BOM, split lines (CRLF/LF/CR or 80-byte card-image), drop trailing Ctrl-Z, decode UTF-8 / Windows-1252.
 2. **Sniff**: Validate per §11 (fail with `E-NOT356` only if not IPC-356).
@@ -636,8 +637,8 @@ Because IPC-356 origins frequently differ from Gerber origins (§7):
 - For pad matching, prefer *"point lies inside copper feature"* over strict center-to-center distance (handles CAM350's 20–40 mil pad-center drift **`[S]`**).
 - `padstacks_in_bbox(bbox)` enables fast viewport frustum culling for the test-point overlay.
 
-### 14.4 Pre-Flight Audit (`pcb-drc::preflight`, Deferred until `pcb-drc` Crate Creation)
-*(Scale and bottom-layer ambiguity checks `W-SCALE` and `W-ACCESS` already emit directly into `Board::warnings` during `pcb-import`; once `crates/pcb-drc` is added per [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md), promote them into top-level Pre-Flight rules:)*
+### 14.4 Pre-Flight Audit (`pcb-drc::preflight`, Implemented)
+*(Scale and bottom-layer ambiguity checks `W-SCALE` and `W-ACCESS` emit directly into `Board::warnings` during `pcb-import`, and `crates/pcb-drc` enforces top-level IPC-356 registration checks via `PF020` per [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md) and physical-vs-logical verification via `PF021`–`PF023` per [NETLIST_SPEC.md](./NETLIST_SPEC.md):)*
 - **`PF015` (Error — IPC-356 Registration / Scale Mismatch)**: Fires when `netlist.bbox` fails to intersect the board profile/copper envelope (+2 mm) or differs in scale by `> 2.5×` / `< 0.1×` (reports suggested scale factor from §9 if a unique factor matches).
 - **`PF016` (Warning — IPC-356 Copper Layer Count Mismatch)**: Fires when `netlist.copper_layer_count` / `bottom_layer` disagrees with the imported copper layer count (when `>= 2` copper layers are present).
 

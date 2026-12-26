@@ -1,5 +1,8 @@
 # Settings Menu & Mouse Control Specification
 
+**Status:** Implemented  
+**Parent Document:** [SPEC.md](./SPEC.md)
+
 This document specifies the **Settings Dialog**, **User Customizations (`config.toml`)**, and **Mouse, Trackpad & Keyboard Navigation** (**Camera Roam**, **Canvas Drag**, **Trackpad Mode**, **Right-Drag Pan**, and **Keyboard Pan/Zoom**) for `pcb-ui`.
 
 ---
@@ -98,7 +101,7 @@ All customizable bindings in `KeybindingsConfig`:
   - Duplicate bindings across actions show a subtle amber conflict warning badge next to both rows.
 
 #### 6. Sessions (`[sessions]`)
-**Status:** Implemented (see [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md) §3 and `ROADMAP_PROPOSAL.md` §4.1)
+**Status:** Implemented (see [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md) §3)
 
 | Control | Field | Default | Range / Options |
 | --- | --- | --- | --- |

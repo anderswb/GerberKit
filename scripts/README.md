@@ -10,6 +10,8 @@ This directory provides a reproducible way for contributors to download the exac
 
 | Script | Purpose |
 | :--- | :--- |
+| `ci.ps1` | Local 4-check CI gate (`cargo fmt --check`, `cargo clippy -D warnings`, `cargo doc -D warnings`, `cargo test --workspace`). |
+| `capture_ui_screenshots.ps1` | Convenience wrapper around `gerberkit --capture-ui` for opt-in HiDPI visual QA screenshot capture. |
 | `fetch_samples.py` | Downloads vendor & open-source manufacturing `.zip` archives listed in [docs/SAMPLE_SOURCES.md](../docs/SAMPLE_SOURCES.md) into `reference/samples/eval-kits/`. |
 | `repackage_samples.py` | Strips CAD binaries/PDFs/source code from raw eval kits and builds clean drag-and-drop manufacturing `.zip` packages under `reference/samples/packages/` (indexed in [docs/SAMPLE_PACKAGES.md](../docs/SAMPLE_PACKAGES.md)). |
 | `extract_corpus_headers.py` | Extracts raw file listings and header snippets from `reference/samples/eval-kits/` into `reference/samples/_dossiers/` for independent ground-truth labeling of [tests/corpus/](../tests/README.md) manifests (without invoking `pcb-import`). |

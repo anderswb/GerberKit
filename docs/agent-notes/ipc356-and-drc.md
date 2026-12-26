@@ -11,7 +11,6 @@ Read when editing IPC-D-356 parsing (`crates/pcb-import/src/ipc356/`), netlist/p
 
 ## `pcb-drc` Specs
 - Authoritative specs (check `## Section Index` / targeted ranges first): `docs/PREFLIGHT_SPEC.md`, `docs/NETLIST_SPEC.md`, `docs/DRC_SPEC.md`, and `docs/IPC356_SPEC.md`.
-- Note `[SPLIT-ON-TOUCH]` files (`>50 KB`) in `pcb-drc/src/drc/` (`drills.rs`, `mod.rs`, `tests.rs`, `mask.rs`); see `docs/CODEBASE_MAP.md`.
 
 ## Corpus Testing & Sample Harness (`docs/CORPUS_TEST_SPEC.md`, `scripts/`)
 - Keep vendor archives gitignored under `reference/samples/packages/` (`<VENDOR>_<EDA>_<FORMATS>_<BOARD>.zip`, built via `scripts/repackage_samples.py` from `scripts/fetch_samples.py`, indexed in `docs/SAMPLE_PACKAGES.md` and `docs/SAMPLE_SOURCES.md`).

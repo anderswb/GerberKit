@@ -110,8 +110,8 @@ pub fn render_check_thumbnails(
     };
 
     fs::create_dir_all(out_dir)?;
-    let max_crop_span = board_export_bbox(board)
-        .map(|b| (b.width().max(b.height()) as f64) + 2.0 * (MM_NM as f64));
+    let max_crop_span =
+        board_export_bbox(board).map(|b| (b.width().max(b.height()) as f64) + 2.0 * (MM_NM as f64));
     let mut artifacts = Vec::with_capacity(candidates.len());
 
     for (idx, cand) in candidates.iter().enumerate() {

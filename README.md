@@ -99,7 +99,7 @@ cargo run --bin pcb-cli -- export ./board_gerbers.zip --format svg --output boar
 
 ### Architecture & Implemented Specifications
 - **[Overall Technical Specification](docs/SPEC.md)** — Vision, architecture pillars, crate layout, and full roadmap (Milestones 1–4).
-- **[Milestone 1 Specification (v0.1)](docs/MILESTONE_1.md)** *(Implemented)* — Detailed specification for the importer, shared geometry engine, single-pass reverse-order `Stencil8` `wgpu` renderer, and desktop UI.
+- **[Milestone 1 Specification (v0.1)](docs/MILESTONE_1_SPEC.md)** *(Implemented)* — Detailed specification for the importer, shared geometry engine, single-pass reverse-order `Stencil8` `wgpu` renderer, and desktop UI.
 - **[IPC-D-356 / 356A / 356B Netlist Importer Specification](docs/IPC356_SPEC.md)** *(Implemented)* — Tolerant 3-level parser for all three IPC-D-356 revisions and EDA dialects, format-agnostic `LogicalNetlist` IR, spatial registration, and desktop UI integration.
 - **[User Settings Specification](docs/SETTINGS_SPEC.md)** *(Implemented)* — Persistent `config.toml` preferences, appearance, viewport/grid defaults, layer palette, and customizable keyboard shortcuts.
 - **[Gerber Revision Diff Specification](docs/DIFF_SPEC.md)** *(Implemented — Milestone 1.5)* — Single-pass GPU Overlay & A/B Blink diffing, board alignment, `i_overlay` vector XOR change detection (`N`/`P` navigation), and drill/layer summary diff.

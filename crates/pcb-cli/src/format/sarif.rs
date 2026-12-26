@@ -765,8 +765,17 @@ mod tests {
         assert!(props.get("measured_mm").is_none());
 
         let md = format_check_markdown(&report, &board);
-        assert!(md.contains("45.0°"), "expected degree unit in markdown: {md}");
-        assert!(md.contains("90.0°"), "expected required degree unit in markdown: {md}");
-        assert!(!md.contains("0.045 mm"), "must not format acid trap degrees as mm: {md}");
+        assert!(
+            md.contains("45.0°"),
+            "expected degree unit in markdown: {md}"
+        );
+        assert!(
+            md.contains("90.0°"),
+            "expected required degree unit in markdown: {md}"
+        );
+        assert!(
+            !md.contains("0.045 mm"),
+            "must not format acid trap degrees as mm: {md}"
+        );
     }
 }

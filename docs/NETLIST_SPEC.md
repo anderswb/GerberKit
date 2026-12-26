@@ -279,7 +279,7 @@ Add `SettingsCategory::Netlist` ("Netlist") to `crates/pcb-ui/src/settings_dialo
 - **Nets Panel (`crates/pcb-ui/src/panels/nets.rs`):**
   - When `PhysicalNetlist` is available (even on Gerber-only boards with no IPC-D-356), list extracted physical nets with search + filter (`All`, `Named`, `Unnamed`, `Multi-Layer`, `Issues` when opens/shorts exist).
   - Clicking a net highlights it on the canvas (and double-click / Fit button zooms to its `bbox`).
-- **Inspector (`crates/pcb-ui/src/panels/inspector.rs` + `net_stackup.rs`):**
+- **Inspector (`crates/pcb-ui/src/panels/inspector/` + `net_stackup.rs`):**
   - When a copper/drill primitive is selected: show its resolved physical net name + a `"Highlight Net"` button.
   - When a `PhysicalNet` is active: show net summary (name, island count, via/drill count, total bbox) and the **Net Stackup Cross-Section** widget — horizontal bars for each copper layer `L1..LN` (highlighted where the net has copper, muted where absent) connected by vertical via/PTH bars spanning `effective_span`.
 
@@ -288,17 +288,6 @@ Add `SettingsCategory::Netlist` ("Netlist") to `crates/pcb-ui/src/settings_dialo
   - Triggered when ≥ 2 logical netlist sources are detected and policy is `Ask`.
   - Shows detected sources with net counts (e.g., `IPC-D-356 (142 nets)` and `Gerber X2 %TO.N (138 nets)`).
   - Buttons: **`Verify IPC-D-356`**, **`Verify Gerber X2`**, **`Verify All`**, **`Skip`**, plus `"Remember my choice"` checkbox.
-- **Pre-Flight Integration (`panels/preflight.rs` + `viewport/overlays.rs`):**
+- **Pre-Flight Integration (`panels/preflight.rs` + `viewport/overlays/`):**
   - `PF021` (Open), `PF022` (Short), and `PF023` (Unmatched Pad) appear in the existing Pre-Flight checklist, banner, findings drawer, and canvas markers automatically.
   - Clicking a `PF021`/`PF022` finding jumps to the offending location and optionally highlights the involved physical net(s).
-
----
-
-## 8. Implementation Split (4 Independent Tasks)
-
-| Task | Prompt File | Crates Touched | Verification Command |
-|---|---|---|---|
-| **Task 1** | `prompts/01_extraction.md` | `pcb-geom`, `pcb-diff`, `pcb-ir`, `pcb-drc` | `cargo test -p pcb-geom -p pcb-diff -p pcb-ir -p pcb-drc --offline` |
-| **Task 2** | `prompts/02_verification.md` | `pcb-drc` | `cargo test -p pcb-drc --offline` |
-| **Task 3** | `prompts/03_highlighting.md` | `pcb-render`, `pcb-ui` | `cargo check -p pcb-render -p pcb-ui --offline` & `cargo test -p pcb-render --offline` |
-| **Task 4** | `prompts/04_verification_ui.md` | `pcb-ui` | `cargo check -p pcb-ui --offline` & `cargo test -p pcb-ui --offline` |

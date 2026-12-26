@@ -1,6 +1,21 @@
 # Milestone 1 Specification: Importer, Native GPU Viewer & Golden Test Harness (v0.1)
 
+**Status:** Implemented (v0.1)  
 **Parent Document**: [SPEC.md](./SPEC.md)
+
+---
+
+## Section Index
+| Section | Lines |
+|---|---|
+| 1. Objective & Scope | L20-L37 |
+| 2. Unified Board IR (`pcb-ir`) | L38-L122 |
+| 3. Importer (`pcb-import`) | L123-L186 |
+| 4. GPU Renderer (`pcb-render`) | L187-L222 |
+| 5. Native UI & UX (`pcb-ui`) | L223-L285 |
+| 6. Acceptance Criteria | L286-L303 |
+
+---
 
 ## 1. Objective & Scope
 

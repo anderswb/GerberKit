@@ -2,7 +2,7 @@
 
 **Status:** Implemented  
 **Parent Document:** [SPEC.md](./SPEC.md)  
-**Related:** [ROADMAP_PROPOSAL.md](./ROADMAP_PROPOSAL.md) (§4 B1, B5, §4.1), [SETTINGS_SPEC.md](./SETTINGS_SPEC.md) (§2.6), [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md) (§1.2, §6.1)
+**Related:** [SETTINGS_SPEC.md](./SETTINGS_SPEC.md) (§2.6), [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md) (§1.2, §6.1)
 
 ---
 
@@ -411,7 +411,7 @@ Additive fields on `ProjectLayerEntry`:
       pub last_opened_unix: u64,
   }
   ```
-  - Existing `recent_imports` keys in older `config.toml` files are ignored on load (not migrated), matching `ROADMAP_PROPOSAL.md` §4.1 and `SETTINGS_SPEC.md` §2.6.
+  - Existing `recent_imports` keys in older `config.toml` files are ignored on load (not migrated), matching `SETTINGS_SPEC.md` §2.6.
   - A board imported with `autosave = false` and never saved via `Save Project As…` does **not** appear in `Open Recent`.
 - Add `UserConfig::sessions_dir() -> Option<PathBuf>` using `ProjectDirs::from("", "", "gerberkit").map(|d| d.data_dir().join("sessions"))`.
 - **Eviction & Cleanup:**

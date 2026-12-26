@@ -65,7 +65,7 @@ gerberkit/
 ├── AGENTS.md            # Project conventions & agent learnings
 ├── docs/
 │   ├── SPEC.md               # Overall architecture & roadmap (this document)
-│   ├── MILESTONE_1.md        # Detailed v0.1 Importer + GPU Viewer specification (Implemented)
+│   ├── MILESTONE_1_SPEC.md   # Detailed v0.1 Importer + GPU Viewer specification (Implemented)
 │   ├── IPC356_SPEC.md        # IPC-D-356 / 356A / 356B netlist importer & toolset integration (Implemented)
 │   ├── PREFLIGHT_SPEC.md     # Milestone 1.5 CAM Intake Pre-Flight Audit specification (Implemented)
 │   ├── DIFF_SPEC.md          # Milestone 1.5 Gerber Revision Diff specification (Implemented)
@@ -73,10 +73,13 @@ gerberkit/
 │   ├── PARITY_AND_UX_SPEC.md # CAM parser parity, .gkproj, per-layer transforms & UX specification (Implemented)
 │   ├── EXPORT_AND_SESSIONS_SPEC.md # UI PNG/SVG export, auto-save sessions & session-based Recent specification (Implemented)
 │   ├── PNP_SPEC.md           # Pick & Place (PnP) parser & component overlay specification (Implemented)
+│   ├── NETLIST_SPEC.md       # Milestone 2 Physical netlist extraction & verification specification (Implemented)
 │   ├── DRC_SPEC.md           # Milestone 3 Geometric DRC rules, presets & verification specification (Implemented)
 │   ├── CORPUS_TEST_SPEC.md   # Importer & Pre-Flight corpus test harness specification (Implemented)
 │   ├── GUI_STYLE_GUIDE.md    # Authoritative desktop UI & theme conventions for pcb-ui
 │   ├── CODEBASE_MAP.md       # Quick index of workspace crates, source files, and responsibilities
+│   ├── SAMPLE_SOURCES.md     # Upstream public EVM & open-source sample acquisition catalog
+│   ├── SAMPLE_PACKAGES.md    # Feature-indexed catalog of clean drag-and-drop sample .zip packages
 │   └── agent-notes/          # On-demand subsystem implementation notes
 ├── reference/           # [Local-only, gitignored] Ucamco specs/golden suites & private EDA test packages
 └── crates/
@@ -142,7 +145,7 @@ gerberkit/
 ## 5. Product Roadmap
 
 ### Milestone 1 (v0.1) — Importer, Native GPU Viewer & Golden Test Harness
-*Detailed in [MILESTONE_1.md](./MILESTONE_1.md).*
+*Detailed in [MILESTONE_1_SPEC.md](./MILESTONE_1_SPEC.md).*
 - `pcb-ir` core data model (`i64` nm, interned symbols, lossless exact contours, rich stackup/drill spans, exact transforms, `%SR%`/`%AB%` instancing, `BoardProfile`).
 - `pcb-geom` shared geometry & spatial engine (`i128` predicates, `i_overlay` `i64 ↔ i32` rebasing + two-step `G36/G37` normalization, per-layer `rstar` R-trees, polarity-aware hit-testing, magnetic snapping, pairwise edge-to-edge gap).
 - `pcb-import` byte-oriented parsers for Gerber RS-274X/X2/X3 (including Cadence Allegro `.art`, Gerber drill/rout, & X3 component layers), `.gbrjob`, Allegro sidecars (`art_param.txt`, `nc_param.txt`, `nc_tools_auto.txt`, `ncroutebits_auto.txt`), and Excellon/XNC/`.rou` (including linear/arc routs, `None`/`LZ`/`TZ` zero suppression, & `; #@!` / Allegro comment attributes), plus board profile chaining.
