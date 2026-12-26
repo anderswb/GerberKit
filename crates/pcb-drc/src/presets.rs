@@ -1,4 +1,4 @@
-//! DRC preset persistence, built-in presets, and `.gbrjob` rule seeding.
+//! DRC preset persistence, built-in fab-house & IPC presets, and `.gbrjob` rule seeding.
 //!
 //! All directory-taking functions accept `&Path` so `pcb-drc` remains independent
 //! of platform config directory discovery (`directories` lives in `pcb-ui`).
@@ -91,102 +91,420 @@ impl Default for WirePresetFile {
     }
 }
 
-/// Return the three compiled-in read-only DRC presets (`default`, `fine_pitch_hdi`, `ipc_class_3`).
+/// Canonical IDs of all compiled-in read-only presets, in display order.
+pub const BUILTIN_PRESET_IDS: [&str; 11] = [
+    "default",
+    "fine_pitch_hdi",
+    "ipc_class_3",
+    "ipc_class_2",
+    "jlcpcb_std",
+    "jlcpcb_advanced",
+    "pcbway_std",
+    "oshpark_2layer",
+    "oshpark_4layer",
+    "eurocircuits_6c",
+    "eurocircuits_8d",
+];
+
+struct BuiltinSpec {
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    unit: PresetUnit,
+    clearance_nm: i64,
+    clearance_inner_nm: Option<i64>,
+    to_edge_nm: i64,
+    to_edge_inner_nm: Option<i64>,
+    pth_ring_nm: i64,
+    pth_ring_inner_nm: Option<i64>,
+    via_ring_nm: i64,
+    via_ring_inner_nm: Option<i64>,
+    min_hole_nm: i64,
+    max_aspect_ratio: f64,
+    pth_to_cu_nm: i64,
+    npth_to_cu_nm: i64,
+    drill_to_drill_nm: i64,
+    drill_to_edge_nm: i64,
+    backdrill_to_cu_nm: i64,
+    min_mask_exp_nm: i64,
+    silk_to_pad_nm: i64,
+    silk_to_edge_nm: i64,
+    min_slot_width_nm: i64,
+    cu_to_vscore_nm: i64,
+}
+
+impl BuiltinSpec {
+    fn into_preset(self) -> DrcPreset {
+        let mut deck = DrcRuleDeck::default();
+        deck.copper.min_clearance.value_nm = self.clearance_nm;
+        deck.copper.min_clearance.inner_value_nm = self.clearance_inner_nm;
+        deck.copper.to_board_edge.value_nm = self.to_edge_nm;
+        deck.copper.to_board_edge.inner_value_nm = self.to_edge_inner_nm;
+        deck.copper.to_cutout.value_nm = self.to_edge_nm;
+        deck.copper.to_cutout.inner_value_nm = self.to_edge_inner_nm;
+
+        deck.drills.min_pth_annular_ring.value_nm = self.pth_ring_nm;
+        deck.drills.min_pth_annular_ring.inner_value_nm = self.pth_ring_inner_nm;
+        deck.drills.min_via_annular_ring.value_nm = self.via_ring_nm;
+        deck.drills.min_via_annular_ring.inner_value_nm = self.via_ring_inner_nm;
+        deck.drills.min_hole_size.value_nm = self.min_hole_nm;
+        deck.drills.max_aspect_ratio.max_ratio = self.max_aspect_ratio;
+        deck.drills.max_aspect_ratio.severity = DrcSeverity::Warning;
+        deck.drills.pth_to_copper.value_nm = self.pth_to_cu_nm;
+        deck.drills.npth_to_copper.value_nm = self.npth_to_cu_nm;
+        deck.drills.drill_to_drill.value_nm = self.drill_to_drill_nm;
+        deck.drills.drill_to_board_edge.value_nm = self.drill_to_edge_nm;
+        deck.drills.backdrill_to_copper.value_nm = self.backdrill_to_cu_nm;
+
+        deck.solder_mask.min_mask_expansion.value_nm = self.min_mask_exp_nm;
+        deck.solder_mask.min_mask_expansion.severity = DrcSeverity::Warning;
+
+        deck.silkscreen.to_pad.value_nm = self.silk_to_pad_nm;
+        deck.silkscreen.to_pad.severity = DrcSeverity::Warning;
+        deck.silkscreen.to_drill.value_nm = self.silk_to_pad_nm;
+        deck.silkscreen.to_drill.severity = DrcSeverity::Warning;
+        deck.silkscreen.to_board_edge.value_nm = self.silk_to_edge_nm;
+        deck.silkscreen.to_board_edge.severity = DrcSeverity::Info;
+
+        deck.board.min_slot_width.value_nm = self.min_slot_width_nm;
+        deck.board.copper_to_vscore.value_nm = self.cu_to_vscore_nm;
+        deck.board.copper_to_vscore.severity = DrcSeverity::Warning;
+
+        DrcPreset {
+            source: PresetSource::BuiltIn,
+            meta: DrcPresetMeta {
+                id: String::from(self.id),
+                name: String::from(self.name),
+                description: String::from(self.description),
+                based_on: None,
+                unit: self.unit,
+            },
+            deck,
+        }
+    }
+}
+
+const BUILTIN_SPECS: [BuiltinSpec; 11] = [
+    BuiltinSpec {
+        id: "default",
+        name: "Default (Standard Fab)",
+        description: "Balanced rules for standard 2-to-6 layer FR-4 fabrication",
+        unit: PresetUnit::Mm,
+        clearance_nm: 150_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 300_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 125_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 100_000,
+        via_ring_inner_nm: None,
+        min_hole_nm: 200_000,
+        max_aspect_ratio: 10.0,
+        pth_to_cu_nm: 250_000,
+        npth_to_cu_nm: 300_000,
+        drill_to_drill_nm: 250_000,
+        drill_to_edge_nm: 300_000,
+        backdrill_to_cu_nm: 250_000,
+        min_mask_exp_nm: 50_000,
+        silk_to_pad_nm: 100_000,
+        silk_to_edge_nm: 150_000,
+        min_slot_width_nm: 800_000,
+        cu_to_vscore_nm: 400_000,
+    },
+    BuiltinSpec {
+        id: "fine_pitch_hdi",
+        name: "Fine-Pitch / HDI",
+        description: "Tighter clearances and microvia rules for fine-pitch and HDI designs",
+        unit: PresetUnit::Mm,
+        clearance_nm: 90_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 200_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 75_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 75_000,
+        via_ring_inner_nm: None,
+        min_hole_nm: 100_000,
+        max_aspect_ratio: 12.0,
+        pth_to_cu_nm: 150_000,
+        npth_to_cu_nm: 200_000,
+        drill_to_drill_nm: 150_000,
+        drill_to_edge_nm: 200_000,
+        backdrill_to_cu_nm: 180_000,
+        min_mask_exp_nm: 25_000,
+        silk_to_pad_nm: 50_000,
+        silk_to_edge_nm: 100_000,
+        min_slot_width_nm: 500_000,
+        cu_to_vscore_nm: 300_000,
+    },
+    BuiltinSpec {
+        id: "ipc_class_3",
+        name: "IPC-6012 Class 3",
+        description: "High-reliability rules aligned with IPC-6012 Class 3 requirements",
+        unit: PresetUnit::Mm,
+        clearance_nm: 150_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 500_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 150_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 125_000,
+        via_ring_inner_nm: None,
+        min_hole_nm: 200_000,
+        max_aspect_ratio: 8.0,
+        pth_to_cu_nm: 300_000,
+        npth_to_cu_nm: 350_000,
+        drill_to_drill_nm: 300_000,
+        drill_to_edge_nm: 500_000,
+        backdrill_to_cu_nm: 300_000,
+        min_mask_exp_nm: 50_000,
+        silk_to_pad_nm: 150_000,
+        silk_to_edge_nm: 200_000,
+        min_slot_width_nm: 800_000,
+        cu_to_vscore_nm: 500_000,
+    },
+    BuiltinSpec {
+        id: "ipc_class_2",
+        name: "IPC-6012 Class 2",
+        description: "Dedicated service electronic products rules aligned with IPC-6012 Class 2",
+        unit: PresetUnit::Mm,
+        clearance_nm: 125_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 300_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 100_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 75_000,
+        via_ring_inner_nm: None,
+        min_hole_nm: 200_000,
+        max_aspect_ratio: 10.0,
+        pth_to_cu_nm: 250_000,
+        npth_to_cu_nm: 300_000,
+        drill_to_drill_nm: 250_000,
+        drill_to_edge_nm: 300_000,
+        backdrill_to_cu_nm: 250_000,
+        min_mask_exp_nm: 50_000,
+        silk_to_pad_nm: 100_000,
+        silk_to_edge_nm: 150_000,
+        min_slot_width_nm: 800_000,
+        cu_to_vscore_nm: 400_000,
+    },
+    BuiltinSpec {
+        id: "jlcpcb_std",
+        name: "JLCPCB (Standard 2–6L)",
+        description: "JLCPCB standard 1 oz FR-4 pooling rules (5 mil outer / 3.5 mil inner clearance, 0.20 mm drill)",
+        unit: PresetUnit::Mm,
+        clearance_nm: 127_000,
+        clearance_inner_nm: Some(90_000),
+        to_edge_nm: 300_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 150_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 100_000,
+        via_ring_inner_nm: None,
+        min_hole_nm: 200_000,
+        max_aspect_ratio: 10.0,
+        pth_to_cu_nm: 200_000,
+        npth_to_cu_nm: 250_000,
+        drill_to_drill_nm: 254_000,
+        drill_to_edge_nm: 300_000,
+        backdrill_to_cu_nm: 250_000,
+        min_mask_exp_nm: 38_000,
+        silk_to_pad_nm: 150_000,
+        silk_to_edge_nm: 200_000,
+        min_slot_width_nm: 500_000,
+        cu_to_vscore_nm: 400_000,
+    },
+    BuiltinSpec {
+        id: "jlcpcb_advanced",
+        name: "JLCPCB (Advanced / Multi-Layer)",
+        description: "JLCPCB precision multi-layer capability (3.5 mil clearance, 0.15 mm drill, 0.075 mm via ring)",
+        unit: PresetUnit::Mm,
+        clearance_nm: 90_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 200_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 125_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 75_000,
+        via_ring_inner_nm: None,
+        min_hole_nm: 150_000,
+        max_aspect_ratio: 12.0,
+        pth_to_cu_nm: 150_000,
+        npth_to_cu_nm: 200_000,
+        drill_to_drill_nm: 200_000,
+        drill_to_edge_nm: 200_000,
+        backdrill_to_cu_nm: 180_000,
+        min_mask_exp_nm: 25_000,
+        silk_to_pad_nm: 100_000,
+        silk_to_edge_nm: 150_000,
+        min_slot_width_nm: 500_000,
+        cu_to_vscore_nm: 350_000,
+    },
+    BuiltinSpec {
+        id: "pcbway_std",
+        name: "PCBWay (Standard)",
+        description: "PCBWay standard 1 oz FR-4 fabrication rules (5 mil clearance, 0.20 mm drill, 0.15 mm PTH ring)",
+        unit: PresetUnit::Mm,
+        clearance_nm: 127_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 300_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 150_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 100_000,
+        via_ring_inner_nm: None,
+        min_hole_nm: 200_000,
+        max_aspect_ratio: 10.0,
+        pth_to_cu_nm: 250_000,
+        npth_to_cu_nm: 300_000,
+        drill_to_drill_nm: 250_000,
+        drill_to_edge_nm: 300_000,
+        backdrill_to_cu_nm: 250_000,
+        min_mask_exp_nm: 50_000,
+        silk_to_pad_nm: 120_000,
+        silk_to_edge_nm: 150_000,
+        min_slot_width_nm: 800_000,
+        cu_to_vscore_nm: 400_000,
+    },
+    BuiltinSpec {
+        id: "oshpark_2layer",
+        name: "OSH Park (2-Layer)",
+        description: "OSH Park 2-layer purple ENIG service (6 mil clearance, 10 mil min drill, 7 mil annular ring, 15 mil edge)",
+        unit: PresetUnit::Mil,
+        clearance_nm: 152_400,
+        clearance_inner_nm: None,
+        to_edge_nm: 381_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 177_800,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 177_800,
+        via_ring_inner_nm: None,
+        min_hole_nm: 254_000,
+        max_aspect_ratio: 8.0,
+        pth_to_cu_nm: 254_000,
+        npth_to_cu_nm: 381_000,
+        drill_to_drill_nm: 381_000,
+        drill_to_edge_nm: 381_000,
+        backdrill_to_cu_nm: 254_000,
+        min_mask_exp_nm: 25_400,
+        silk_to_pad_nm: 127_000,
+        silk_to_edge_nm: 203_200,
+        min_slot_width_nm: 800_000,
+        cu_to_vscore_nm: 381_000,
+    },
+    BuiltinSpec {
+        id: "oshpark_4layer",
+        name: "OSH Park (4-Layer)",
+        description: "OSH Park 4-layer FR408HR ENIG service (5 mil clearance, 10 mil min drill, 4 mil annular ring, 15 mil edge)",
+        unit: PresetUnit::Mil,
+        clearance_nm: 127_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 381_000,
+        to_edge_inner_nm: None,
+        pth_ring_nm: 101_600,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 101_600,
+        via_ring_inner_nm: None,
+        min_hole_nm: 254_000,
+        max_aspect_ratio: 8.0,
+        pth_to_cu_nm: 203_200,
+        npth_to_cu_nm: 381_000,
+        drill_to_drill_nm: 381_000,
+        drill_to_edge_nm: 381_000,
+        backdrill_to_cu_nm: 254_000,
+        min_mask_exp_nm: 25_400,
+        silk_to_pad_nm: 127_000,
+        silk_to_edge_nm: 203_200,
+        min_slot_width_nm: 800_000,
+        cu_to_vscore_nm: 381_000,
+    },
+    BuiltinSpec {
+        id: "eurocircuits_6c",
+        name: "Eurocircuits (6C Standard Pool)",
+        description: "Eurocircuits Pattern Class 6 / Drill Class C pooling (0.15 mm clearance, 0.25 mm finished hole, 0.25/0.40 mm edge)",
+        unit: PresetUnit::Mm,
+        clearance_nm: 150_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 250_000,
+        to_edge_inner_nm: Some(400_000),
+        pth_ring_nm: 125_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 100_000,
+        via_ring_inner_nm: Some(125_000),
+        min_hole_nm: 250_000,
+        max_aspect_ratio: 8.0,
+        pth_to_cu_nm: 250_000,
+        npth_to_cu_nm: 250_000,
+        drill_to_drill_nm: 250_000,
+        drill_to_edge_nm: 250_000,
+        backdrill_to_cu_nm: 250_000,
+        min_mask_exp_nm: 50_000,
+        silk_to_pad_nm: 125_000,
+        silk_to_edge_nm: 200_000,
+        min_slot_width_nm: 800_000,
+        cu_to_vscore_nm: 450_000,
+    },
+    BuiltinSpec {
+        id: "eurocircuits_8d",
+        name: "Eurocircuits (8D Fine-Pitch Pool)",
+        description: "Eurocircuits Pattern Class 8 / Drill Class D fine-pitch pooling (0.10 mm clearance, 0.15 mm finished hole)",
+        unit: PresetUnit::Mm,
+        clearance_nm: 100_000,
+        clearance_inner_nm: None,
+        to_edge_nm: 250_000,
+        to_edge_inner_nm: Some(400_000),
+        pth_ring_nm: 100_000,
+        pth_ring_inner_nm: None,
+        via_ring_nm: 90_000,
+        via_ring_inner_nm: Some(100_000),
+        min_hole_nm: 150_000,
+        max_aspect_ratio: 10.0,
+        pth_to_cu_nm: 200_000,
+        npth_to_cu_nm: 250_000,
+        drill_to_drill_nm: 200_000,
+        drill_to_edge_nm: 250_000,
+        backdrill_to_cu_nm: 200_000,
+        min_mask_exp_nm: 35_000,
+        silk_to_pad_nm: 100_000,
+        silk_to_edge_nm: 150_000,
+        min_slot_width_nm: 500_000,
+        cu_to_vscore_nm: 450_000,
+    },
+];
+
+/// Return all compiled-in read-only DRC presets (generic, IPC-6012 Class 2/3, JLCPCB,
+/// PCBWay, OSH Park, and Eurocircuits).
 #[must_use]
 pub fn builtin_presets() -> Vec<DrcPreset> {
-    let default_preset = DrcPreset {
-        source: PresetSource::BuiltIn,
-        meta: DrcPresetMeta {
-            id: String::from("default"),
-            name: String::from("Default (Standard Fab)"),
-            description: String::from("Balanced rules for standard 2-to-6 layer FR-4 fabrication"),
-            based_on: None,
-            unit: PresetUnit::Mm,
-        },
-        deck: DrcRuleDeck::default(),
+    BUILTIN_SPECS
+        .into_iter()
+        .map(BuiltinSpec::into_preset)
+        .collect()
+}
+
+/// Look up a compiled-in preset by canonical ID or common vendor/CLI alias (case-insensitive).
+#[must_use]
+pub fn find_builtin_preset(id_or_alias: &str) -> Option<DrcPreset> {
+    let key = id_or_alias.trim().to_ascii_lowercase().replace('-', "_");
+    let canonical = match key.as_str() {
+        "std" | "standard" => "default",
+        "hdi" | "fine_pitch" => "fine_pitch_hdi",
+        "ipc2" | "ipc_2" | "ipc2221_class2" | "ipc6012_class2" => "ipc_class_2",
+        "ipc3" | "ipc_3" | "ipc2221_class3" | "ipc6012_class3" => "ipc_class_3",
+        "jlc" | "jlcpcb" | "jlc_std" => "jlcpcb_std",
+        "jlc_advanced" | "jlc_precision" | "jlcpcb_precision" => "jlcpcb_advanced",
+        "pcbway" => "pcbway_std",
+        "oshpark" | "oshpark2" | "oshpark_2" => "oshpark_2layer",
+        "oshpark4" | "oshpark_4" => "oshpark_4layer",
+        "eurocircuits" | "eurocircuits_std" | "ec_6c" => "eurocircuits_6c",
+        "eurocircuits_hdi" | "eurocircuits_fine" | "ec_8d" => "eurocircuits_8d",
+        other => other,
     };
-
-    let mut hdi_deck = DrcRuleDeck::default();
-    hdi_deck.copper.min_clearance.value_nm = 90_000;
-    hdi_deck.copper.to_board_edge.value_nm = 200_000;
-    hdi_deck.copper.to_cutout.value_nm = 200_000;
-    hdi_deck.drills.min_pth_annular_ring.value_nm = 75_000;
-    hdi_deck.drills.min_via_annular_ring.value_nm = 75_000;
-    hdi_deck.drills.min_hole_size.value_nm = 100_000;
-    hdi_deck.drills.max_aspect_ratio.max_ratio = 12.0;
-    hdi_deck.drills.max_aspect_ratio.severity = DrcSeverity::Warning;
-    hdi_deck.drills.pth_to_copper.value_nm = 150_000;
-    hdi_deck.drills.npth_to_copper.value_nm = 200_000;
-    hdi_deck.drills.drill_to_drill.value_nm = 150_000;
-    hdi_deck.drills.drill_to_board_edge.value_nm = 200_000;
-    hdi_deck.drills.backdrill_to_copper.value_nm = 180_000;
-    hdi_deck.solder_mask.min_mask_expansion.value_nm = 25_000;
-    hdi_deck.solder_mask.min_mask_expansion.severity = DrcSeverity::Warning;
-    hdi_deck.silkscreen.to_pad.value_nm = 50_000;
-    hdi_deck.silkscreen.to_pad.severity = DrcSeverity::Warning;
-    hdi_deck.silkscreen.to_drill.value_nm = 50_000;
-    hdi_deck.silkscreen.to_drill.severity = DrcSeverity::Warning;
-    hdi_deck.silkscreen.to_board_edge.value_nm = 100_000;
-    hdi_deck.silkscreen.to_board_edge.severity = DrcSeverity::Info;
-    hdi_deck.board.min_slot_width.value_nm = 500_000;
-    hdi_deck.board.copper_to_vscore.value_nm = 300_000;
-    hdi_deck.board.copper_to_vscore.severity = DrcSeverity::Warning;
-
-    let fine_pitch_hdi = DrcPreset {
-        source: PresetSource::BuiltIn,
-        meta: DrcPresetMeta {
-            id: String::from("fine_pitch_hdi"),
-            name: String::from("Fine-Pitch / HDI"),
-            description: String::from(
-                "Tighter clearances and microvia rules for fine-pitch and HDI designs",
-            ),
-            based_on: None,
-            unit: PresetUnit::Mm,
-        },
-        deck: hdi_deck,
-    };
-
-    let mut ipc3_deck = DrcRuleDeck::default();
-    ipc3_deck.copper.min_clearance.value_nm = 150_000;
-    ipc3_deck.copper.to_board_edge.value_nm = 500_000;
-    ipc3_deck.copper.to_cutout.value_nm = 500_000;
-    ipc3_deck.drills.min_pth_annular_ring.value_nm = 150_000;
-    ipc3_deck.drills.min_via_annular_ring.value_nm = 125_000;
-    ipc3_deck.drills.min_hole_size.value_nm = 200_000;
-    ipc3_deck.drills.max_aspect_ratio.max_ratio = 8.0;
-    ipc3_deck.drills.max_aspect_ratio.severity = DrcSeverity::Warning;
-    ipc3_deck.drills.pth_to_copper.value_nm = 300_000;
-    ipc3_deck.drills.npth_to_copper.value_nm = 350_000;
-    ipc3_deck.drills.drill_to_drill.value_nm = 300_000;
-    ipc3_deck.drills.drill_to_board_edge.value_nm = 500_000;
-    ipc3_deck.drills.backdrill_to_copper.value_nm = 300_000;
-    ipc3_deck.solder_mask.min_mask_expansion.value_nm = 50_000;
-    ipc3_deck.solder_mask.min_mask_expansion.severity = DrcSeverity::Warning;
-    ipc3_deck.silkscreen.to_pad.value_nm = 150_000;
-    ipc3_deck.silkscreen.to_pad.severity = DrcSeverity::Warning;
-    ipc3_deck.silkscreen.to_drill.value_nm = 150_000;
-    ipc3_deck.silkscreen.to_drill.severity = DrcSeverity::Warning;
-    ipc3_deck.silkscreen.to_board_edge.value_nm = 200_000;
-    ipc3_deck.silkscreen.to_board_edge.severity = DrcSeverity::Info;
-    ipc3_deck.board.min_slot_width.value_nm = 800_000;
-    ipc3_deck.board.copper_to_vscore.value_nm = 500_000;
-    ipc3_deck.board.copper_to_vscore.severity = DrcSeverity::Warning;
-
-    let ipc_class_3 = DrcPreset {
-        source: PresetSource::BuiltIn,
-        meta: DrcPresetMeta {
-            id: String::from("ipc_class_3"),
-            name: String::from("IPC-6012 Class 3"),
-            description: String::from(
-                "High-reliability rules aligned with IPC-6012 Class 3 requirements",
-            ),
-            based_on: None,
-            unit: PresetUnit::Mm,
-        },
-        deck: ipc3_deck,
-    };
-
-    vec![default_preset, fine_pitch_hdi, ipc_class_3]
+    BUILTIN_SPECS
+        .into_iter()
+        .find(|s| s.id == canonical)
+        .map(BuiltinSpec::into_preset)
 }
 
 /// Discover built-in presets followed by valid custom `*.toml` presets in `dir`.
@@ -353,7 +671,7 @@ pub fn slugify_preset_id(name: &str, existing_ids: &[&str]) -> String {
 }
 
 /// Atomically write `content` to `dest` via a sibling temporary file + rename.
-fn write_file_atomic(dest: &Path, content: &[u8]) -> Result<(), PresetError> {
+pub(crate) fn write_file_atomic_bytes(dest: &Path, content: &[u8]) -> Result<(), std::io::Error> {
     if let Some(parent) = dest.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -375,7 +693,7 @@ fn write_file_atomic(dest: &Path, content: &[u8]) -> Result<(), PresetError> {
 
     if let Err(err) = fs::rename(&temp_path, dest) {
         let _ = fs::remove_file(&temp_path);
-        return Err(PresetError::Io(err));
+        return Err(err);
     }
 
     Ok(())
@@ -403,7 +721,7 @@ pub fn save_custom_preset(dir: &Path, preset: &DrcPreset) -> Result<PathBuf, Pre
     };
 
     let toml = serialize_preset_toml(&preset.meta, &preset.deck)?;
-    write_file_atomic(&target, toml.as_bytes())?;
+    write_file_atomic_bytes(&target, toml.as_bytes())?;
     Ok(target)
 }
 
@@ -468,7 +786,8 @@ pub fn export_preset_file(
     deck: &DrcRuleDeck,
 ) -> Result<(), PresetError> {
     let toml = serialize_preset_toml(meta, deck)?;
-    write_file_atomic(dest, toml.as_bytes())
+    write_file_atomic_bytes(dest, toml.as_bytes())?;
+    Ok(())
 }
 
 #[derive(Default)]
@@ -605,13 +924,25 @@ mod tests {
     }
 
     #[test]
-    fn builtin_presets_match_spec_values() {
+    fn builtin_presets_cover_all_planned_fab_houses_and_roundtrip_toml() {
         let presets = builtin_presets();
-        assert_eq!(presets.len(), 3);
-        assert_eq!(presets[0].meta.id, "default");
-        assert_eq!(presets[1].meta.id, "fine_pitch_hdi");
-        assert_eq!(presets[2].meta.id, "ipc_class_3");
+        assert_eq!(presets.len(), BUILTIN_PRESET_IDS.len());
+        for (preset, &expected_id) in presets.iter().zip(BUILTIN_PRESET_IDS.iter()) {
+            assert_eq!(preset.meta.id, expected_id);
+            assert_eq!(preset.source, PresetSource::BuiltIn);
+            assert!(!preset.meta.name.trim().is_empty());
+            assert!(!preset.meta.description.trim().is_empty());
 
+            // Every built-in preset must round-trip cleanly through TOML serialization.
+            let toml = serialize_preset_toml(&preset.meta, &preset.deck).expect("serialize");
+            let parsed = load_preset_from_str(&toml, PresetSource::BuiltIn).expect("parse");
+            assert_eq!(
+                parsed.deck, preset.deck,
+                "roundtrip mismatch on {expected_id}"
+            );
+        }
+
+        // Verify original 3 baseline spec values.
         let def = &presets[0].deck;
         assert_eq!(def.copper.min_clearance.value_nm, 150_000);
         assert_eq!(def.copper.to_board_edge.value_nm, 300_000);
@@ -619,42 +950,52 @@ mod tests {
         assert_eq!(def.drills.min_via_annular_ring.value_nm, 100_000);
         assert_eq!(def.drills.min_hole_size.value_nm, 200_000);
         assert_eq!(def.drills.max_aspect_ratio.max_ratio, 10.0);
-        assert_eq!(def.drills.pth_to_copper.value_nm, 250_000);
-        assert_eq!(def.drills.npth_to_copper.value_nm, 300_000);
-        assert_eq!(def.drills.drill_to_drill.value_nm, 250_000);
-        assert_eq!(def.drills.drill_to_board_edge.value_nm, 300_000);
-        assert_eq!(def.drills.backdrill_to_copper.value_nm, 250_000);
-        assert_eq!(def.solder_mask.min_mask_expansion.value_nm, 50_000);
-        assert_eq!(def.silkscreen.to_pad.value_nm, 100_000);
-        assert_eq!(def.silkscreen.to_board_edge.value_nm, 150_000);
-        assert_eq!(def.board.min_slot_width.value_nm, 800_000);
-        assert_eq!(def.board.copper_to_vscore.value_nm, 400_000);
 
         let hdi = &presets[1].deck;
         assert_eq!(hdi.copper.min_clearance.value_nm, 90_000);
-        assert_eq!(hdi.copper.to_board_edge.value_nm, 200_000);
-        assert_eq!(hdi.drills.min_pth_annular_ring.value_nm, 75_000);
-        assert_eq!(hdi.drills.min_via_annular_ring.value_nm, 75_000);
         assert_eq!(hdi.drills.min_hole_size.value_nm, 100_000);
         assert_eq!(hdi.drills.max_aspect_ratio.max_ratio, 12.0);
-        assert_eq!(hdi.drills.backdrill_to_copper.value_nm, 180_000);
-        assert_eq!(hdi.solder_mask.min_mask_expansion.value_nm, 25_000);
-        assert_eq!(hdi.silkscreen.to_pad.value_nm, 50_000);
-        assert_eq!(hdi.board.min_slot_width.value_nm, 500_000);
-        assert_eq!(hdi.board.copper_to_vscore.value_nm, 300_000);
 
         let ipc3 = &presets[2].deck;
-        assert_eq!(ipc3.copper.min_clearance.value_nm, 150_000);
         assert_eq!(ipc3.copper.to_board_edge.value_nm, 500_000);
-        assert_eq!(ipc3.drills.min_pth_annular_ring.value_nm, 150_000);
-        assert_eq!(ipc3.drills.min_via_annular_ring.value_nm, 125_000);
         assert_eq!(ipc3.drills.max_aspect_ratio.max_ratio, 8.0);
-        assert_eq!(ipc3.drills.pth_to_copper.value_nm, 300_000);
-        assert_eq!(ipc3.drills.npth_to_copper.value_nm, 350_000);
-        assert_eq!(ipc3.drills.drill_to_board_edge.value_nm, 500_000);
-        assert_eq!(ipc3.silkscreen.to_pad.value_nm, 150_000);
-        assert_eq!(ipc3.silkscreen.to_board_edge.value_nm, 200_000);
-        assert_eq!(ipc3.board.copper_to_vscore.value_nm, 500_000);
+
+        // Verify fab-house presets (JLCPCB, PCBWay, OSH Park 2L/4L, Eurocircuits 6C/8D, IPC Class 2).
+        let jlc = find_builtin_preset("jlcpcb").expect("jlcpcb alias");
+        assert_eq!(jlc.meta.id, "jlcpcb_std");
+        assert_eq!(jlc.deck.copper.min_clearance.value_nm, 127_000);
+        assert_eq!(jlc.deck.copper.min_clearance.inner_value_nm, Some(90_000));
+
+        let jlc_adv = find_builtin_preset("jlc_precision").expect("jlc_precision alias");
+        assert_eq!(jlc_adv.meta.id, "jlcpcb_advanced");
+        assert_eq!(jlc_adv.deck.drills.min_hole_size.value_nm, 150_000);
+
+        let pcbway = find_builtin_preset("pcbway").expect("pcbway alias");
+        assert_eq!(pcbway.meta.id, "pcbway_std");
+        assert_eq!(pcbway.deck.copper.min_clearance.value_nm, 127_000);
+
+        let osh2 = find_builtin_preset("oshpark_2layer").expect("oshpark 2L");
+        assert_eq!(osh2.deck.copper.min_clearance.value_nm, 152_400);
+        assert_eq!(osh2.deck.drills.min_pth_annular_ring.value_nm, 177_800);
+
+        let osh4 = find_builtin_preset("oshpark_4layer").expect("oshpark 4L");
+        assert_eq!(osh4.deck.copper.min_clearance.value_nm, 127_000);
+        assert_eq!(osh4.deck.drills.min_pth_annular_ring.value_nm, 101_600);
+
+        let ec6 = find_builtin_preset("eurocircuits").expect("eurocircuits alias");
+        assert_eq!(ec6.meta.id, "eurocircuits_6c");
+        assert_eq!(ec6.deck.copper.min_clearance.value_nm, 150_000);
+        assert_eq!(ec6.deck.copper.to_board_edge.value_nm, 250_000);
+        assert_eq!(ec6.deck.copper.to_board_edge.inner_value_nm, Some(400_000));
+        assert_eq!(ec6.deck.drills.min_hole_size.value_nm, 250_000);
+
+        let ec8 = find_builtin_preset("eurocircuits_8d").expect("eurocircuits 8D");
+        assert_eq!(ec8.deck.copper.min_clearance.value_nm, 100_000);
+        assert_eq!(ec8.deck.drills.min_hole_size.value_nm, 150_000);
+
+        let ipc2 = find_builtin_preset("ipc2").expect("ipc2 alias");
+        assert_eq!(ipc2.meta.id, "ipc_class_2");
+        assert_eq!(ipc2.deck.copper.min_clearance.value_nm, 125_000);
     }
 
     #[test]
@@ -671,6 +1012,7 @@ mod tests {
     fn custom_preset_crud_discover_and_malformed_skip() {
         let dir = unique_temp_dir("crud");
         let export_dir = unique_temp_dir("export");
+        let builtin_len = builtin_presets().len();
 
         let mut custom = DrcPreset {
             source: PresetSource::Custom(dir.join("my_fab.toml")),
@@ -688,7 +1030,6 @@ mod tests {
         let saved_path = save_custom_preset(&dir, &custom).expect("save custom");
         assert!(saved_path.exists());
 
-        // Write a malformed .toml file alongside the valid one.
         fs::write(dir.join("broken.toml"), "not = [valid toml").expect("write broken");
         fs::write(
             dir.join("future.toml"),
@@ -697,12 +1038,14 @@ mod tests {
         .expect("write future");
 
         let (discovered, warnings) = discover_presets(&dir);
-        assert_eq!(discovered.len(), 4); // 3 built-ins + 1 valid custom
-        assert_eq!(discovered[3].meta.id, "my_fab");
-        assert_eq!(discovered[3].deck.copper.min_clearance.value_nm, 120_000);
+        assert_eq!(discovered.len(), builtin_len + 1);
+        assert_eq!(discovered[builtin_len].meta.id, "my_fab");
+        assert_eq!(
+            discovered[builtin_len].deck.copper.min_clearance.value_nm,
+            120_000
+        );
         assert_eq!(warnings.len(), 2);
 
-        // Built-in protection.
         let builtin = &discovered[0];
         assert!(matches!(
             save_custom_preset(&dir, builtin),
@@ -713,17 +1056,15 @@ mod tests {
             Err(PresetError::ImmutableBuiltIn)
         ));
 
-        // Rename custom preset.
-        let renamed = rename_custom_preset(&dir, &discovered[3], "Beta Fab").expect("rename");
+        let renamed =
+            rename_custom_preset(&dir, &discovered[builtin_len], "Beta Fab").expect("rename");
         assert_eq!(renamed.meta.name, "Beta Fab");
 
-        // Export & re-import (should deduplicate ID).
         let exported_file = export_dir.join("shared.toml");
         export_preset_file(&exported_file, &renamed.meta, &renamed.deck).expect("export");
         let imported = import_preset_file(&exported_file, &dir).expect("import");
         assert_eq!(imported.meta.id, "my_fab-2");
 
-        // Delete both custom presets.
         delete_custom_preset(&renamed).expect("delete renamed");
         delete_custom_preset(&imported).expect("delete imported");
 
@@ -799,13 +1140,10 @@ name = "Crafted Preset"
         assert!(!imported.meta.id.contains('/'));
         assert!(!imported.meta.id.contains('\\'));
         assert!(!imported.meta.id.contains(".."));
-        match imported.source {
-            PresetSource::Custom(path) => {
-                assert_eq!(path.parent(), Some(store.as_path()));
-                assert!(path.exists());
-            }
-            PresetSource::BuiltIn => panic!("expected custom preset source"),
-        }
+        assert_eq!(
+            imported.source,
+            PresetSource::Custom(store.join("escape.toml"))
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

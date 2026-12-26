@@ -168,19 +168,23 @@ fn check_copper_clearance(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> 
                             &mut out,
                             &mut capped,
                             cap,
-                            DrcViolation {
-                                rule_id: DrcRuleId::Drc001CopperClearance,
-                                category: DrcCategory::Copper,
-                                severity: rule.severity,
-                                title: format!("Copper clearance on {}", layer.name),
+                            DrcViolation::new(
+                                DrcRuleId::Drc001CopperClearance,
+                                DrcCategory::Copper,
+                                rule.severity,
+                                format!("Copper clearance on {}", layer.name),
                                 detail,
-                                measured_nm: Some(dist_nm),
-                                required_nm: Some(req_nm),
-                                layer_idx: Some(layer.layer_idx),
-                                location_nm: midpoint_nm(pt_a, pt_b),
-                                witness_segment_nm: Some((pt_a, pt_b)),
+                                Some(dist_nm),
+                                Some(req_nm),
+                                Some(layer.layer_idx),
+                                midpoint_nm(pt_a, pt_b),
+                                Some((pt_a, pt_b)),
                                 affected_features,
-                            },
+                            )
+                            .with_nets(
+                                ctx.net_label(entry_a.net_id),
+                                ctx.net_label(entry_b.net_id),
+                            ),
                         );
                         if !pushed {
                             break 'outer;
@@ -286,19 +290,19 @@ fn check_copper_to_board_edge(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcErr
                         &mut out,
                         &mut capped,
                         cap,
-                        DrcViolation {
-                            rule_id: DrcRuleId::Drc002CopperToBoardEdge,
-                            category: DrcCategory::Copper,
-                            severity: rule.severity,
-                            title: format!("Copper to board edge on {}", layer.name),
+                        DrcViolation::new(
+                            DrcRuleId::Drc002CopperToBoardEdge,
+                            DrcCategory::Copper,
+                            rule.severity,
+                            format!("Copper to board edge on {}", layer.name),
                             detail,
-                            measured_nm: Some(dist_nm),
-                            required_nm: Some(req_nm),
-                            layer_idx: Some(layer.layer_idx),
-                            location_nm: midpoint_nm(pt_cu, pt_edge),
-                            witness_segment_nm: Some((pt_cu, pt_edge)),
+                            Some(dist_nm),
+                            Some(req_nm),
+                            Some(layer.layer_idx),
+                            midpoint_nm(pt_cu, pt_edge),
+                            Some((pt_cu, pt_edge)),
                             affected_features,
-                        },
+                        ),
                     );
                     if !pushed {
                         break;
@@ -407,19 +411,19 @@ fn check_copper_to_cutout(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> 
                             &mut out,
                             &mut capped,
                             cap,
-                            DrcViolation {
-                                rule_id: DrcRuleId::Drc003CopperToCutout,
-                                category: DrcCategory::Copper,
-                                severity: rule.severity,
-                                title: format!("Copper to cutout on {}", layer.name),
+                            DrcViolation::new(
+                                DrcRuleId::Drc003CopperToCutout,
+                                DrcCategory::Copper,
+                                rule.severity,
+                                format!("Copper to cutout on {}", layer.name),
                                 detail,
-                                measured_nm: Some(dist_nm),
-                                required_nm: Some(req_nm),
-                                layer_idx: Some(layer.layer_idx),
-                                location_nm: midpoint_nm(pt_cu, pt_cut),
-                                witness_segment_nm: Some((pt_cu, pt_cut)),
+                                Some(dist_nm),
+                                Some(req_nm),
+                                Some(layer.layer_idx),
+                                midpoint_nm(pt_cu, pt_cut),
+                                Some((pt_cu, pt_cut)),
                                 affected_features,
-                            },
+                            ),
                         );
                         if !pushed {
                             break 'cutout_loop;
@@ -475,22 +479,22 @@ fn check_min_slot_width(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> {
                     &mut violations,
                     &mut capped,
                     cap,
-                    DrcViolation {
-                        rule_id: DrcRuleId::Drc040MinSlotWidth,
-                        category: DrcCategory::Board,
-                        severity: rule.severity,
-                        title: format!("Narrow milled slot on {}", layer.name),
-                        detail: format!(
+                    DrcViolation::new(
+                        DrcRuleId::Drc040MinSlotWidth,
+                        DrcCategory::Board,
+                        rule.severity,
+                        format!("Narrow milled slot on {}", layer.name),
+                        format!(
                             "Drilled/routed slot width is below minimum milling tool width on {}",
                             layer.name
                         ),
-                        measured_nm: Some(*width_nm),
-                        required_nm: Some(req_nm),
-                        layer_idx: Some(layer_idx),
-                        location_nm: loc,
-                        witness_segment_nm: witness,
-                        affected_features: vec![(layer_idx, prim_idx)],
-                    },
+                        Some(*width_nm),
+                        Some(req_nm),
+                        Some(layer_idx),
+                        loc,
+                        witness,
+                        vec![(layer_idx, prim_idx)],
+                    ),
                 );
                 if !pushed {
                     break 'layers;
@@ -516,19 +520,19 @@ fn check_min_slot_width(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> {
                 &mut violations,
                 &mut capped,
                 cap,
-                DrcViolation {
-                    rule_id: DrcRuleId::Drc040MinSlotWidth,
-                    category: DrcCategory::Board,
-                    severity: rule.severity,
-                    title: format!("Narrow internal cutout #{}", cutout_idx + 1),
-                    detail: "Internal milled cutout width is below minimum slot width".to_owned(),
-                    measured_nm: Some(min_width_nm),
-                    required_nm: Some(req_nm),
-                    layer_idx: outline_layer_idx,
-                    location_nm: midpoint_nm(pt_a, pt_b),
-                    witness_segment_nm: Some((pt_a, pt_b)),
-                    affected_features: Vec::new(),
-                },
+                DrcViolation::new(
+                    DrcRuleId::Drc040MinSlotWidth,
+                    DrcCategory::Board,
+                    rule.severity,
+                    format!("Narrow internal cutout #{}", cutout_idx + 1),
+                    "Internal milled cutout width is below minimum slot width".to_owned(),
+                    Some(min_width_nm),
+                    Some(req_nm),
+                    outline_layer_idx,
+                    midpoint_nm(pt_a, pt_b),
+                    Some((pt_a, pt_b)),
+                    Vec::new(),
+                ),
             );
             if !pushed {
                 break;
@@ -871,19 +875,19 @@ fn check_copper_to_vscore(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> 
                         &mut out,
                         &mut capped,
                         cap,
-                        DrcViolation {
-                            rule_id: DrcRuleId::Drc041CopperToVScore,
-                            category: DrcCategory::Board,
-                            severity: rule.severity,
-                            title: format!("Copper to V-Score on {}", layer.name),
+                        DrcViolation::new(
+                            DrcRuleId::Drc041CopperToVScore,
+                            DrcCategory::Board,
+                            rule.severity,
+                            format!("Copper to V-Score on {}", layer.name),
                             detail,
-                            measured_nm: Some(dist_nm),
-                            required_nm: Some(req_nm),
-                            layer_idx: Some(layer.layer_idx),
-                            location_nm: midpoint_nm(pt_cu, pt_seg),
-                            witness_segment_nm: Some((pt_cu, pt_seg)),
+                            Some(dist_nm),
+                            Some(req_nm),
+                            Some(layer.layer_idx),
+                            midpoint_nm(pt_cu, pt_seg),
+                            Some((pt_cu, pt_seg)),
                             affected_features,
-                        },
+                        ),
                     );
                     if !pushed {
                         break;
