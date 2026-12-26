@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GerberKit — Native PCB CAM Viewer, Revision Differ &amp; DRC Workbench</title>
+  <meta name="description" content="Fast, native desktop PCB CAM viewer, revision differ, and 42-rule DFM/DRC verification workbench written in Rust (wgpu + egui), with headless CI/CD CLI.">
+  <link rel="icon" type="image/svg+xml" href="assets/gerberkit-icon.svg">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("gerberkit-theme"); } catch (_) {}
+      if (t !== "dark" && t !== "light") {
+        t = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
+      }
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/gerberkit-icon.svg" alt="" width="28" height="28">
+        <span>GerberKit</span>
+      </a>
+
+      <nav id="nav-links" class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#cli">CLI</a>
+        <a href="downloads.html">Downloads</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch theme" aria-pressed="false">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+          <span class="theme-label">Light</span>
+        </button>
+
+        <button id="nav-menu-btn" class="nav-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-links">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-top">
+          <div class="layer-accent-bar" aria-hidden="true">
+            <span class="l1"></span>
+            <span class="l2"></span>
+            <span class="l3"></span>
+            <span class="l4"></span>
+          </div>
+
+          <div class="hero-title-row">
+            <img class="hero-icon" src="assets/gerberkit-icon.svg" alt="GerberKit emblem" width="48" height="48">
+            <h1>GerberKit</h1>
+          </div>
+
+          <p class="hero-summary">
+            A fast, native desktop PCB CAM viewer, revision differ, and DFM/DRC verification workbench written in Rust (<code>wgpu</code> + <code>egui</code>), backed by a shared integer-nanometer geometry core for interactive inspection and headless CI/CD checks.
+          </p>
+
+          <div class="hero-meta">
+            <span>Windows &middot; Linux &middot; macOS</span>
+            <span class="sep" aria-hidden="true">|</span>
+            <span>Rust 1.95+ / Edition 2024</span>
+            <span class="sep" aria-hidden="true">|</span>
+            <span>AGPL-3.0-only</span>
+            <span class="sep" aria-hidden="true">|</span>
+            <span data-version>v0.1.0</span>
+          </div>
+
+          <div class="btn-row">
+            <a class="btn btn-primary" href="downloads.html">Download GerberKit</a>
+            <a class="btn btn-secondary" href="https://github.com/YOUR_GITHUB_USER/gerberkit" data-gh="repo" target="_blank" rel="noopener noreferrer">View on GitHub &#8599;</a>
+          </div>
+        </div>
+
+        <div class="hero-showcase">
+          <div class="showcase-bar">
+            <div class="showcase-tabs" role="tablist" aria-label="Workbench view modes">
+              <button class="showcase-tab" role="tab" type="button" aria-selected="true" tabindex="0"
+                data-stem="19_board_xray_inspector"
+                data-gallery-index="0"
+                data-caption="CAM X-Ray &middot; Multi-layer Stencil8 GPU view with live Inspector"
+                data-alt="GerberKit CAM X-Ray view showing multi-layer copper, solder mask, and selected object Inspector">
+                CAM X-Ray
+              </button>
+              <button class="showcase-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
+                data-stem="20_board_realistic_top"
+                data-gallery-index="1"
+                data-caption="Realistic 2D &middot; Selectable solder mask, ENIG/HASL finish &amp; punched drills"
+                data-alt="GerberKit Realistic 2D PCB Preview showing top solder mask, silkscreen, and metallic pad finish">
+                Realistic 2D
+              </button>
+              <button class="showcase-tab" role="tab" type="button" aria-selected="false" tabindex="-1"
+                data-stem="55_diff_mode_layers"
+                data-gallery-index="2"
+                data-caption="Revision Diff &middot; GPU Overlay / A-B Blink &amp; i_overlay vector XOR clusters"
+                data-alt="GerberKit Revision Diff mode showing layer pairing and GPU overlay differences between revisions">
+                Revision Diff
+              </button>
+            </div>
+            <span id="hero-caption" class="showcase-caption">CAM X-Ray &middot; Multi-layer Stencil8 GPU view with live Inspector</span>
+          </div>
+
+          <div class="showcase-viewport">
+            <img id="hero-screenshot"
+              src="assets/screenshots/dark/19_board_xray_inspector.webp"
+              data-screenshot="19_board_xray_inspector"
+              alt="GerberKit CAM X-Ray view showing multi-layer copper, solder mask, and selected object Inspector"
+              width="1600" height="1000">
+            <button id="hero-zoom-btn" class="showcase-zoom-btn" type="button" data-open-lightbox="0">Expand &#x26F6;</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Capabilities -->
+    <section id="features">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Core Capabilities</p>
+          <h2>Built for Real Manufacturing Packages</h2>
+          <p class="section-lead">
+            Exact <code>i64</code> nanometer coordinates throughout the stack eliminate floating-point drift across parsing, Boolean normalization, DRC, and GPU rendering.
+          </p>
+        </div>
+
+        <div class="card-grid">
+          <article class="card">
+            <span class="card-tag">pcb-import</span>
+            <h3>Multi-Format CAM &amp; Netlist Import</h3>
+            <p>
+              Drag-and-drop <code>.zip</code> archives, folders, or individual files across Gerber RS-274X/X2/X3, Cadence Allegro <code>.art</code> + sidecars, <code>.gbrjob</code> stackups, Excellon/XNC/<code>.rou</code> drills (with automatic Mixed PTH/NPTH splitting), multi-EDA Pick-and-Place centroids, and IPC-D-356/356A/356B netlists.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">pcb-render</span>
+            <h3>Native <code>wgpu</code> Vector Renderer</h3>
+            <p>
+              Single-pass reverse-order <code>Stencil8</code> renderer (<code>1&times;</code> interactive / <code>4&times;</code> MSAA settled) combining analytic SDFs, tessellated <code>G36/G37</code> regions, and Morton spatial chunking for 60&ndash;120 FPS pan/zoom on dense HDI boards.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">Realistic 2D</span>
+            <h3>Realistic 2D PCB Preview</h3>
+            <p>
+              Toggle instantly (<code>R</code>) between multi-layer CAM X-Ray and a channel-packed Realistic 2D preview with selectable solder mask color, surface finish (ENIG, HASL, Immersion Silver/Tin, Bare Copper), silkscreen color, and punched drills.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">pcb-drc</span>
+            <h3>Pre-Flight Audit &amp; 42-Rule DRC</h3>
+            <p>
+              Load-time CAM Intake Pre-Flight Audit (<code>PF001</code>&ndash;<code>PF020</code>), physical copper/via connectivity extraction &amp; IPC-D-356/X2 open/short checks, and a 42-rule geometric &amp; morphological DRC engine (<code>DRC001</code>&ndash;<code>DRC054</code>) with 11 fab-house/IPC-2221 presets and <code>pcb-drc-waivers.toml</code>.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">pcb-diff</span>
+            <h3>Revision Diff Mode</h3>
+            <p>
+              Automated Old &harr; New layer matching, GPU Overlay and A/B Blink visual diffing, snap alignment, drill diameter/hit diffing, and background <code>i_overlay</code> vector XOR change clustering with <code>N</code>/<code>P</code> navigation.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-tag">pcb-ui</span>
+            <h3>Inspection, Export &amp; <code>.gkproj</code></h3>
+            <p>
+              Polarity-aware hit-testing, overlap cycling (<code>Tab</code>), marquee select, magnetic snapping, dual P2P + exact edge-gap ruler, per-layer transforms, tiled high-DPI PNG &amp; 1:1 SVG export, Gerber/Drill code reports, and SHA-256 hashed <code>.gkproj</code> projects.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Supported Formats & Outputs -->
+    <section id="formats">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Reference</p>
+          <h2>Supported Formats &amp; Outputs</h2>
+          <p class="section-lead">
+            Byte-oriented parsers normalize every input into a single format-agnostic <code>pcb-ir</code> board representation.
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Formats &amp; Extensions</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Gerber CAM</td>
+                <td class="mono-cell">RS-274X, Gerber X2/X3 (.gbr, .gtl, .gbl, .gto, .gts, .gko, .art)</td>
+                <td>Full aperture macros, step-and-repeat, polarity (<code>%LPC</code>/<code>%LPD</code>), Cadence Allegro <code>.art</code> + sidecar parameter files, and <code>.gbrjob</code> stackup JSON.</td>
+              </tr>
+              <tr>
+                <td>Drills &amp; Routing</td>
+                <td class="mono-cell">Excellon, XNC, Sieb &amp; Meyer (.drl, .xln, .txt, .rou)</td>
+                <td>Automatic format inference &amp; live format override, plated/non-plated slots, and automatic Mixed PTH/NPTH tool splitting.</td>
+              </tr>
+              <tr>
+                <td>Netlists</td>
+                <td class="mono-cell">IPC-D-356, IPC-D-356A, IPC-D-356B (.ipc, .d356, .net)</td>
+                <td>Tolerant 3-level parser, automatic vector-histogram registration, physical-vs-logical open/short verification, and ratsnest MST.</td>
+              </tr>
+              <tr>
+                <td>Pick &amp; Place</td>
+                <td class="mono-cell">CSV / TSV / TXT centroids (Altium, KiCad, gEDA, Eagle, JLCPCB, Allegro)</td>
+                <td>Per-value unit parsing, Top/Bottom auto-splitting, world-space component body &amp; Pin-1 outlines, and Auto-LOD RefDes overlay.</td>
+              </tr>
+              <tr>
+                <td>Containers &amp; Projects</td>
+                <td class="mono-cell">.zip, folders, .gkproj, config.toml, pcb-drc-waivers.toml</td>
+                <td>Unified multi-source staging with Replace/Append/Overwrite/Diff modes, SHA-256 source integrity hashing, and auto-save sessions.</td>
+              </tr>
+              <tr>
+                <td>Exports &amp; CI Reports</td>
+                <td class="mono-cell">PNG (pHYs DPI), 1:1 SVG, JSON, SARIF 2.1.0, Markdown, CSV</td>
+                <td>High-DPI tiled headless PNG &amp; physical-scale SVG from both desktop and <code>pcb-cli</code>, plus cropped PNG violation/diff thumbnails.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screenshots Gallery -->
+    <section id="screenshots">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Workbench Views</p>
+          <h2>Screenshots</h2>
+          <p class="section-lead">
+            Captured directly from GerberKit in Dark and Light themes. Select any frame to inspect full-resolution (navigate with <code>&larr;</code>, <code>&rarr;</code>, <code>Esc</code>).
+          </p>
+        </div>
+
+        <div class="gallery-grid">
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open CAM X-Ray and Inspector screenshot">
+              <img src="assets/screenshots/dark/19_board_xray_inspector.webp" data-screenshot="19_board_xray_inspector" alt="CAM X-Ray view with multi-layer board and Inspector panel" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">CAM X-Ray &amp; Inspector</span>
+              <span class="gallery-desc">Multi-layer GPU X-Ray view with polarity-aware selection and object metadata.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open Realistic 2D PCB Preview screenshot">
+              <img src="assets/screenshots/dark/20_board_realistic_top.webp" data-screenshot="20_board_realistic_top" alt="Realistic 2D top-side PCB preview with solder mask and ENIG finish" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">Realistic 2D Preview</span>
+              <span class="gallery-desc">Channel-packed shader with solder mask, surface finish, silkscreen, and punched drills.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open Revision Diff Mode screenshot">
+              <img src="assets/screenshots/dark/55_diff_mode_layers.webp" data-screenshot="55_diff_mode_layers" alt="Revision Diff mode comparing two board revisions with layer matching" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">Revision Diff Mode</span>
+              <span class="gallery-desc">GPU Overlay &amp; A/B Blink diffing with vector XOR change regions and layer pairing.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open Geometric DRC Drawer screenshot">
+              <img src="assets/screenshots/dark/28_drawer_drc.webp" data-screenshot="28_drawer_drc" alt="42-rule Geometric DRC bottom drawer with violation list and markers" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">42-Rule Geometric DRC</span>
+              <span class="gallery-desc">Copper, drill, mask, silkscreen, and morphological checks with fab presets and waivers.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open CAM Intake Pre-Flight Audit screenshot">
+              <img src="assets/screenshots/dark/26_drawer_preflight.webp" data-screenshot="26_drawer_preflight" alt="CAM Intake Pre-Flight Audit drawer listing PF001 to PF020 findings" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">Pre-Flight Audit</span>
+              <span class="gallery-desc">Automatic load-time intake checks (PF001&ndash;PF020) with click-to-jump and quick fixes.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open Unified Multi-Source Import screenshot">
+              <img src="assets/screenshots/dark/13_import_staged.webp" data-screenshot="13_import_staged" alt="Unified Import dialog showing staged Gerber, drill, and netlist files with live mini-preview" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">Unified Import &amp; Stackup</span>
+              <span class="gallery-desc">Staged layer classification, format advisor, and live mini-preview before loading.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open Nets and Test Points panel screenshot">
+              <img src="assets/screenshots/dark/24_panel_nets_logical.webp" data-screenshot="24_panel_nets_logical" alt="Nets and Test Points panel showing IPC-D-356 logical nets highlighted on the board" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">Nets &amp; Test Points</span>
+              <span class="gallery-desc">IPC-D-356 logical netlist cross-referencing and physical copper/via connectivity.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-item">
+            <button class="gallery-trigger" type="button" aria-label="Open Dual Measurement Ruler screenshot">
+              <img src="assets/screenshots/dark/47_ruler_measure.webp" data-screenshot="47_ruler_measure" alt="Dual measurement ruler showing point-to-point distance and exact edge-to-edge copper gap" width="1600" height="1000" loading="lazy">
+            </button>
+            <figcaption>
+              <span class="gallery-title">Dual Measurement Ruler</span>
+              <span class="gallery-desc">Magnetic snapping with simultaneous point-to-point and exact edge-to-edge gap readout.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Headless CI/CD CLI -->
+    <section id="cli">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Automation</p>
+          <h2>Headless CI/CD CLI (<code>pcb-cli</code>)</h2>
+          <p class="section-lead">
+            Zero <code>egui</code>/<code>eframe</code> dependencies. Runs the exact same <code>pcb-import</code>, <code>pcb-drc</code>, <code>pcb-diff</code>, and <code>pcb-render</code> engines in CI pipelines with deterministic exit codes (<code>0</code> pass, <code>1</code> findings, <code>2</code> error).
+          </p>
+        </div>
+
+        <div class="code-stack">
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-label">check &mdash; Pre-Flight, Netlist &amp; DRC</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-cli-check">Copy</button>
+            </div>
+            <pre><code id="cmd-cli-check">pcb-cli check ./board_gerbers.zip \
+  --preset jlcpcb_std \
+  --format sarif \
+  --output drc.sarif
+
+pcb-cli check ./board_gerbers.zip \
+  --waivers ./pcb-drc-waivers.toml \
+  --format markdown \
+  --thumbnails-dir ./thumbs</code></pre>
+            <div class="code-note">Emits JSON, SARIF 2.1.0, GitHub-flavored Markdown, or CSV with optional cropped PNG thumbnails.</div>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-label">diff &mdash; Vector XOR &amp; Drill Diff</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-cli-diff">Copy</button>
+            </div>
+            <pre><code id="cmd-cli-diff">pcb-cli diff ./rev_a.zip ./rev_b.zip \
+  --format markdown \
+  --fail-on-changes</code></pre>
+            <div class="code-note">Detects exact integer-polygon copper/mask/silk changes and drill diameter or hit-count regressions.</div>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-label">export &mdash; Headless PNG &amp; 1:1 SVG</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-cli-export">Copy</button>
+            </div>
+            <pre><code id="cmd-cli-export">pcb-cli export ./board_gerbers.zip \
+  --mode realistic \
+  --dpi 300 \
+  --output board.png
+
+pcb-cli export ./board_gerbers.zip \
+  --format svg \
+  --output board.svg</code></pre>
+            <div class="code-note">Produces tiled high-DPI PNGs with <code>pHYs</code> metadata or exact 1:1 physical-scale vector SVGs.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Open Source & Architecture -->
+    <section id="architecture">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Open Source &amp; Architecture</p>
+          <h2>8-Crate Rust Workspace</h2>
+          <p class="section-lead">
+            Clean separation between canonical IR, integer geometry, verification, GPU rendering, desktop UI, and headless CLI.
+          </p>
+        </div>
+
+        <div class="arch-grid">
+          <div class="crate-list">
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-ir</div>
+              <p class="crate-desc">Canonical Board IR: <code>i64</code> nm coordinates, interned symbols, lossless contours, stackup, and <code>LogicalNetlist</code>.</p>
+            </div>
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-geom</div>
+              <p class="crate-desc">Shared 2D geometry: <code>i128</code> predicates, <code>i_overlay</code> normalization &amp; offsetting, <code>rstar</code> R-trees, hit-test, snapping, edge-gap.</p>
+            </div>
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-import</div>
+              <p class="crate-desc">Multi-format Gerber, Allegro, <code>.gbrjob</code>, Excellon/XNC, PnP, and IPC-D-356 parsers + <code>.zip</code>/folder staging.</p>
+            </div>
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-drc</div>
+              <p class="crate-desc">Pre-Flight Audit (<code>PF001</code>&ndash;<code>PF020</code>), physical netlist extraction, 42-rule DRC (<code>DRC001</code>&ndash;<code>DRC054</code>), presets, and waivers.</p>
+            </div>
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-diff</div>
+              <p class="crate-desc">Automated layer pairing, drill hit/diameter diffing, and <code>i_overlay</code> vector XOR change clustering.</p>
+            </div>
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-render</div>
+              <p class="crate-desc"><code>wgpu</code> 2D hybrid SDF + mesh renderer, Realistic 2D shader, Diff overlay, Morton chunking, and PNG/SVG export.</p>
+            </div>
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-ui</div>
+              <p class="crate-desc">Native <code>eframe</code>/<code>egui</code> desktop workbench (builds the <code>gerberkit</code> binary) with <code>.gkproj</code> &amp; <code>config.toml</code>.</p>
+            </div>
+            <div class="crate-item">
+              <div class="crate-name">crates/pcb-cli</div>
+              <p class="crate-desc">Zero-UI headless CI/CD CLI (<code>pcb-cli check | diff | export</code>) with JSON, SARIF, Markdown, and CSV output.</p>
+            </div>
+          </div>
+
+          <aside class="license-box">
+            <span class="badge">AGPL-3.0-only</span>
+            <h3>Free &amp; Open Source</h3>
+            <p>
+              Developed by <strong>Anders Brandt</strong> and released under the GNU Affero General Public License v3.0 (<code>AGPL-3.0-only</code>).
+            </p>
+            <p>
+              No telemetry, no cloud lock-in, and no proprietary runtime dependencies. Build locally with Rust <code>1.95+</code> or download prebuilt binaries.
+            </p>
+            <div class="btn-row">
+              <a class="btn btn-secondary btn-sm" href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">Read LICENSE &#8599;</a>
+              <a class="btn btn-secondary btn-sm" href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CONTRIBUTING.md" data-gh="contributing" target="_blank" rel="noopener noreferrer">Contributing &#8599;</a>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-meta">
+        <p>
+          <strong>GerberKit</strong> &mdash; Created by <strong>Anders Brandt</strong>. Licensed under
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">GNU Affero General Public License v3.0 (AGPL-3.0-only)</a>.
+        </p>
+        <p>
+          Desktop UI icons from <strong>Lucide Icons</strong> (ISC License; Feather-derived icons MIT License) &mdash; see
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/crates/pcb-ui/assets/icons/LICENSE" data-gh="lucideLicense" target="_blank" rel="noopener noreferrer">crates/pcb-ui/assets/icons/LICENSE</a>.
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="downloads.html">Downloads</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">Changelog</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/issues" data-gh="issues" target="_blank" rel="noopener noreferrer">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Accessible Screenshot Lightbox -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightbox-title" hidden>
+    <div class="lightbox-dialog">
+      <div class="lightbox-header">
+        <div class="lightbox-meta">
+          <span id="lightbox-counter" class="lightbox-counter">1 / 8</span>
+          <span id="lightbox-title" class="lightbox-title">Screenshot</span>
+        </div>
+        <div class="lightbox-controls">
+          <button id="lightbox-prev" class="lightbox-btn" type="button" aria-label="Previous screenshot">&larr;</button>
+          <button id="lightbox-next" class="lightbox-btn" type="button" aria-label="Next screenshot">&rarr;</button>
+          <button id="lightbox-close" class="lightbox-btn" type="button" aria-label="Close lightbox">&times;</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <img id="lightbox-img" src="assets/screenshots/dark/19_board_xray_inspector.webp" data-screenshot="19_board_xray_inspector" alt="">
+      </div>
+      <div class="lightbox-footer">
+        <span id="lightbox-desc"></span>
+        <span class="lightbox-hint">&larr; / &rarr; navigate &middot; Esc close</span>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

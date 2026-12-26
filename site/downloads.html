@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloads — GerberKit</title>
+  <meta name="description" content="Download GerberKit desktop and pcb-cli headless binaries for Windows, Linux, and macOS, verify SHA-256 checksums, or build from source with Rust 1.95+.">
+  <link rel="icon" type="image/svg+xml" href="assets/gerberkit-icon.svg">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("gerberkit-theme"); } catch (_) {}
+      if (t !== "dark" && t !== "light") {
+        t = (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "light" : "dark";
+      }
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body id="downloads-page">
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/gerberkit-icon.svg" alt="" width="28" height="28">
+        <span>GerberKit</span>
+      </a>
+
+      <nav id="nav-links" class="nav-links" aria-label="Primary">
+        <a href="index.html#features">Features</a>
+        <a href="index.html#screenshots">Screenshots</a>
+        <a href="index.html#cli">CLI</a>
+        <a href="downloads.html" aria-current="page">Downloads</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch theme" aria-pressed="false">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+          </svg>
+          <span class="theme-label">Light</span>
+        </button>
+
+        <button id="nav-menu-btn" class="nav-menu-btn" type="button" aria-label="Toggle navigation" aria-expanded="false" aria-controls="nav-links">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- Release Header -->
+    <section class="page-header">
+      <div class="container">
+        <p class="section-eyebrow">Releases</p>
+        <h1>Download GerberKit</h1>
+        <p class="section-lead">
+          Prebuilt native binaries for the <code>gerberkit</code> desktop workbench and the zero-UI <code>pcb-cli</code> CI/CD runner.
+        </p>
+
+        <div class="release-bar">
+          <span class="badge">Latest: <strong data-version>v0.1.0</strong></span>
+          <span id="release-date">AGPL-3.0-only</span>
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">Release Notes (CHANGELOG.md) &#8599;</a>
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">All GitHub Releases &#8599;</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Platform Cards -->
+    <section id="platforms">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Prebuilt Binaries</p>
+          <h2>Choose Your Platform</h2>
+        </div>
+
+        <div class="platform-grid">
+          <!-- Windows -->
+          <article class="platform-card" data-os="windows">
+            <div class="platform-head">
+              <div>
+                <h3>Windows</h3>
+                <div class="platform-sub">x86_64 &middot; MSVC (DirectX 12 / Vulkan)</div>
+              </div>
+              <span class="badge badge-detected os-detected-badge" hidden>Detected</span>
+            </div>
+
+            <div class="download-list">
+              <a class="download-btn primary-dl" data-asset="windowsDesktop" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit (Desktop)</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-pc-windows-msvc.zip</span>
+                </span>
+                <span class="download-btn-meta">.zip</span>
+              </a>
+
+              <a class="download-btn" data-asset="windowsCli" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">pcb-cli (Headless CLI)</span>
+                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-pc-windows-msvc.zip</span>
+                </span>
+                <span class="download-btn-meta">.zip</span>
+              </a>
+            </div>
+
+            <p class="platform-note">Portable archive; extract and run <code>gerberkit.exe</code> or add <code>pcb-cli.exe</code> to <code>PATH</code>.</p>
+          </article>
+
+          <!-- Linux -->
+          <article class="platform-card" data-os="linux">
+            <div class="platform-head">
+              <div>
+                <h3>Linux</h3>
+                <div class="platform-sub">x86_64 &middot; Wayland / X11 (Vulkan)</div>
+              </div>
+              <span class="badge badge-detected os-detected-badge" hidden>Detected</span>
+            </div>
+
+            <div class="download-list">
+              <a class="download-btn primary-dl" data-asset="linuxDesktop" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit (Desktop)</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-unknown-linux-gnu.tar.gz</span>
+                </span>
+                <span class="download-btn-meta">.tar.gz</span>
+              </a>
+
+              <a class="download-btn" data-asset="linuxCli" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">pcb-cli (Headless CLI)</span>
+                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-unknown-linux-gnu.tar.gz</span>
+                </span>
+                <span class="download-btn-meta">.tar.gz</span>
+              </a>
+            </div>
+
+            <p class="platform-note">Requires GTK 3 &amp; Vulkan/OpenGL graphics drivers for desktop; <code>pcb-cli</code> runs headless without GTK.</p>
+          </article>
+
+          <!-- macOS -->
+          <article class="platform-card" data-os="macos">
+            <div class="platform-head">
+              <div>
+                <h3>macOS</h3>
+                <div class="platform-sub">Apple Silicon (aarch64) &amp; Intel (x86_64) &middot; Metal</div>
+              </div>
+              <span class="badge badge-detected os-detected-badge" hidden>Detected</span>
+            </div>
+
+            <div class="download-list">
+              <a class="download-btn primary-dl" data-asset="macosArmDesktop" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; Apple Silicon</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-aarch64-apple-darwin.tar.gz</span>
+                </span>
+                <span class="download-btn-meta">arm64</span>
+              </a>
+
+              <a class="download-btn" data-asset="macosArmCli" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">pcb-cli &mdash; Apple Silicon</span>
+                  <span class="download-btn-file">pcb-cli-v0.1.0-aarch64-apple-darwin.tar.gz</span>
+                </span>
+                <span class="download-btn-meta">arm64</span>
+              </a>
+
+              <a class="download-btn" data-asset="macosIntelDesktop" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; Intel</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-apple-darwin.tar.gz</span>
+                </span>
+                <span class="download-btn-meta">x86_64</span>
+              </a>
+
+              <a class="download-btn" data-asset="macosIntelCli" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">pcb-cli &mdash; Intel</span>
+                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-apple-darwin.tar.gz</span>
+                </span>
+                <span class="download-btn-meta">x86_64</span>
+              </a>
+            </div>
+
+            <p class="platform-note">Uses native Metal via <code>wgpu</code> on macOS 12+.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Verify Checksums -->
+    <section id="checksums">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Integrity</p>
+          <h2>Verify Checksums</h2>
+          <p class="section-lead">
+            Compare your downloaded archive against the published
+            <a data-asset="checksums" href="#"><code>SHA256SUMS.txt</code></a> manifest before running.
+          </p>
+        </div>
+
+        <div class="code-stack">
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-label">Windows (PowerShell)</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-sha-win">Copy</button>
+            </div>
+            <pre><code id="cmd-sha-win">Get-FileHash .\gerberkit-v<span data-version-inline>0.1.0</span>-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Select-String -Path .\SHA256SUMS.txt -Pattern "windows-msvc.zip"</code></pre>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-label">Linux (sha256sum)</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-sha-linux">Copy</button>
+            </div>
+            <pre><code id="cmd-sha-linux">sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
+          </div>
+
+          <div class="code-block">
+            <div class="code-header">
+              <span class="code-label">macOS (shasum)</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-sha-mac">Copy</button>
+            </div>
+            <pre><code id="cmd-sha-mac">shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Build from Source -->
+    <section id="build-from-source">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Source Build</p>
+          <h2>Build from Source</h2>
+          <p class="section-lead">
+            Requires <strong>Rust <code>1.95+</code></strong> (Edition <code>2024</code>) and native platform build tools.
+          </p>
+        </div>
+
+        <div class="two-col">
+          <div class="card">
+            <span class="card-tag">Prerequisites</span>
+            <h3>Platform Toolchains</h3>
+            <ul class="prereq-list">
+              <li><strong>Rust:</strong> <code>1.95+</code> (Edition <code>2024</code>) via <code>rustup</code>.</li>
+              <li><strong>Windows:</strong> Visual Studio 2022 Build Tools (C++ workload / MSVC linker + Windows SDK).</li>
+              <li><strong>macOS:</strong> Xcode Command Line Tools (<code>xcode-select --install</code>).</li>
+              <li><strong>Linux (Ubuntu / Debian):</strong> install GTK 3, Wayland, XCB, and ALSA development headers below.</li>
+            </ul>
+
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-label">Ubuntu / Debian Dependencies</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-apt">Copy</button>
+              </div>
+              <pre><code id="cmd-apt">sudo apt-get install -y pkg-config libgtk-3-dev \
+  libxkbcommon-dev libwayland-dev libasound2-dev \
+  libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev</code></pre>
+            </div>
+          </div>
+
+          <div class="card">
+            <span class="card-tag">Cargo Workspace</span>
+            <h3>Clone, Build &amp; Test</h3>
+
+            <div class="code-block">
+              <div class="code-header">
+                <span class="code-label">Build Release Binaries</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-cargo-build">Copy</button>
+              </div>
+              <pre><code id="cmd-cargo-build">git clone <span data-gh-clone>https://github.com/YOUR_GITHUB_USER/gerberkit.git</span>
+cd <span data-gh-repo>gerberkit</span>
+
+# Desktop workbench (target/release/gerberkit)
+cargo build --release --bin gerberkit
+
+# Headless CI/CD CLI (target/release/pcb-cli)
+cargo build --release --bin pcb-cli
+
+# Run workspace unit and integration tests
+cargo test --workspace</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-meta">
+        <p>
+          <strong>GerberKit</strong> &mdash; Created by <strong>Anders Brandt</strong>. Licensed under
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">GNU Affero General Public License v3.0 (AGPL-3.0-only)</a>.
+        </p>
+        <p>
+          Desktop UI icons from <strong>Lucide Icons</strong> (ISC License; Feather-derived icons MIT License) &mdash; see
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/crates/pcb-ui/assets/icons/LICENSE" data-gh="lucideLicense" target="_blank" rel="noopener noreferrer">crates/pcb-ui/assets/icons/LICENSE</a>.
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">Changelog</a>
+        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/issues" data-gh="issues" target="_blank" rel="noopener noreferrer">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
