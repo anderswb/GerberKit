@@ -1,6 +1,6 @@
 # GerberKit — Pick & Place (PnP) & Component Overlay Specification
 
-**Status:** Planned  
+**Status:** Implemented  
 **Parent Document:** [SPEC.md](./SPEC.md)  
 **Related:** [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md) (deferred from Workstream B)
 

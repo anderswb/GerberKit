@@ -1,6 +1,6 @@
 # GerberKit — Geometric DRC / DFM Rules, Presets & Verification Specification (Milestone 3)
 
-**Status:** Milestone 3a Implemented (Phases 1–3); Phase 4 / Milestone 3b Planned  
+**Status:** Milestone 3a + 3b, Persistent Waivers (`pcb-drc-waivers.toml`), & 11 Built-In Fab Presets Implemented  
 **Parent Document:** [SPEC.md](./SPEC.md)  
 **Related:** [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md), [NETLIST_SPEC.md](./NETLIST_SPEC.md), [SETTINGS_SPEC.md](./SETTINGS_SPEC.md), [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md), [GUI_STYLE_GUIDE.md](./GUI_STYLE_GUIDE.md)
 

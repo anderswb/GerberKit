@@ -72,8 +72,8 @@ gerberkit/
 │   ├── SETTINGS_SPEC.md      # Persistent config.toml settings & keybindings specification (Implemented)
 │   ├── PARITY_AND_UX_SPEC.md # CAM parser parity, .gkproj, per-layer transforms & UX specification (Implemented)
 │   ├── EXPORT_AND_SESSIONS_SPEC.md # UI PNG/SVG export, auto-save sessions & session-based Recent specification (Implemented)
-│   ├── PNP_SPEC.md           # Pick & Place (PnP) parser & component overlay specification (Planned)
-│   ├── DRC_SPEC.md           # Milestone 3 Geometric DRC rules, presets & verification specification (Planned)
+│   ├── PNP_SPEC.md           # Pick & Place (PnP) parser & component overlay specification (Implemented)
+│   ├── DRC_SPEC.md           # Milestone 3 Geometric DRC rules, presets & verification specification (Implemented)
 │   ├── CORPUS_TEST_SPEC.md   # Importer & Pre-Flight corpus test harness specification (Implemented)
 │   ├── GUI_STYLE_GUIDE.md    # Authoritative desktop UI & theme conventions for pcb-ui
 │   ├── CODEBASE_MAP.md       # Quick index of workspace crates, source files, and responsibilities
@@ -87,7 +87,7 @@ gerberkit/
     ├── pcb-ui/          # egui desktop app (viewport, import dialog, layer rail, drills, nets & test points, inspector, search, ruler, config.toml)
     ├── pcb-diff/        # [Milestone 1.5] Headless revision diff engine (layer pairing, alignment, i_overlay vector XOR, drill diff)
     ├── pcb-drc/         # [Milestone 1.5+] Pre-flight audit, Union-Find nets, boolean DRC (built on pcb-geom)
-    └── pcb-cli/         # [Milestone 4] Headless CLI runner for CI/CD (check, diff, JSON / SARIF / PNG output)
+    └── pcb-cli/         # [Milestone 4] Headless CLI runner for CI/CD (check, diff, export; JSON / SARIF / CSV / Markdown / PNG) — Implemented
 ```
 
 > **Key Architectural Rule**: Parsers never talk directly to the GPU. Everything normalizes into `pcb-ir` first so the renderer, interactive inspector, revision differ, and DRC engine all share one canonical representation.
@@ -152,17 +152,17 @@ gerberkit/
 ### Milestone 1.5 (v0.2) — CAM Pre-Flight, Realistic Preview & Visual Gerber Diff
 - **CAM Intake Pre-Flight Banner** (*detailed in [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md)*): Automated load-time checks for unclosed board outlines, layer alignment/scale errors, missing `M02*`, painted pads, zero-size apertures, and invalid plane cut-ins.
 - **Realistic 2D PCB Preview Mode**: WGSL composite shader rendering FR4 substrate, `.gbrjob` solder mask colors, ENIG/HASL pad finishes, clipped silkscreen, and through-board drill holes.
-- **Gerber X3 & PnP Component Overlay**: Render Gerber X3 component courtyards, centroids, reference designators, and pin-1 orientation markers for assembly verification (full multi-EDA Pick & Place parser and world-space overlay planned in [PNP_SPEC.md](./PNP_SPEC.md)).
-- **CAM Parser Parity, `.gkproj` Projects & Workbench UX** (*detailed in [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md)*): Real-world Gerber RS-274X/RS-274D and Excellon/XNC parser parity, native TOML `.gkproj` project persistence, per-layer transforms & negative inversion, single-layer reload/unload, two-object alignment, marquee multi-select, Gerber/Drill code statistics reports, `Inch` display units, and Import live mini-preview.
+- **Gerber X3 & PnP Component Overlay**: Render Gerber X3 component courtyards, centroids, reference designators, and pin-1 orientation markers for assembly verification (full multi-EDA Pick & Place parser and world-space RefDes/body overlay implemented in [PNP_SPEC.md](./PNP_SPEC.md)).
+- **CAM Parser Parity, `.gkproj` Projects & Workbench UX** (*detailed in [PARITY_AND_UX_SPEC.md](./PARITY_AND_UX_SPEC.md)*): Real-world Gerber RS-274X/RS-274D and Excellon/XNC parser parity, native TOML `.gkproj` project persistence (including `[diff]` session state), per-layer transforms & negative inversion, single-layer reload/unload, two-object alignment, marquee multi-select, Gerber/Drill code statistics reports, `Inch` display units, and Import live mini-preview.
 - **UI Image/Vector Export & Auto-Save Sessions** (*detailed in [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md)*): High-DPI tiled PNG export (CAM X-Ray, Realistic 2D, Diff, transparent background, `pHYs` DPI metadata), 1:1 physical-scale layered SVG vector export (native `<mask>` polarity + optional `i_overlay` boolean flattening), debounced auto-save `.gkproj` sessions with SHA-256 source integrity checks, dirty-close confirmation guard, and session-based Recent list.
 - **GPU + Vector Gerber Diff** (*detailed in [DIFF_SPEC.md](./DIFF_SPEC.md)*): Single-pass channel-packed `Rgba8Unorm` Overlay & A/B Blink diffing, board alignment (origin, profile-bbox, manual / 2-point snap), `pcb-diff` `i_overlay` boolean XOR change list with keyboard `N`/`P` navigation, and drill/layer summary diff.
 
 ### Milestone 2 — Rich Formats & Physical Net Extraction
-- **IPC-D-356 / 356A / 356B, ODB++ & IPC-2581 Importers**: Structured stackup, logical netlist (`LogicalNetlist` + `NetlistExtras`), component, and test-point import into `pcb-ir` (IPC-D-356/356A/356B implemented per [IPC356_SPEC.md](./IPC356_SPEC.md)).
+- **IPC-D-356 / 356A / 356B (Implemented), ODB++ & IPC-2581 (Planned) Importers**: Structured stackup, logical netlist (`LogicalNetlist` + `NetlistExtras`), component, and test-point import into `pcb-ir` (IPC-D-356/356A/356B implemented per [IPC356_SPEC.md](./IPC356_SPEC.md); **ODB++** and **IPC-2581** remain **Planned**).
 - **Physical Netlist Extraction, Highlighting & Verification** (*detailed in [NETLIST_SPEC.md](./NETLIST_SPEC.md)*): R-tree (`rstar`) broad-phase + `i_overlay` boolean-resolved positive/negative copper (with NPTH cutting & configurable touching tolerance) + Union-Find connectivity across copper layers and PTH/blind/buried/backdrilled drill spans, GPU CAM X-Ray net dimming/highlighting (`Ctrl+Click` & right-click menu), Inspector net stackup cross-section, and Pre-Flight (`PF021`–`PF023`) physical-vs-logical verification against IPC-D-356 and Gerber X2 (`%TO.N`/`%TO.P`).
 
-### Milestone 3 — Exact Vector DRC / DFM Engine
-Split into two phases by geometric complexity:
+### Milestone 3 — Exact Vector DRC / DFM Engine (Implemented)
+Split into two phases by geometric complexity (both implemented per [DRC_SPEC.md](./DRC_SPEC.md)):
 - **Milestone 3a (Distance & Containment Checks)**:
   - Minimum metal-to-metal clearance (pad-to-pad, trace-to-trace, copper-to-pour) with `≤ 50–100 nm` arc precision.
   - Copper-to-board-edge & internal cutout clearance.
@@ -175,6 +175,6 @@ Split into two phases by geometric complexity:
   - Solder mask bridge (dam) width checks.
 
 ### Milestone 4 — Production Polish & CI/CD
-- **Fab-House Rule Decks & Waivers**: Versioned TOML/YAML rule profiles (JLCPCB, PCBWay, Eurocircuits, OshPark, custom IPC Class 2/3) seeded optionally from `.gbrjob` `DesignRules`, plus git-committed waiver files (`pcb-drc-waivers.toml`) for net-ties, planar RF structures, and approved exceptions.
-- **Full Physical-vs-Logical Netlist Verification**: Automated detection and visualization of opens and shorts against Gerber X2, IPC-D-356, ODB++, and IPC-2581 golden netlists.
-- **Headless CLI (`pcb-cli`)**: `pcb-cli check` and `pcb-cli diff` for CI/CD with deterministic exit codes, JSON, SARIF, Markdown PR summaries, and headless PNG violation/diff thumbnails.
+- **Fab-House Rule Decks & Waivers (Implemented)**: 11 built-in versioned TOML rule profiles (Generic, JLCPCB, PCBWay, Eurocircuits, OSH Park, IPC Class 2/3) seeded optionally from `.gbrjob` `DesignRules`, plus git-committed waiver files (`pcb-drc-waivers.toml`) for net-ties, planar RF structures, and approved exceptions.
+- **Physical-vs-Logical Netlist Verification**: Automated detection and visualization of opens and shorts against Gerber X2 and IPC-D-356 (**Implemented**); **ODB++** and **IPC-2581** golden netlist adapters remain **Planned**.
+- **Headless CLI (`pcb-cli`) (Implemented)**: `pcb-cli check`, `pcb-cli diff`, and `pcb-cli export` for CI/CD with deterministic exit codes, JSON, SARIF, CSV, Markdown PR summaries, and headless PNG violation/diff thumbnails.
