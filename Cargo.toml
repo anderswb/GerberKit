@@ -8,6 +8,7 @@ members = [
     "crates/pcb-import",
     "crates/pcb-render",
     "crates/pcb-ui",
+    "crates/pcb-cli",
 ]
 
 [workspace.package]
@@ -45,6 +46,7 @@ rstar = "0.12"
 lyon_tessellation = "1"
 
 # Import & I/O
+clap = { version = "4", features = ["derive"] }
 zip = { version = "7", default-features = false, features = ["deflate"] }
 directories = "6"
 rfd = "0.17"
