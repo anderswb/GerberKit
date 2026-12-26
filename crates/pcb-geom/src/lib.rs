@@ -7,6 +7,7 @@ pub mod distance;
 pub mod flatten;
 pub mod netlist_spatial;
 pub mod normalize;
+pub mod offset;
 pub mod predicates;
 pub mod snap;
 pub mod spatial;
@@ -21,6 +22,7 @@ pub use normalize::{
     boolean_union_polygons, boolean_xor_polygons, linearize_contour, normalize_region_contours,
     polygon_bbox, simplify_ring,
 };
+pub use offset::{OffsetJoin, morph_open_polygons, offset_polygons};
 pub use predicates::{
     angle_on_arc, arc_centerline_bbox, closest_point_on_segment, cross_i128, point_in_polygon,
     point_in_ring, point_to_arc_closest, point_to_segment_dist_sq, ring_signed_area2_i128,

@@ -15,7 +15,7 @@ pub const RENDER_ARC_TOL_NM: i64 = 500;
 pub const DRC_ARC_TOL_NM: i64 = 50;
 
 /// Safe coordinate limit for `i_overlay`'s `i32` engine (`2^30 - 1`, ~1.07 m from local origin).
-const MAX_I32_OVERLAY_COORD: i128 = (1_i128 << 30) - 1;
+pub(crate) const MAX_I32_OVERLAY_COORD: i128 = (1_i128 << 30) - 1;
 
 #[derive(Debug, Error)]
 pub enum NormalizeError {
@@ -175,14 +175,19 @@ pub fn simplify_ring(ring: &[PointNm]) -> Result<Vec<PolygonNm>, NormalizeError>
 }
 
 /// Boolean union of two polygon sets (`a ∪ b`) with `i64 <-> i32` rebasing.
+///
+/// Also resolves overlaps within `a` (or `b`) when the other slice is empty.
 pub fn boolean_union_polygons(
     a: &[PolygonNm],
     b: &[PolygonNm],
 ) -> Result<Vec<PolygonNm>, NormalizeError> {
-    if a.is_empty() {
+    if a.is_empty() && b.is_empty() {
+        return Ok(Vec::new());
+    }
+    if a.is_empty() && b.len() == 1 {
         return Ok(b.to_vec());
     }
-    if b.is_empty() {
+    if b.is_empty() && a.len() == 1 {
         return Ok(a.to_vec());
     }
     boolean_op_polygons(a, b, OverlayRule::Union)
@@ -284,7 +289,7 @@ fn compute_slice_origin(ring: &[PointNm]) -> Result<PointNm, NormalizeError> {
     validate_and_center(bbox)
 }
 
-fn validate_and_center(bbox: BBoxNm) -> Result<PointNm, NormalizeError> {
+pub(crate) fn validate_and_center(bbox: BBoxNm) -> Result<PointNm, NormalizeError> {
     let half_w = bbox.width() / 2 + 1;
     let half_h = bbox.height() / 2 + 1;
     let max_half = half_w.max(half_h);
@@ -296,7 +301,7 @@ fn validate_and_center(bbox: BBoxNm) -> Result<PointNm, NormalizeError> {
     Ok(bbox.center())
 }
 
-fn rebase_ring_to_i32(
+pub(crate) fn rebase_ring_to_i32(
     ring: &[PointNm],
     origin: PointNm,
 ) -> Result<IntContour<i32>, NormalizeError> {
@@ -335,7 +340,7 @@ fn rebase_polygons_to_i32(
     Ok(shapes)
 }
 
-fn restore_shapes_from_i32(shapes: IntShapes<i32>, origin: PointNm) -> Vec<PolygonNm> {
+pub(crate) fn restore_shapes_from_i32(shapes: IntShapes<i32>, origin: PointNm) -> Vec<PolygonNm> {
     let mut out = Vec::with_capacity(shapes.len());
     for shape in shapes {
         let mut contours = shape.into_iter();

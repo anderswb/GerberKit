@@ -8,6 +8,7 @@
 mod copper;
 mod drills;
 mod mask_silk;
+mod morpho;
 
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;

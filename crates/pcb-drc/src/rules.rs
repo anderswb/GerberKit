@@ -203,13 +203,13 @@ pub struct CopperRules {
     pub min_clearance: CopperDistanceRule,
     pub to_board_edge: CopperDistanceRule,
     pub to_cutout: CopperDistanceRule,
-    /// Reserved for Milestone 3b morphological trace-width check.
+    /// Milestone 3b minimum copper conductor width (supports Outer vs. Inner split).
     #[serde(default)]
     pub min_trace_width: Option<CopperDistanceRule>,
-    /// Reserved for Milestone 3b copper sliver check.
+    /// Milestone 3b minimum surviving copper island / sliver width.
     #[serde(default)]
     pub min_copper_sliver: Option<DistanceRule>,
-    /// Reserved for Milestone 3b acute acid-trap angle threshold (degrees).
+    /// Milestone 3b acute acid-trap angle threshold (degrees, `(0, 180)`).
     #[serde(default)]
     pub acid_trap_angle_deg: Option<f64>,
 }
@@ -320,7 +320,7 @@ pub struct SolderMaskRules {
     pub max_mask_expansion: DistanceRule,
     pub exposed_non_pad_copper: FlagRule,
     pub ignore_tented_vias: bool,
-    /// Reserved for Milestone 3b solder mask dam/bridge width check.
+    /// Milestone 3b minimum solder mask dam/bridge width between adjacent mask openings.
     #[serde(default)]
     pub min_mask_bridge: Option<DistanceRule>,
 }
@@ -355,7 +355,7 @@ pub struct SilkscreenRules {
     pub to_pad: DistanceRule,
     pub to_drill: DistanceRule,
     pub to_board_edge: DistanceRule,
-    /// Reserved for Milestone 3b silkscreen stroke width check.
+    /// Milestone 3b minimum silkscreen stroke/feature width.
     #[serde(default)]
     pub min_line_width: Option<DistanceRule>,
 }
@@ -442,43 +442,67 @@ pub struct DrcRuleDeck {
 }
 
 impl DrcRuleDeck {
-    /// Return `(enabled_count, total_count)` of Milestone 3a rules in `category`.
+    /// Return `(enabled_count, total_count)` of rules in `category`.
+    ///
+    /// Optional Milestone 3b rules are included whenever present (`Some`) in the deck.
     #[must_use]
     pub fn category_rule_counts(&self, category: DrcCategory) -> (usize, usize) {
-        let flags: &[bool] = match category {
-            DrcCategory::Copper => &[
-                self.copper.min_clearance.enabled,
-                self.copper.to_board_edge.enabled,
-                self.copper.to_cutout.enabled,
-            ],
-            DrcCategory::Drills => &[
-                self.drills.min_pth_annular_ring.enabled,
-                self.drills.min_via_annular_ring.enabled,
-                self.drills.min_hole_size.enabled,
-                self.drills.max_aspect_ratio.enabled,
-                self.drills.pth_to_copper.enabled,
-                self.drills.npth_to_copper.enabled,
-                self.drills.drill_to_drill.enabled,
-                self.drills.drill_to_board_edge.enabled,
-                self.drills.backdrill_to_copper.enabled,
-            ],
-            DrcCategory::SolderMask => &[
-                self.solder_mask.min_mask_expansion.enabled,
-                self.solder_mask.max_mask_expansion.enabled,
-                self.solder_mask.exposed_non_pad_copper.enabled,
-            ],
-            DrcCategory::Silkscreen => &[
-                self.silkscreen.to_pad.enabled,
-                self.silkscreen.to_drill.enabled,
-                self.silkscreen.to_board_edge.enabled,
-            ],
-            DrcCategory::Board => &[
-                self.board.min_slot_width.enabled,
-                self.board.copper_to_vscore.enabled,
-            ],
+        let mut enabled = 0usize;
+        let mut total = 0usize;
+        let mut add = |is_on: bool| {
+            total += 1;
+            if is_on {
+                enabled += 1;
+            }
         };
-        let enabled = flags.iter().filter(|&&on| on).count();
-        (enabled, flags.len())
+        match category {
+            DrcCategory::Copper => {
+                add(self.copper.min_clearance.enabled);
+                add(self.copper.to_board_edge.enabled);
+                add(self.copper.to_cutout.enabled);
+                if let Some(r) = self.copper.min_trace_width {
+                    add(r.enabled);
+                }
+                if let Some(r) = self.copper.min_copper_sliver {
+                    add(r.enabled);
+                }
+                if let Some(deg) = self.copper.acid_trap_angle_deg {
+                    add(deg.is_finite() && deg > 0.0 && deg < 180.0);
+                }
+            }
+            DrcCategory::Drills => {
+                add(self.drills.min_pth_annular_ring.enabled);
+                add(self.drills.min_via_annular_ring.enabled);
+                add(self.drills.min_hole_size.enabled);
+                add(self.drills.max_aspect_ratio.enabled);
+                add(self.drills.pth_to_copper.enabled);
+                add(self.drills.npth_to_copper.enabled);
+                add(self.drills.drill_to_drill.enabled);
+                add(self.drills.drill_to_board_edge.enabled);
+                add(self.drills.backdrill_to_copper.enabled);
+            }
+            DrcCategory::SolderMask => {
+                add(self.solder_mask.min_mask_expansion.enabled);
+                add(self.solder_mask.max_mask_expansion.enabled);
+                add(self.solder_mask.exposed_non_pad_copper.enabled);
+                if let Some(r) = self.solder_mask.min_mask_bridge {
+                    add(r.enabled);
+                }
+            }
+            DrcCategory::Silkscreen => {
+                add(self.silkscreen.to_pad.enabled);
+                add(self.silkscreen.to_drill.enabled);
+                add(self.silkscreen.to_board_edge.enabled);
+                if let Some(r) = self.silkscreen.min_line_width {
+                    add(r.enabled);
+                }
+            }
+            DrcCategory::Board => {
+                add(self.board.min_slot_width.enabled);
+                add(self.board.copper_to_vscore.enabled);
+            }
+        }
+        (enabled, total)
     }
 
     /// Return `(enabled_count, total_count)` across all 5 rule categories.

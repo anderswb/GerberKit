@@ -6,6 +6,7 @@
 pub(crate) mod copper;
 pub(crate) mod drills;
 pub(crate) mod mask;
+pub(crate) mod morpho;
 pub(crate) mod prep;
 pub(crate) mod silk;
 pub(crate) mod spatial;
@@ -57,7 +58,7 @@ pub struct DrcProgress {
     pub current_stage: String,
 }
 
-/// Stable identifier for every Milestone 3a geometric DRC rule.
+/// Stable identifier for every Milestone 3a & 3b geometric DRC rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum DrcRuleId {
     Drc001CopperClearance,
@@ -80,11 +81,16 @@ pub enum DrcRuleId {
     Drc032SilkToBoardEdge,
     Drc040MinSlotWidth,
     Drc041CopperToVScore,
+    Drc050MinTraceWidth,
+    Drc051CopperSliver,
+    Drc052AcidTrap,
+    Drc053MinMaskBridge,
+    Drc054MinSilkWidth,
 }
 
 impl DrcRuleId {
-    /// All Milestone 3a rule identifiers in canonical order.
-    pub const ALL: [Self; 20] = [
+    /// All Milestone 3a & 3b rule identifiers in canonical order.
+    pub const ALL: [Self; 25] = [
         Self::Drc001CopperClearance,
         Self::Drc002CopperToBoardEdge,
         Self::Drc003CopperToCutout,
@@ -105,6 +111,11 @@ impl DrcRuleId {
         Self::Drc032SilkToBoardEdge,
         Self::Drc040MinSlotWidth,
         Self::Drc041CopperToVScore,
+        Self::Drc050MinTraceWidth,
+        Self::Drc051CopperSliver,
+        Self::Drc052AcidTrap,
+        Self::Drc053MinMaskBridge,
+        Self::Drc054MinSilkWidth,
     ];
 
     /// Short stable rule code (e.g. `"DRC001"`).
@@ -131,6 +142,11 @@ impl DrcRuleId {
             Self::Drc032SilkToBoardEdge => "DRC032",
             Self::Drc040MinSlotWidth => "DRC040",
             Self::Drc041CopperToVScore => "DRC041",
+            Self::Drc050MinTraceWidth => "DRC050",
+            Self::Drc051CopperSliver => "DRC051",
+            Self::Drc052AcidTrap => "DRC052",
+            Self::Drc053MinMaskBridge => "DRC053",
+            Self::Drc054MinSilkWidth => "DRC054",
         }
     }
 
@@ -158,6 +174,11 @@ impl DrcRuleId {
             Self::Drc032SilkToBoardEdge => "Drc032SilkToBoardEdge",
             Self::Drc040MinSlotWidth => "Drc040MinSlotWidth",
             Self::Drc041CopperToVScore => "Drc041CopperToVScore",
+            Self::Drc050MinTraceWidth => "Drc050MinTraceWidth",
+            Self::Drc051CopperSliver => "Drc051CopperSliver",
+            Self::Drc052AcidTrap => "Drc052AcidTrap",
+            Self::Drc053MinMaskBridge => "Drc053MinMaskBridge",
+            Self::Drc054MinSilkWidth => "Drc054MinSilkWidth",
         }
     }
 
@@ -185,6 +206,11 @@ impl DrcRuleId {
             Self::Drc032SilkToBoardEdge => "Silkscreen to Board Edge",
             Self::Drc040MinSlotWidth => "Minimum Slot Width",
             Self::Drc041CopperToVScore => "Copper to V-Score",
+            Self::Drc050MinTraceWidth => "Minimum Trace Width",
+            Self::Drc051CopperSliver => "Minimum Copper Sliver",
+            Self::Drc052AcidTrap => "Acid Trap Angle",
+            Self::Drc053MinMaskBridge => "Minimum Mask Bridge",
+            Self::Drc054MinSilkWidth => "Minimum Silkscreen Width",
         }
     }
 
@@ -194,7 +220,10 @@ impl DrcRuleId {
         match self {
             Self::Drc001CopperClearance
             | Self::Drc002CopperToBoardEdge
-            | Self::Drc003CopperToCutout => DrcCategory::Copper,
+            | Self::Drc003CopperToCutout
+            | Self::Drc050MinTraceWidth
+            | Self::Drc051CopperSliver
+            | Self::Drc052AcidTrap => DrcCategory::Copper,
             Self::Drc010PthAnnularRing
             | Self::Drc011ViaAnnularRing
             | Self::Drc012MinHoleSize
@@ -206,10 +235,12 @@ impl DrcRuleId {
             | Self::Drc018BackdrillToCopper => DrcCategory::Drills,
             Self::Drc020MinMaskExpansion
             | Self::Drc021MaxMaskExpansion
-            | Self::Drc022ExposedNonPadCopper => DrcCategory::SolderMask,
-            Self::Drc030SilkToPad | Self::Drc031SilkToDrill | Self::Drc032SilkToBoardEdge => {
-                DrcCategory::Silkscreen
-            }
+            | Self::Drc022ExposedNonPadCopper
+            | Self::Drc053MinMaskBridge => DrcCategory::SolderMask,
+            Self::Drc030SilkToPad
+            | Self::Drc031SilkToDrill
+            | Self::Drc032SilkToBoardEdge
+            | Self::Drc054MinSilkWidth => DrcCategory::Silkscreen,
             Self::Drc040MinSlotWidth | Self::Drc041CopperToVScore => DrcCategory::Board,
         }
     }
@@ -362,7 +393,7 @@ pub fn violation_fingerprint(v: &DrcViolation) -> String {
     if let Some(ref name) = v.layer_name {
         h = mix_bytes(h, name.trim().to_ascii_lowercase().as_bytes());
     } else if let Some(idx) = v.layer_idx {
-        h = mix_bytes(h, &idx.to_le_bytes());
+        h = mix_bytes(h, &(idx as u64).to_le_bytes());
     } else {
         h = mix_bytes(h, b"board");
     }
@@ -463,6 +494,7 @@ pub fn run_drc(
     rule_results.extend(drills::check_drills(&ctx, &tracker)?);
     rule_results.extend(mask::check_mask(&ctx, &tracker)?);
     rule_results.extend(silk::check_silk(&ctx, &tracker)?);
+    rule_results.extend(morpho::check_morpho(&ctx, &tracker)?);
 
     check_cancelled(cancel)?;
 
