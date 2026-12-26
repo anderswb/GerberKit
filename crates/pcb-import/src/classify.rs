@@ -186,7 +186,6 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
     // Whole-file (up to 64 KB) scan slice for content sniffing
     let scan_slice = &bytes[..bytes.len().min(65_536)];
     let scan_text = String::from_utf8_lossy(scan_slice);
-    let head_text = &scan_text[..scan_text.floor_char_boundary(4096)];
     let looks_like_gerber_content = sniff_gerber_content(&scan_text);
 
     if basename.ends_with(".rou") {
@@ -231,25 +230,14 @@ pub fn detect_file_kind(relative_path: &str, bytes: &[u8]) -> DetectedFileKind {
         return DetectedFileKind::Gerber;
     }
 
-    // Pick-and-Place centroid tables (e.g. Allegro `pnp/*.txt`, Altium `Pick Place for *.csv/*.txt`)
-    let lower_text = head_text.to_ascii_lowercase();
-    if basename.starts_with("pick place")
-        || basename.starts_with("pick_place")
-        || basename.contains("pick_and_place")
-        || basename.contains("pick-and-place")
-        || lower_text.contains("pick and place data")
-        || lower_text.contains("altium designer pick and place")
-        || (lower_text.contains("refdes") && lower_text.contains("footprint"))
-        || (lower_text.contains("designator")
-            && lower_text.contains("mid x")
-            && lower_text.contains("mid y"))
-    {
-        return DetectedFileKind::PickAndPlace;
-    }
-
     // IPC-D-356 / 356A / 356B content sniffing fallback (for `.net`, `.txt`, or extensionless files)
     if crate::ipc356::is_ipc356_content(bytes) {
         return DetectedFileKind::NetlistIpc356;
+    }
+
+    // Content-based Pick-and-Place detection (`.xy`, `.pos`, `*-pos.csv`, `.mnt`, `.mnb`, `.cpl`, `.csv`, `.txt`)
+    if crate::pnp::sniff_pnp_content(relative_path, bytes) {
+        return DetectedFileKind::PickAndPlace;
     }
 
     DetectedFileKind::Unknown
@@ -381,18 +369,24 @@ pub fn classify_file_detailed(
     bytes: &[u8],
     gbrjob: Option<&GbrJobData>,
 ) -> (LayerRole, FilePolarity, DetectionSource, String) {
-    // Pick-and-Place files classify directly from their header/filename into Component layers
+    // Pick-and-Place files classify directly from their header/rows/filename into Component layers
     if kind == DetectedFileKind::PickAndPlace {
-        let side = crate::pnp::detect_pnp_side(relative_path, bytes);
+        let sides = crate::pnp::detect_pnp_sides(relative_path, bytes);
+        let side = sides.primary_side();
         let layer_index = match side {
             Side::Top => 1,
             Side::Bottom => 2,
+        };
+        let detail = if sides.is_mixed() {
+            "Pick-and-Place centroid table (Top + Bottom sides, will split)".into()
+        } else {
+            format!("Pick-and-Place centroid table ({side:?} side)")
         };
         return (
             LayerRole::Component { side, layer_index },
             FilePolarity::Positive,
             DetectionSource::Filename,
-            format!("Pick-and-Place centroid table ({side:?} side)"),
+            detail,
         );
     }
 

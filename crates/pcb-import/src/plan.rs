@@ -411,7 +411,7 @@ pub fn sort_plan_by_stackup(plan: &mut ImportPlan) {
 
 struct ParsedLayerBatch {
     plan_index: usize,
-    layer: Layer,
+    layers: Vec<Layer>,
     interner: SymbolInterner,
     meta: MetaTable,
     warnings: Vec<ParseWarning>,
@@ -496,7 +496,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
             }
             ParsedLayerBatch {
                 plan_index,
-                layer,
+                layers: vec![layer],
                 interner,
                 meta,
                 warnings,
@@ -507,11 +507,13 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
     // Compute reference bbox from parsed Gerber layers for Excellon AutoBBox fallback
     let mut ref_bbox: Option<BBoxNm> = None;
     for batch in &parsed_batches {
-        if let Some(bb) = batch.layer.bbox {
-            ref_bbox = Some(match ref_bbox {
-                Some(acc) => acc.union(bb),
-                None => bb,
-            });
+        for layer in &batch.layers {
+            if let Some(bb) = layer.bbox {
+                ref_bbox = Some(match ref_bbox {
+                    Some(acc) => acc.union(bb),
+                    None => bb,
+                });
+            }
         }
     }
 
@@ -539,7 +541,7 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
             );
             ParsedLayerBatch {
                 plan_index,
-                layer,
+                layers: vec![layer],
                 interner,
                 meta,
                 warnings,
@@ -547,28 +549,18 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         })
         .collect();
 
-    // Stage 3: Parse Pick-and-Place centroid files in parallel
+    // Stage 3: Parse Pick-and-Place centroid files in parallel (splitting Top/Bottom when mixed)
     let parsed_pnp: Vec<ParsedLayerBatch> = pnp_files
         .par_iter()
         .map(|&(plan_index, sf)| {
-            let mut interner = SymbolInterner::new();
-            let mut meta = MetaTable::new();
             let display_name = layer_display_name(&sf.relative_path);
-            let layer = pnp::parse_pnp(
-                &sf.bytes,
-                LayerId(0),
-                display_name,
-                sf.relative_path.clone(),
-                sf.role,
-                &mut interner,
-                &mut meta,
-            );
+            let (layers, interner, meta, warnings) = pnp::parse_staged_pnp(sf, &display_name);
             ParsedLayerBatch {
                 plan_index,
-                layer,
+                layers,
                 interner,
                 meta,
-                warnings: Vec::new(),
+                warnings,
             }
         })
         .collect();
@@ -584,18 +576,20 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
     board.specs = plan.specs.clone();
     board.warnings.extend(plan.warnings.iter().cloned());
 
-    for mut batch in parsed_batches {
-        remap_layer_tables(
-            &mut batch.layer,
-            &batch.interner,
-            &batch.meta,
-            &mut board.interner,
-            &mut board.meta,
-        );
+    for batch in parsed_batches {
         board.warnings.extend(batch.warnings);
-        for mut sub_layer in split_mixed_drill_layer(batch.layer) {
-            sub_layer.display = classify::default_display_for_role(sub_layer.role);
-            board.layers.push(sub_layer);
+        for mut layer in batch.layers {
+            remap_layer_tables(
+                &mut layer,
+                &batch.interner,
+                &batch.meta,
+                &mut board.interner,
+                &mut board.meta,
+            );
+            for mut sub_layer in split_mixed_drill_layer(layer) {
+                sub_layer.display = classify::default_display_for_role(sub_layer.role);
+                board.layers.push(sub_layer);
+            }
         }
     }
 
@@ -1174,6 +1168,9 @@ fn remap_layer_tables(
                     value: cm.value.map(&mut remap_sym),
                     footprint: cm.footprint.map(&mut remap_sym),
                     height_nm: cm.height_nm,
+                    ref_pos_nm: cm.ref_pos_nm,
+                    pad_pos_nm: cm.pad_pos_nm,
+                    body_size_nm: cm.body_size_nm,
                 })
             }),
             level_name: old.level_name.map(&mut remap_sym),

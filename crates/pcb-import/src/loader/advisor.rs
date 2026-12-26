@@ -159,6 +159,21 @@ pub(super) fn collect_staging_advisor_notes(
             });
         }
 
+        // Mixed Top/Bottom Pick-and-Place auto-split notice
+        if f.kind == DetectedFileKind::PickAndPlace
+            && f.role_detail
+                .as_deref()
+                .is_some_and(|d| d.contains("will split"))
+        {
+            notes.push(ImportAdvisorNote {
+                level: AdvisorLevel::Info,
+                title: "Mixed Top/Bottom Pick-and-Place file will auto-split".into(),
+                file: Some(f.relative_path.clone()),
+                detail: "Contains both Top and Bottom component rows; will split into separate (top) and (bottom) Component layers on import.".into(),
+                affected_file_indices: Vec::new(),
+            });
+        }
+
         // Allegro solder mask polarity inversion
         if f.detection_source == DetectionSource::AllegroG04
             && matches!(f.role, LayerRole::SolderMask { .. })

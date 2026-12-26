@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
 
+use crate::coords::PointNm;
 use crate::intern::SymbolId;
 
 /// Index into [`MetaTable`]. `0` always represents empty/no metadata.
@@ -103,6 +104,15 @@ pub struct ComponentMeta {
     pub footprint: Option<SymbolId>,
     /// Component height in nanometers (`.CHgt`).
     pub height_nm: Option<i64>,
+    /// Reference point (e.g., Altium `Ref X/Y`), if distinct from centroid `Mid X/Y`.
+    #[serde(default)]
+    pub ref_pos_nm: Option<PointNm>,
+    /// Pin-1 pad position (e.g., Altium `Pad X/Y`), drives body size & pin-1 indicator.
+    #[serde(default)]
+    pub pad_pos_nm: Option<PointNm>,
+    /// Inferred or explicit component body `(width_nm, height_nm)` in local unrotated frame.
+    #[serde(default)]
+    pub body_size_nm: Option<(i64, i64)>,
 }
 
 /// Deduplicated metadata attached to primitives via [`MetaId`].
@@ -188,5 +198,32 @@ impl MetaTable {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.entries.len() <= 1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn component_meta_new_fields_default_and_deduplicate() {
+        let mut table = MetaTable::new();
+        let cm = ComponentMeta {
+            rotation_udeg: Some(90_000_000),
+            ref_pos_nm: Some(PointNm::new(10_000_000, 20_000_000)),
+            pad_pos_nm: Some(PointNm::new(9_250_000, 20_000_000)),
+            body_size_nm: Some((1_500_000, 800_000)),
+            ..ComponentMeta::default()
+        };
+        let fm = FeatureMeta {
+            kind: Some(FeatureKind::Component),
+            component_meta: Some(Box::new(cm.clone())),
+            ..FeatureMeta::default()
+        };
+        let id1 = table.insert(fm.clone());
+        let id2 = table.insert(fm);
+        assert_eq!(id1, id2);
+        let stored = table.get(id1).component_meta.as_deref().unwrap();
+        assert_eq!(stored, &cm);
     }
 }

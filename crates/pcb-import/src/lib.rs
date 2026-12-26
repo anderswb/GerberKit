@@ -29,3 +29,7 @@ pub use plan::{
     ImportPlan, MergeReport, PackageProvenance, RawSourceFile, StagedFile, Units, ZeroSuppression,
     import_plan, merge_board, refresh_advisor_file_indices, sort_plan_by_stackup, stage_paths,
 };
+pub use pnp::{
+    PnpParseError, PnpParseOptions, PnpSidesSummary, detect_pnp_side, detect_pnp_sides, parse_pnp,
+    sniff_pnp_content, try_parse_pnp_layers,
+};
