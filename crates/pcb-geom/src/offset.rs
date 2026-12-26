@@ -48,6 +48,9 @@ pub fn offset_polygons(
     if polys.is_empty() {
         return Ok(Vec::new());
     }
+    if offset_nm == 0 {
+        return Ok(polys.to_vec());
+    }
 
     let offset_abs = i128::from(offset_nm).abs();
     if offset_abs > MAX_I32_OVERLAY_COORD {

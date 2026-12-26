@@ -218,19 +218,23 @@ fn check_single_silk_layer(
     let tree = RTree::bulk_load(boxes);
 
     let mut explicit_narrow: Vec<ExplicitSilkFeature> = Vec::new();
-    collect_silk_primitives(
-        ctx,
-        layer,
-        &layer.primitives,
-        PointNm::ZERO,
-        ApertureTransform::IDENTITY,
-        false,
-        0,
-        None,
-        req_nm,
-        arc_tol,
-        &mut explicit_narrow,
-    )?;
+    // On negative-image silkscreen layers (`%IPNEG%`), `Dark` primitives are cutouts rather than
+    // silkscreen ink; let Phase 2 check the flattened positive silkscreen polygons directly.
+    if layer.image_polarity != Polarity::Clear {
+        collect_silk_primitives(
+            ctx,
+            layer,
+            &layer.primitives,
+            PointNm::ZERO,
+            ApertureTransform::IDENTITY,
+            false,
+            0,
+            None,
+            req_nm,
+            arc_tol,
+            &mut explicit_narrow,
+        )?;
+    }
 
     // Compute morphological opening & residuals once per flattened silk island.
     let mut island_morph: Vec<(Vec<PolygonNm>, Vec<PolygonNm>)> =

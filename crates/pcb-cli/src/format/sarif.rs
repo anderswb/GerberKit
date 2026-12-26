@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use pcb_diff::{DrillChangeKind, LayerDiffStatus, LayerPairKind};
-use pcb_drc::{DrcSeverity, PreflightSeverity};
+use pcb_drc::{DrcRuleId, DrcSeverity, PreflightSeverity};
 use pcb_ir::Board;
 use pcb_ir::coords::nm_to_mm;
 use serde::Serialize;
@@ -134,7 +134,7 @@ pub fn format_check_sarif(report: &CheckSummaryReport, board: &Board) -> Result<
                 .entry(code.clone())
                 .or_insert_with(|| SarifReportingDescriptor {
                     id: code.clone(),
-                    name: finding.rule_id.check_name().to_owned(),
+                    name: format!("{:?}", finding.rule_id),
                     short_description: SarifMessage {
                         text: finding.plain_summary().to_owned(),
                     },
@@ -239,17 +239,31 @@ pub fn format_check_sarif(report: &CheckSummaryReport, board: &Board) -> Result<
                 Vec::new()
             };
 
-            let props = json!({
-                "category": format!("{:?}", v.category),
-                "x_mm": nm_to_mm(v.location_nm.x),
-                "y_mm": nm_to_mm(v.location_nm.y),
-                "measured_mm": v.measured_nm.map(nm_to_mm),
-                "required_mm": v.required_nm.map(nm_to_mm),
-                "net_a": v.net_a,
-                "net_b": v.net_b,
-                "fingerprint": fp,
-                "waived": v.waived,
-            });
+            let props = if v.rule_id == DrcRuleId::Drc052AcidTrap {
+                json!({
+                    "category": format!("{:?}", v.category),
+                    "x_mm": nm_to_mm(v.location_nm.x),
+                    "y_mm": nm_to_mm(v.location_nm.y),
+                    "measured_deg": v.measured_nm.map(|m| m as f64 / 1_000.0),
+                    "required_deg": v.required_nm.map(|r| r as f64 / 1_000.0),
+                    "net_a": v.net_a,
+                    "net_b": v.net_b,
+                    "fingerprint": fp,
+                    "waived": v.waived,
+                })
+            } else {
+                json!({
+                    "category": format!("{:?}", v.category),
+                    "x_mm": nm_to_mm(v.location_nm.x),
+                    "y_mm": nm_to_mm(v.location_nm.y),
+                    "measured_mm": v.measured_nm.map(nm_to_mm),
+                    "required_mm": v.required_nm.map(nm_to_mm),
+                    "net_a": v.net_a,
+                    "net_b": v.net_b,
+                    "fingerprint": fp,
+                    "waived": v.waived,
+                })
+            };
 
             results.push(SarifResult {
                 rule_id: code,
@@ -647,5 +661,112 @@ fn pair_artifact_uri(
 }
 
 fn normalize_uri(raw: &str) -> String {
-    raw.replace('\\', "/")
+    let slash = raw.replace('\\', "/");
+    let mut encoded = String::with_capacity(slash.len() + 8);
+    let bytes = slash.as_bytes();
+    let has_win_drive =
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'/';
+    if has_win_drive {
+        encoded.push_str("file:///");
+    }
+    for ch in slash.chars() {
+        match ch {
+            ' ' => encoded.push_str("%20"),
+            '%' => encoded.push_str("%25"),
+            '#' => encoded.push_str("%23"),
+            '?' => encoded.push_str("%3F"),
+            '[' => encoded.push_str("%5B"),
+            ']' => encoded.push_str("%5D"),
+            _ => encoded.push(ch),
+        }
+    }
+    encoded
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_uri_encodes_spaces_and_windows_drive_paths() {
+        assert_eq!(
+            normalize_uri(r"C:\My Boards\Rev #1\F_Cu.gtl"),
+            "file:///C:/My%20Boards/Rev%20%231/F_Cu.gtl"
+        );
+        assert_eq!(normalize_uri("cam/top copper.gtl"), "cam/top%20copper.gtl");
+        assert_eq!(normalize_uri("F_Cu.gtl"), "F_Cu.gtl");
+    }
+
+    #[test]
+    fn drc052_acid_trap_formats_degrees_in_sarif_and_markdown() {
+        use crate::check::{CHECK_REPORT_SCHEMA_VERSION, CheckTotals};
+        use crate::cli::FailOn;
+        use crate::format::markdown::format_check_markdown;
+        use pcb_drc::{DrcCategory, DrcReport, DrcViolation};
+        use pcb_ir::PointNm;
+
+        let board = Board::new("acid_trap_board");
+        let v = DrcViolation {
+            rule_id: DrcRuleId::Drc052AcidTrap,
+            category: DrcCategory::Copper,
+            severity: DrcSeverity::Warning,
+            title: "Acid trap (45.0°) on TopCu".into(),
+            detail: "Acute concave copper junction angle 45.0° is below minimum 90.0° on TopCu"
+                .into(),
+            measured_nm: Some(45_000),
+            required_nm: Some(90_000),
+            layer_idx: None,
+            location_nm: PointNm::new(1_000_000, 2_000_000),
+            witness_segment_nm: None,
+            affected_features: Vec::new(),
+            layer_name: Some("TopCu".into()),
+            net_a: None,
+            net_b: None,
+            fingerprint: String::new(),
+            waived: false,
+            waiver_reason: None,
+        };
+        let drc = DrcReport {
+            preset_name: "Default".into(),
+            violations: vec![v],
+            error_count: 0,
+            warning_count: 1,
+            info_count: 0,
+            waived_count: 0,
+            checks_run: 1,
+            elapsed_ms: 1,
+            capped_rules: Vec::new(),
+        };
+        let report = CheckSummaryReport {
+            schema_version: CHECK_REPORT_SCHEMA_VERSION,
+            board_name: "acid_trap_board".into(),
+            inputs: vec!["board.zip".into()],
+            passed: true,
+            fail_on: FailOn::Error,
+            preset_id: "default".into(),
+            preset_name: "Default".into(),
+            netlist: None,
+            preflight: None,
+            drc: Some(drc),
+            totals: CheckTotals {
+                active_errors: 0,
+                active_warnings: 1,
+                active_infos: 0,
+                waived_findings: 0,
+            },
+            thumbnails: Vec::new(),
+        };
+
+        let sarif_str = format_check_sarif(&report, &board).expect("sarif");
+        let sarif: serde_json::Value = serde_json::from_str(&sarif_str).expect("parse sarif");
+        let props = &sarif["runs"][0]["results"][0]["properties"];
+        assert_eq!(props["measured_deg"], serde_json::json!(45.0));
+        assert_eq!(props["required_deg"], serde_json::json!(90.0));
+        assert!(props.get("measured_mm").is_none());
+
+        let md = format_check_markdown(&report, &board);
+        assert!(md.contains("45.0°"), "expected degree unit in markdown: {md}");
+        assert!(md.contains("90.0°"), "expected required degree unit in markdown: {md}");
+        assert!(!md.contains("0.045 mm"), "must not format acid trap degrees as mm: {md}");
+    }
 }

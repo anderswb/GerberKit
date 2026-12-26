@@ -34,14 +34,14 @@ This specification defines the remaining **Milestone 1.5 / Workflow Features** f
 
 | Deferred Capability | Target |
 |---|---|
-| Headless CLI (`pcb-cli export png/svg`) & CI report formats (JSON/SARIF/Markdown) | Milestone 4 (`pcb-cli`) |
+| Headless CLI (`pcb-cli export png/svg`) & CI report formats (JSON/SARIF/Markdown/CSV) | Implemented (`crates/pcb-cli`) |
 | PDF, PostScript, DXF, RS-274X, Excellon, or modified CAM writers | Non-goal / deferred (GerberKit remains a read-only viewer & checker) |
-| Revision Diff `.gkproj` persistence (`[diff]` section population & reload) | Reserved in schema; implementation deferred |
-| Pick & Place (PnP) parser overhaul & Gerber X3 component overlay | Dedicated [PNP_SPEC.md](./PNP_SPEC.md) |
+| Revision Diff `.gkproj` persistence (`[diff]` section population & reload) | Implemented (`ProjectDiffConfig` in `crates/pcb-ui/src/project.rs` & `project_ops/`) |
+| Pick & Place (PnP) parser overhaul & Gerber X3 component overlay | Implemented ([PNP_SPEC.md](./PNP_SPEC.md)) |
 
 ### 1.2 Architectural Invariants
 
-- **Strict Crate Layering:** All PNG and SVG export logic lives in `crates/pcb-render` (zero `egui` dependency), so Milestone 4's `pcb-cli` can call the exact same APIs headlessly. `crates/pcb-ui` only owns the export dialog, background worker wiring, and session/config persistence.
+- **Strict Crate Layering:** All PNG and SVG export logic lives in `crates/pcb-render` (zero `egui` dependency), so `pcb-cli` calls the exact same APIs headlessly. `crates/pcb-ui` only owns the export dialog, background worker wiring, and session/config persistence.
 - **Off-UI-Thread Execution:** High-DPI tiled PNG rendering, SVG generation, and SHA-256 source hashing MUST execute on background threads (`std::thread::spawn` + `mpsc`), never blocking `eframe::App::update`.
 - **Zero Heavy New Dependencies:** SVG generation uses pure Rust (`std::io::Write` / `std::fmt::Write`) with zero external crates. Source file hashing uses a compact, clean-room pure-Rust FIPS 180-4 SHA-256 module (`crates/pcb-ui/src/hash.rs`) verified against NIST test vectors, keeping `Cargo.lock` lean and offline builds fast.
 - **No Unsolicited Writes to Working Folders:** GerberKit NEVER writes a `.gkproj` or temporary file into the user's CAM folder unless the user explicitly invokes `Save Project As…` / `Save Project` or `Export…`.
@@ -302,7 +302,7 @@ Additive fields on `GkProject`:
 - `excluded_files: Vec<String>` — source filenames explicitly excluded during import or unloaded via single-layer unload.
 - `display_unit: Option<DisplayUnit>` — active display unit (`mm` / `mil` / `in`) at save time.
 - `realistic_style: Option<ProjectRealisticStyle>` — custom Realistic 2D finish/mask/silk colors if changed from defaults.
-- Reserve `[diff]` (`#[serde(default, skip_serializing_if = "Option::is_none")] pub diff: Option<toml::Value>`) so future Diff session persistence does not break v1 parsers.
+- Persist `[diff]` (`#[serde(default, skip_serializing_if = "Option::is_none")] pub diff: Option<ProjectDiffConfig>`) storing `rev_a_sources`, `rev_b_sources`, `(dx_nm, dy_nm)` alignment, and `manual_links`.
 
 Additive fields on `ProjectLayerEntry`:
 - `archive_member: Option<String>` — when the layer originated inside a `.zip` archive, stores the member path inside the archive (while `path` stores the archive path). On load, `project_ops.rs` re-extracts the archive once and matches layers by `archive_member`!

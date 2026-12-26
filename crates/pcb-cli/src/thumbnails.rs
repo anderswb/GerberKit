@@ -14,7 +14,7 @@ use pcb_ir::{BBoxNm, Board, LayerDisplay, MM_NM, PointNm};
 use pcb_render::{
     DiffRenderItem, DiffStyle, DiffViewMode, ExportBackground, ExportRegion, HeadlessRenderError,
     HeadlessRenderer, MAX_EXPORT_DIM, PngExportOptions, PngSizing, RealisticStyle, RenderMode,
-    diff_export_bbox, save_png_with_dpi,
+    board_export_bbox, diff_export_bbox, save_png_with_dpi,
 };
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,8 @@ pub fn render_check_thumbnails(
     };
 
     fs::create_dir_all(out_dir)?;
+    let max_crop_span = board_export_bbox(board)
+        .map(|b| (b.width().max(b.height()) as f64) + 2.0 * (MM_NM as f64));
     let mut artifacts = Vec::with_capacity(candidates.len());
 
     for (idx, cand) in candidates.iter().enumerate() {
@@ -118,7 +120,7 @@ pub fn render_check_thumbnails(
         let filename = format!("{id}.png");
         let file_path = out_dir.join(&filename);
 
-        let region = crop_region_for_bbox(cand.bbox);
+        let region = crop_region_for_bbox(cand.bbox, max_crop_span);
         let opts = PngExportOptions {
             region,
             sizing: PngSizing::ExactPixels {
@@ -171,8 +173,9 @@ pub fn render_diff_thumbnails(
 
     // 1. Full-board diff overview PNG
     let margin_nm = MM_NM as f64;
-    let world_w = (full_bbox.max.x as f64 - full_bbox.min.x as f64).max(1.0) + 2.0 * margin_nm;
-    let world_h = (full_bbox.max.y as f64 - full_bbox.min.y as f64).max(1.0) + 2.0 * margin_nm;
+    let world_w = (full_bbox.width() as f64).max(1.0) + 2.0 * margin_nm;
+    let world_h = (full_bbox.height() as f64).max(1.0) + 2.0 * margin_nm;
+    let max_crop_span = Some(world_w.max(world_h));
     let aspect = (world_h / world_w).clamp(1e-3, 1e3);
     let overview_h =
         ((f64::from(OVERVIEW_WIDTH_PX) * aspect).round() as u32).clamp(1, MAX_EXPORT_DIM);
@@ -232,7 +235,7 @@ pub fn render_diff_thumbnails(
         let id = format!("diff_region_{num:03}");
         let file_path = out_dir.join(format!("{id}.png"));
         let crop_opts = PngExportOptions {
-            region: crop_region_for_bbox(reg.bbox),
+            region: crop_region_for_bbox(reg.bbox, max_crop_span),
             sizing: PngSizing::ExactPixels {
                 width: THUMB_PX,
                 height: THUMB_PX,
@@ -287,15 +290,17 @@ fn try_init_headless_renderer() -> Option<HeadlessRenderer> {
     }
 }
 
-fn crop_region_for_bbox(bbox: BBoxNm) -> ExportRegion {
-    let cx = (bbox.min.x as f64 + bbox.max.x as f64) * 0.5;
-    let cy = (bbox.min.y as f64 + bbox.max.y as f64) * 0.5;
-    let raw_w = (bbox.max.x as f64 - bbox.min.x as f64).abs();
-    let raw_h = (bbox.max.y as f64 - bbox.min.y as f64).abs();
-    let span = (raw_w.max(raw_h) * 3.0).max(MIN_CROP_SPAN_NM);
+fn crop_region_for_bbox(bbox: BBoxNm, max_span_nm: Option<f64>) -> ExportRegion {
+    let center = bbox.center();
+    let raw_w = bbox.width() as f64;
+    let raw_h = bbox.height() as f64;
+    let mut span = (raw_w.max(raw_h) * 3.0).max(MIN_CROP_SPAN_NM);
+    if let Some(max_span) = max_span_nm {
+        span = span.min(max_span.max(MIN_CROP_SPAN_NM));
+    }
     ExportRegion::CurrentViewport {
-        center_x_nm: cx,
-        center_y_nm: cy,
+        center_x_nm: center.x as f64,
+        center_y_nm: center.y as f64,
         width_nm: span,
         height_nm: span,
     }
@@ -384,5 +389,46 @@ fn draw_center_reticle(img: &mut RgbaImage, rgba: [u8; 4]) {
         put(cx - offset, cy);
         put(cx, cy + offset);
         put(cx, cy - offset);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crop_region_clamps_huge_bbox_to_board_span_and_handles_far_origin() {
+        let base = 5_000 * MM_NM;
+        let huge = BBoxNm::new(
+            PointNm::new(base, base),
+            PointNm::new(base + 100 * MM_NM, base + 50 * MM_NM),
+        );
+        let max_span = 102.0 * (MM_NM as f64);
+        let ExportRegion::CurrentViewport {
+            center_x_nm,
+            center_y_nm,
+            width_nm,
+            height_nm,
+        } = crop_region_for_bbox(huge, Some(max_span))
+        else {
+            panic!("expected CurrentViewport");
+        };
+        assert_eq!(center_x_nm, (base + 50 * MM_NM) as f64);
+        assert_eq!(center_y_nm, (base + 25 * MM_NM) as f64);
+        assert_eq!(width_nm, max_span);
+        assert_eq!(height_nm, max_span);
+
+        // Point bbox expands to MIN_CROP_SPAN_NM.
+        let pt = BBoxNm::from_point(PointNm::new(10 * MM_NM, 20 * MM_NM));
+        let ExportRegion::CurrentViewport {
+            width_nm,
+            height_nm,
+            ..
+        } = crop_region_for_bbox(pt, Some(max_span))
+        else {
+            panic!("expected CurrentViewport");
+        };
+        assert_eq!(width_nm, MIN_CROP_SPAN_NM);
+        assert_eq!(height_nm, MIN_CROP_SPAN_NM);
     }
 }

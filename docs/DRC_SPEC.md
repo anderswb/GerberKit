@@ -33,14 +33,14 @@ This specification defines GerberKit's **Design Rule Check (DRC / DFM) system** 
    - A resizable OS tool window modeled directly on the **Settings** dialog (`show_viewport_immediate`, left category navigation rail, right scrollable content pane, buffered `Cancel` / `Save` / `Save & Run DRC` footer) plus a top preset management bar.
 3. **On-Demand Geometric DRC Engine (`pcb-drc::drc`):**
    - **Milestone 3a (Distance & Containment):** Copper-to-copper clearance, copper-to-board-edge & internal cutout clearance, annular ring (PTH / via, outer / inner), drill-to-copper (across exact `LayerSpan` + backdrill trimming), NPTH-to-copper, drill-to-drill, drill-to-edge, `AperFunction`-aware solder mask checks (`CuDef` vs. `SMDef`, tented vias), and silkscreen-over-pad / drill / edge checks.
-   - **Milestone 3b (Morphological & Offsetting — schema-reserved, phased follow-up):** Minimum trace width, copper sliver / acid-trap detection, and solder mask bridge (dam) width.
+   - **Milestone 3b (Morphological & Offsetting — implemented):** Minimum trace width (`DRC050`), copper slivers (`DRC051`), acute acid-trap angles (`DRC052`), solder mask bridge/dam width (`DRC053`), and minimum silkscreen line width (`DRC054`).
 4. **Interactive Results & Canvas Visualization (`pcb-ui`):**
    - Non-blocking background execution (`rayon`) with progress & cancellation.
    - A dedicated **`DRC`** tab in the existing bottom Diagnostics drawer (`Pre-Flight | DRC | Parse Warnings`), status-bar summary pill, Inspector violation view, and canvas witness gap overlays.
 
 ### 1.1 Architectural Invariants
 
-- **Strict Crate Layering:** `pcb-drc` MUST NOT depend on `wgpu`, `egui`, or `pcb-render`. Rule parsing, preset resolution, and `run_drc` live in `pcb-drc` so Milestone 4's `pcb-cli check` reuses the exact same engine and `.toml` presets.
+- **Strict Crate Layering:** `pcb-drc` MUST NOT depend on `wgpu`, `egui`, or `pcb-render`. Rule parsing, preset resolution, and `run_drc` live in `pcb-drc` so `pcb-cli check` reuses the exact same engine, `.toml` presets, and waivers.
 - **Exact Integer Nanometers (`i64`):** All runtime rule thresholds, tolerances, measured distances, and violation witness coordinates are exact `i64` nanometers (`1 µm = 1,000 nm`). Preset `.toml` files store human-readable decimal millimeters (or optional `unit = "mil"`) and convert deterministically to `i64` nm on load.
 - **High-Precision Arc Linearization:** `pcb-drc` linearizes `Contour` arcs at **`≤ 50–100 nm`** chordal tolerance (never reusing `pcb-render`'s coarser `0.5–1 µm` GPU tessellation) so discretization never introduces micron-scale clearance errors.
 - **Active Display Unit Only:** Per [GUI_STYLE_GUIDE.md](./GUI_STYLE_GUIDE.md), all UI rule inputs, violation readouts, and Inspector values format exclusively in the user's active `DisplayUnit` (`mm`, `mil`, or `in`).
@@ -52,9 +52,9 @@ This specification defines GerberKit's **Design Rule Check (DRC / DFM) system** 
 | Deferred Capability | Target |
 |---|---|
 | Full per-layer / per-net-class clearance matrix (e.g., HV net classes, differential pair rules) | Future extension (current schema allows adding `[[net_class_rules]]` cleanly) |
-| Persistent waiver files (`pcb-drc-waivers.toml`) & fab-house vendor decks | Milestone 4 |
-| Headless CLI (`pcb-cli check`, JSON / SARIF / Markdown / PNG thumbnails) | Milestone 4 |
-| Morphological & offsetting checks (min trace width, copper slivers, acid traps, mask dam) | Milestone 3b (Phase 4 below; TOML keys reserved with `#[serde(default)]`) |
+| Persistent waiver files (`pcb-drc-waivers.toml`) & 11 built-in fab-house / IPC-2221 vendor decks | Implemented (`pcb-drc::waivers`, `pcb-drc::presets`, `pcb-ui`, `pcb-cli`) |
+| Headless CLI (`pcb-cli check`, JSON / SARIF / Markdown / PNG thumbnails) | Implemented (`crates/pcb-cli`) |
+| Morphological & offsetting checks (`DRC050`–`DRC054`: min trace width, copper slivers, acid traps, mask dam, silk width) | Implemented (`crates/pcb-drc/src/drc/morpho/`) |
 
 ---
 

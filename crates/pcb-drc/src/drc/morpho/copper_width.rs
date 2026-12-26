@@ -2,8 +2,8 @@
 
 use pcb_geom::{flatten_primitive, point_in_polygon, polygon_bbox};
 use pcb_ir::{
-    AperFunction, ApertureTransform, BBoxNm, FeatureKind, Layer, PointNm, Polarity, PolygonNm,
-    Primitive, PrimitiveKind,
+    AperFunction, ApertureTransform, BBoxNm, FeatureKind, FilePolarity, Layer, PointNm, Polarity,
+    PolygonNm, Primitive, PrimitiveKind,
 };
 use rayon::prelude::*;
 
@@ -73,28 +73,35 @@ fn check_layer_min_trace_width(
     arc_tol: i64,
 ) -> Result<(Vec<DrcViolation>, bool), DrcError> {
     let raw_layer = &ctx.board.layers[cu_layer.layer_idx];
+    let is_negative_copper = raw_layer.image_polarity == Polarity::Clear
+        || raw_layer.file_polarity == FilePolarity::Negative;
 
     let mut narrow_traces: Vec<ExplicitTrace> = Vec::new();
     let mut text_polys: Vec<MaskingPoly> = Vec::new();
     let mut intact_pad_polys: Vec<MaskingPoly> = Vec::new();
     let mut clear_bboxes: Vec<BBoxNm> = Vec::new();
 
-    collect_copper_primitives(
-        ctx,
-        raw_layer,
-        &raw_layer.primitives,
-        PointNm::ZERO,
-        ApertureTransform::IDENTITY,
-        false,
-        0,
-        None,
-        req_nm,
-        arc_tol,
-        &mut narrow_traces,
-        &mut text_polys,
-        &mut intact_pad_polys,
-        &mut clear_bboxes,
-    )?;
+    // On negative copper planes (`%IPNEG%` / `FilePolarity::Negative`), `Dark` primitives are
+    // voids/antipads/split lines rather than positive copper traces or pads. Skip Phase 1 raw
+    // primitive collection and rely on Phase 2 morphological analysis of flattened positive copper.
+    if !is_negative_copper {
+        collect_copper_primitives(
+            ctx,
+            raw_layer,
+            &raw_layer.primitives,
+            PointNm::ZERO,
+            ApertureTransform::IDENTITY,
+            false,
+            0,
+            None,
+            req_nm,
+            arc_tol,
+            &mut narrow_traces,
+            &mut text_polys,
+            &mut intact_pad_polys,
+            &mut clear_bboxes,
+        )?;
+    }
 
     // Keep only pad flashes that are NOT touched by any Clear cutout so notched pads are still caught.
     if !clear_bboxes.is_empty() {

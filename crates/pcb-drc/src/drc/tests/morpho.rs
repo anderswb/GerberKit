@@ -928,3 +928,112 @@ fn drc053_bottom_mask_circular_openings_and_drc054_clear_erased_silk() {
     assert_eq!(silk_v.layer_name.as_deref(), Some("BottomSilk"));
     assert_eq!(silk_v.measured_nm, Some(70_000));
 }
+
+#[test]
+fn drc050_negative_copper_plane_ignores_dark_voids_and_catches_narrow_copper_web() {
+    use pcb_ir::{BBoxNm, BoardProfile, FilePolarity};
+
+    let mut board = Board::new("neg_plane_morpho");
+    board.profile = Some(BoardProfile {
+        outer: rect_contour(0, 0, 10_000_000, 10_000_000),
+        cutouts: Vec::new(),
+        is_closed: true,
+    });
+    board.bbox = Some(BBoxNm::new(
+        PointNm::new(0, 0),
+        PointNm::new(10_000_000, 10_000_000),
+    ));
+
+    let mut plane = make_copper_layer(0, 2, CopperSide::Inner, "GND_NEG");
+    plane.file_polarity = FilePolarity::Negative;
+
+    // On a negative copper layer, Dark primitives are VOIDS:
+    // 1. A narrow 80um Dark split-line void across the plane — NOT a copper trace!
+    push_trace(
+        &mut plane,
+        PointNm::new(1_000_000, 2_000_000),
+        PointNm::new(4_000_000, 2_000_000),
+        80_000,
+    );
+    // 2. Two Dark antipad regions separated by a 60um surviving copper web (MUST FLAG).
+    push_region_rect(&mut plane, 5_000_000, 4_000_000, 6_000_000, 6_000_000);
+    push_region_rect(&mut plane, 6_060_000, 4_000_000, 7_060_000, 6_000_000);
+
+    board.layers.push(plane);
+
+    let mut deck = empty_deck();
+    deck.copper.min_trace_width = Some(CopperDistanceRule {
+        enabled: true,
+        severity: DrcSeverity::Error,
+        value_nm: 120_000,
+        inner_value_nm: Some(120_000),
+    });
+
+    let report = run_ok(&board, &deck);
+    assert_eq!(
+        report.violations.len(),
+        1,
+        "expected exactly 1 narrow copper web violation (not the Dark void split line): {:?}",
+        report.violations
+    );
+    let v = &report.violations[0];
+    assert_eq!(v.rule_id, DrcRuleId::Drc050MinTraceWidth);
+    let m = v.measured_nm.expect("measured web width");
+    assert!(
+        (59_000..=61_000).contains(&m),
+        "expected ~60um surviving copper web, got {m}"
+    );
+}
+
+#[test]
+fn morpho_far_origin_rebasing_works_end_to_end() {
+    let base = 5_000_000_000_i64; // +5,000 mm (> i32::MAX nm)
+    let mut board = Board::new("far_origin_morpho");
+    let mut top = make_copper_layer(0, 1, CopperSide::Top, "TopCu");
+
+    // 80um narrow trace + 300um wide trace at +5,000 mm
+    push_trace(
+        &mut top,
+        PointNm::new(base, base),
+        PointNm::new(base + 2_000_000, base),
+        80_000,
+    );
+    push_trace(
+        &mut top,
+        PointNm::new(base, base + 2_000_000),
+        PointNm::new(base + 2_000_000, base + 2_000_000),
+        300_000,
+    );
+    board.layers.push(top);
+
+    let mut deck = empty_deck();
+    deck.copper.min_trace_width = Some(CopperDistanceRule {
+        enabled: true,
+        severity: DrcSeverity::Error,
+        value_nm: 150_000,
+        inner_value_nm: None,
+    });
+    deck.copper.min_copper_sliver = Some(DistanceRule {
+        enabled: true,
+        severity: DrcSeverity::Warning,
+        value_nm: 100_000,
+    });
+
+    let report = run_ok(&board, &deck);
+    assert!(
+        report
+            .violations
+            .iter()
+            .any(|v| v.rule_id == DrcRuleId::Drc050MinTraceWidth && v.measured_nm == Some(80_000)),
+        "expected far-origin DRC050 finding: {:?}",
+        report.violations
+    );
+    assert!(
+        report
+            .violations
+            .iter()
+            .any(|v| v.rule_id == DrcRuleId::Drc051CopperSliver),
+        "expected far-origin DRC051 finding: {:?}",
+        report.violations
+    );
+}

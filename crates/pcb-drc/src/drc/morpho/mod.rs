@@ -207,6 +207,16 @@ pub(super) fn measure_residual_thickness_in_parent(
             if j == e1_idx {
                 continue;
             }
+            if let Some((best_t, _, _)) = hit {
+                let bound = (best_t.ceil() as i64).saturating_add(1);
+                if e2.bbox.max.x < pt1.x.saturating_sub(bound)
+                    || e2.bbox.min.x > pt1.x.saturating_add(bound)
+                    || e2.bbox.max.y < pt1.y.saturating_sub(bound)
+                    || e2.bbox.min.y > pt1.y.saturating_add(bound)
+                {
+                    continue;
+                }
+            }
             let Some((t, hit_pt)) = ray_segment_hit(pt1, dir_x, dir_y, e2.a, e2.b) else {
                 continue;
             };

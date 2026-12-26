@@ -400,7 +400,9 @@ impl GerberKitApp {
     pub(super) fn auto_load_board_waivers(&mut self, recorded_waivers: Option<&str>) {
         self.reset_drc_waivers();
         let Some(path) = discover_board_waiver_path(
-            self.project_path.as_deref(),
+            self.project_path
+                .as_deref()
+                .or(self.session.autosave_path.as_deref()),
             recorded_waivers,
             &self.last_import_paths,
         ) else {

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use pcb_diff::{DrillChangeKind, LayerDiffStatus};
-use pcb_drc::DrcSeverity;
+use pcb_drc::{DrcRuleId, DrcSeverity};
 use pcb_ir::Board;
 use pcb_ir::coords::nm_to_mm;
 
@@ -147,12 +147,21 @@ pub fn format_check_markdown(report: &CheckSummaryReport, board: &Board) -> Stri
                     (None, Some(b)) => b.clone(),
                     (None, None) => String::from("—"),
                 };
-                let measured = v
-                    .measured_nm
-                    .map_or_else(|| String::from("—"), |m| format!("{} mm", fmt_mm(m)));
-                let required = v
-                    .required_nm
-                    .map_or_else(|| String::from("—"), |r| format!("{} mm", fmt_mm(r)));
+                let (measured, required) = if v.rule_id == DrcRuleId::Drc052AcidTrap {
+                    (
+                        v.measured_nm
+                            .map_or_else(|| String::from("—"), |m| format!("{:.1}°", m as f64 / 1_000.0)),
+                        v.required_nm
+                            .map_or_else(|| String::from("—"), |r| format!("{:.1}°", r as f64 / 1_000.0)),
+                    )
+                } else {
+                    (
+                        v.measured_nm
+                            .map_or_else(|| String::from("—"), |m| format!("{} mm", fmt_mm(m))),
+                        v.required_nm
+                            .map_or_else(|| String::from("—"), |r| format!("{} mm", fmt_mm(r))),
+                    )
+                };
                 let loc = format!("({}, {})", fmt_mm(v.location_nm.x), fmt_mm(v.location_nm.y));
                 let _ = writeln!(
                     md,

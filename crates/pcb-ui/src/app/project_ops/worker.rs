@@ -376,6 +376,10 @@ pub(super) fn load_project_worker(
                     let manual_overrides: HashMap<usize, Option<usize>> = diff_cfg
                         .manual_links
                         .iter()
+                        .filter(|link| {
+                            link.rev_b < board_new.layers.len()
+                                && link.rev_a.is_none_or(|a| a < board.layers.len())
+                        })
                         .map(|link| (link.rev_b, link.rev_a))
                         .collect();
                     let alignment = pcb_diff::AlignmentOffset {

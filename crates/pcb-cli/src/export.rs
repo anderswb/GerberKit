@@ -144,8 +144,8 @@ fn resolve_png_sizing(
             CliError::InvalidArgs(String::from("board has no geometry bounds to export"))
         })?;
         let margin_nm = DEFAULT_MARGIN_MM * MM_NM as f64;
-        let world_w = (bbox.max.x as f64 - bbox.min.x as f64).max(1.0) + 2.0 * margin_nm;
-        let world_h = (bbox.max.y as f64 - bbox.min.y as f64).max(1.0) + 2.0 * margin_nm;
+        let world_w = (bbox.width() as f64).max(1.0) + 2.0 * margin_nm;
+        let world_h = (bbox.height() as f64).max(1.0) + 2.0 * margin_nm;
         let aspect = (world_h / world_w).clamp(1e-3, 1e3);
         let h = ((f64::from(w) * aspect).round() as u32).clamp(1, MAX_EXPORT_DIM);
         return Ok(PngSizing::ExactPixels {

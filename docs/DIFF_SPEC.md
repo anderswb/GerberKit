@@ -24,7 +24,7 @@
 Provide a fast, accurate **Gerber Revision Diff** workflow allowing hardware engineers to compare two manufacturing packages (**Rev A — Baseline** vs. **Rev B — Target**) at 60–120 FPS on the GPU while backed by an exact integer-polygon boolean XOR engine that produces a navigable, zero-false-positive change list.
 
 **In Scope (Milestone 1.5):**
-- Introduce a dedicated **`crates/pcb-diff`** crate depending strictly on `pcb-ir`, `pcb-geom`, `rayon`, and `serde` (zero `wgpu` or `egui` dependencies) so `pcb-ui` and the future `pcb-cli diff` share one canonical diff engine.
+- Introduce a dedicated **`crates/pcb-diff`** crate depending strictly on `pcb-ir`, `pcb-geom`, `rayon`, and `serde` (zero `wgpu` or `egui` dependencies) so `pcb-ui` and `pcb-cli diff` share one canonical diff engine.
 - **Import Review Dialog Integration (`pcb-import` / `pcb-ui`)**:
   - `ImportMode::Diff` (`Compare (Diff)`) selectable whenever a board is already loaded (works for both full packages and 1–2 individual Gerbers/NC files).
   - Inline **`Compare With (Old Layer)`** dropdown column pre-populated by deterministic auto-matching, letting the engineer verify or override New ↔ Old layer links before committing.
@@ -48,7 +48,7 @@ Provide a fast, accurate **Gerber Revision Diff** workflow allowing hardware eng
 - Split-curtain wipe slider, dual side-by-side viewports, and Realistic 2D A/B diffing (future UI enhancement).
 - Gerber X2/X3 semantic attribute diffing (netlist/component metadata changes) — pairs naturally with Milestone 2 netlist extraction.
 - Rotation/scale alignment between revisions (only integer `(dx, dy)` translation is supported in v1).
-- Headless CLI report generation (`pcb-cli diff` JSON/SARIF/Markdown/PNG thumbnails) — Milestone 4, built directly atop `pcb-diff` and `pcb-render::HeadlessRenderer`.
+- Headless CLI report generation (`pcb-cli diff` JSON/SARIF/Markdown/CSV/PNG thumbnails) — implemented in `crates/pcb-cli` directly atop `pcb-diff` and `pcb-render::HeadlessRenderer`.
 
 ---
 
