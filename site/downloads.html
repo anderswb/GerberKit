@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Downloads — GerberKit</title>
-  <meta name="description" content="Download GerberKit desktop and pcb-cli headless binaries for Windows, Linux, and macOS, verify SHA-256 checksums, or build from source with Rust 1.95+.">
+  <meta name="description" content="Download GerberKit desktop and pcb-cli binaries for Windows, Linux, and macOS, verify SHA-256 checksums, or build from source with Rust 1.95+.">
   <link rel="icon" type="image/svg+xml" href="assets/gerberkit-icon.svg">
   <script>
     (function () {
@@ -29,7 +29,8 @@
       </a>
 
       <nav id="nav-links" class="nav-links" aria-label="Primary">
-        <a href="index.html#features">Features</a>
+        <a href="index.html#features">Overview</a>
+        <a href="index.html#formats">Formats</a>
         <a href="index.html#screenshots">Screenshots</a>
         <a href="index.html#cli">CLI</a>
         <a href="downloads.html" aria-current="page">Downloads</a>
@@ -61,17 +62,16 @@
     <!-- Release Header -->
     <section class="page-header">
       <div class="container">
-        <p class="section-eyebrow">Releases</p>
-        <h1>Download GerberKit</h1>
+        <h1>Downloads</h1>
         <p class="section-lead">
-          Prebuilt native binaries for the <code>gerberkit</code> desktop workbench and the zero-UI <code>pcb-cli</code> CI/CD runner.
+          Prebuilt binaries for the <code>gerberkit</code> desktop app and the headless <code>pcb-cli</code> tool.
         </p>
 
         <div class="release-bar">
           <span class="badge">Latest: <strong data-version>v0.1.0</strong></span>
           <span id="release-date">AGPL-3.0-only</span>
-          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">Release Notes (CHANGELOG.md) &#8599;</a>
-          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">All GitHub Releases &#8599;</a>
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">CHANGELOG.md &#8599;</a>
+          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">All Releases &#8599;</a>
         </div>
       </div>
     </section>
@@ -80,8 +80,7 @@
     <section id="platforms">
       <div class="container">
         <div class="section-header">
-          <p class="section-eyebrow">Prebuilt Binaries</p>
-          <h2>Choose Your Platform</h2>
+          <h2>Prebuilt binaries</h2>
         </div>
 
         <div class="platform-grid">
@@ -113,7 +112,7 @@
               </a>
             </div>
 
-            <p class="platform-note">Portable archive; extract and run <code>gerberkit.exe</code> or add <code>pcb-cli.exe</code> to <code>PATH</code>.</p>
+            <p class="platform-note">Portable archive. Extract and run <code>gerberkit.exe</code>, or add <code>pcb-cli.exe</code> to <code>PATH</code>.</p>
           </article>
 
           <!-- Linux -->
@@ -144,7 +143,7 @@
               </a>
             </div>
 
-            <p class="platform-note">Requires GTK 3 &amp; Vulkan/OpenGL graphics drivers for desktop; <code>pcb-cli</code> runs headless without GTK.</p>
+            <p class="platform-note">Desktop binary requires GTK 3 and Vulkan/OpenGL drivers; <code>pcb-cli</code> runs headless without GTK.</p>
           </article>
 
           <!-- macOS -->
@@ -191,7 +190,7 @@
               </a>
             </div>
 
-            <p class="platform-note">Uses native Metal via <code>wgpu</code> on macOS 12+.</p>
+            <p class="platform-note">Uses Metal via <code>wgpu</code> on macOS 12+.</p>
           </article>
         </div>
       </div>
@@ -201,11 +200,10 @@
     <section id="checksums">
       <div class="container">
         <div class="section-header">
-          <p class="section-eyebrow">Integrity</p>
-          <h2>Verify Checksums</h2>
+          <h2>Verify checksums</h2>
           <p class="section-lead">
-            Compare your downloaded archive against the published
-            <a data-asset="checksums" href="#"><code>SHA256SUMS.txt</code></a> manifest before running.
+            Check your downloaded archive against
+            <a data-asset="checksums" href="#"><code>SHA256SUMS.txt</code></a>.
           </p>
         </div>
 
@@ -242,10 +240,9 @@ Select-String -Path .\SHA256SUMS.txt -Pattern "windows-msvc.zip"</code></pre>
     <section id="build-from-source">
       <div class="container">
         <div class="section-header">
-          <p class="section-eyebrow">Source Build</p>
-          <h2>Build from Source</h2>
+          <h2>Build from source</h2>
           <p class="section-lead">
-            Requires <strong>Rust <code>1.95+</code></strong> (Edition <code>2024</code>) and native platform build tools.
+            Requires Rust <code>1.95+</code> (Edition <code>2024</code>) and platform build tools.
           </p>
         </div>
 
@@ -283,10 +280,10 @@ Select-String -Path .\SHA256SUMS.txt -Pattern "windows-msvc.zip"</code></pre>
               <pre><code id="cmd-cargo-build">git clone <span data-gh-clone>https://github.com/YOUR_GITHUB_USER/gerberkit.git</span>
 cd <span data-gh-repo>gerberkit</span>
 
-# Desktop workbench (target/release/gerberkit)
+# Desktop app (target/release/gerberkit)
 cargo build --release --bin gerberkit
 
-# Headless CI/CD CLI (target/release/pcb-cli)
+# Headless CLI (target/release/pcb-cli)
 cargo build --release --bin pcb-cli
 
 # Run workspace unit and integration tests
@@ -302,7 +299,7 @@ cargo test --workspace</code></pre>
     <div class="container footer-inner">
       <div class="footer-meta">
         <p>
-          <strong>GerberKit</strong> &mdash; Created by <strong>Anders Brandt</strong>. Licensed under
+          <strong>GerberKit</strong> &mdash; Licensed under the
           <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">GNU Affero General Public License v3.0 (AGPL-3.0-only)</a>.
         </p>
         <p>
