@@ -1,6 +1,6 @@
 //! Tolerant IPC-D-356 / IPC-D-356A / IPC-D-356B bare-board electrical test netlist importer.
 //!
-//! Implements `docs/IPC356_SPEC.md`:
+//! Key capabilities:
 //! - 3-level test-record parser (Level 1 fixed columns -> Level 2 `A\d\d X` anchor fallback -> Level 3 raw).
 //! - All 5 real-world `P  NNAME` alias conventions + `C  ` comment aliases + multi-line continuations.
 //! - Multi-line `017`/`027`/`067` complex padstack grouping, `307` blind/buried vias, `099` probes,
@@ -110,7 +110,7 @@ pub(super) enum ImageSection {
     Panel,
 }
 
-/// Content sniffer per `IPC356_SPEC.md` §11:
+/// Content sniffer for IPC-D-356 / 356A / 356B files:
 /// accepts when >= 90% of the first 200 non-blank lines start with `C`/`P`/3-digits
 /// and at least one line starts with `317`, `327`, or `999`.
 pub fn is_ipc356_content(bytes: &[u8]) -> bool {

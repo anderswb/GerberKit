@@ -55,7 +55,7 @@ cargo test --workspace
 
 Before making substantial changes, please review:
 
-- [docs/SPEC.md](docs/SPEC.md) — Overall architecture, crate boundaries, and roadmap
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Crate boundaries, geometry/rendering invariants, and design principles
 - [AGENTS.md](AGENTS.md) — Engineering invariants, parser semantics, GPU rendering constraints, and test conventions
 
 Key architectural rules:

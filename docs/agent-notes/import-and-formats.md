@@ -2,8 +2,7 @@
 
 Read when editing `crates/pcb-ir` or Gerber/Excellon/Allegro/PADS parsers in `crates/pcb-import`. For IPC-D-356, DRC, and corpus testing, see `ipc356-and-drc.md`.
 
-## Spec & IR Hygiene
-- Keep `docs/*_SPEC.md` as **vertical feature/format specs** (not per-crate mirrors).
+## IR Hygiene
 - Keep `pcb-ir` core structs **format-agnostic**; isolate wire quirks in optional lossless sidecars (`NetlistExtras::Ipc356`, `Layer::parse_stats: Option<LayerParseStats>`, `Layer::legacy_meta: Option<LegacyGerberMeta>`).
 - **Unambiguous coordinate format labels:** `ZeroSuppression::Leading` ALWAYS omits leading zeros; `Trailing` ALWAYS omits trailing zeros (Excellon `LZ` → `Trailing`, `TZ` → `Leading`). Never show bare `LZ`/`TZ` in UI/logs — use `CoordinateFormat::unambiguous_label(dialect)` / `verbose_zero_mode(dialect)` (`FormatDialect::Gerber` | `Excellon`).
 - **Baked `LayerTransform`:** Store `Scale → Mirror → Rotate → Translate` in `Layer::transform` (`.gkproj` persistence / Reset) and bake into primitives/apertures on apply (`pcb-ir/src/transform.rs`) — zero shader/inverse overhead downstream.

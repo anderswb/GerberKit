@@ -234,7 +234,7 @@ pub fn compute_net_mst(points: &[PointNm]) -> Vec<(usize, usize)> {
 }
 
 /// Estimate `(dx, dy)` registration offset between IPC-356 plated holes and Excellon drill hits
-/// using the 90%-match vector-histogram algorithm (`IPC356_SPEC.md` §14.2).
+/// using the 90%-match vector-histogram algorithm.
 ///
 /// Returns `Some((registration, match_ratio))` when a clear >= 90% match is found.
 pub fn auto_register_netlist_to_drills(

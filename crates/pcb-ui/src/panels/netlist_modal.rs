@@ -1,4 +1,4 @@
-//! Multi-Netlist Verification modal (`NETLIST_SPEC.md` §7.5).
+//! Multi-Netlist Verification modal.
 
 use pcb_drc::netlist::{DetectedNetlistSource, LogicalNetlistSource, NetlistVerifyTarget};
 

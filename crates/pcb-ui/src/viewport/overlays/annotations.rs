@@ -14,7 +14,7 @@ use crate::config::UnitsConfig;
 use super::super::input::{screen_to_world, world_bbox_to_screen_rect, world_to_screen};
 
 /// Minimum projected component screen size (in logical `egui` points / px at 1x DPI)
-/// required to draw world-space RefDes labels (`docs/PNP_SPEC.md` §4 `#67`).
+/// required to draw world-space RefDes labels.
 pub const MIN_REFDES_LOD_PX: f64 = 18.0;
 
 /// Fallback nominal component body extent (`1.2 mm`) when a component primitive has
@@ -456,7 +456,7 @@ pub fn refdes_pill_colors(layer_rgb: [u8; 3], canvas_dark: bool) -> (Color32, Co
 }
 
 /// Collect visible, viewport-culled (`rstar`), Auto-LOD (`>= 18 px`), mirror-safe component
-/// RefDes label anchors across all visible `LayerRole::Component` layers (`docs/PNP_SPEC.md` §4 `#67`).
+/// RefDes label anchors across all visible `LayerRole::Component` layers.
 #[allow(clippy::too_many_arguments)]
 #[must_use]
 pub fn collect_visible_refdes_labels(
@@ -585,7 +585,7 @@ pub fn collect_visible_refdes_labels(
 }
 
 /// Paint crisp, right-reading, non-overlapping component RefDes text labels (`U4`, `R12`, `C103`, ...)
-/// anchored at visible `LayerRole::Component` centroids (`docs/PNP_SPEC.md` §4 `#67`).
+/// anchored at visible `LayerRole::Component` centroids.
 #[allow(clippy::too_many_arguments)]
 pub fn paint_component_refdes_overlay(
     painter: &Painter,

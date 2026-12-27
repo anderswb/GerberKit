@@ -1,4 +1,4 @@
-//! Background physical netlist extraction & verification worker (`NETLIST_SPEC.md` §7.2).
+//! Background physical netlist extraction & verification worker.
 //!
 //! Each job runs on its own thread with an [`AtomicBool`] cancellation token and reports
 //! progress / completion over an `mpsc` channel, requesting a repaint on every message.

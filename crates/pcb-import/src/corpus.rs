@@ -1,6 +1,6 @@
 //! Corpus ground-truth expectation schema, nested-archive extractor, and verifier.
 //!
-//! See `docs/CORPUS_TEST_SPEC.md` for the schema and independent agentic labeling workflow.
+//! See `tests/README.md` for the manifest status lifecycle and independent labeling workflow.
 
 use std::fs;
 use std::io::{Cursor, Read};

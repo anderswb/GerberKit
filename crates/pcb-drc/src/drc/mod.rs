@@ -1,4 +1,4 @@
-//! Geometric DRC / DFM verification engine (`docs/DRC_SPEC.md` §6).
+//! Geometric DRC / DFM verification engine.
 //!
 //! Pure, deterministic, `rayon`-parallelized geometric checks operating on exact `i64`
 //! nanometers with zero GPU or UI dependencies.

@@ -2,8 +2,6 @@
 
 This directory stores data-driven JSON expectation manifests (`tests/corpus/{adi,oshw,ti}/*.json`) used to verify `pcb-import` against real-world PCB manufacturing packages (Texas Instruments, Analog Devices, and open-source hardware designs).
 
-The full specification lives in [docs/CORPUS_TEST_SPEC.md](../docs/CORPUS_TEST_SPEC.md).
-
 ## Where the Sample Archives Live
 
 Copyrighted vendor evaluation kits and third-party manufacturing archives are **not committed** to Git. They live locally under the gitignored `reference/samples/` directory and can be reproduced with the scripts documented in [scripts/README.md](../scripts/README.md).

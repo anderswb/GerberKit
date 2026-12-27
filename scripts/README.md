@@ -90,7 +90,7 @@ reference/samples/packages/
 
 ## Extracting Corpus Dossiers
 
-To generate compact header dossiers for independent ground-truth labeling of the corpus regression suite (see [tests/README.md](../tests/README.md) and [docs/CORPUS_TEST_SPEC.md](../docs/CORPUS_TEST_SPEC.md)):
+To generate compact header dossiers for independent ground-truth labeling of the corpus regression suite (see [tests/README.md](../tests/README.md)):
 
 ```bash
 python scripts/extract_corpus_headers.py

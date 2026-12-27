@@ -14,7 +14,7 @@ Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the
 | `pcb-render` | L130-L156 |
 | `pcb-ui` | L157-L235 |
 | `pcb-cli` | L236-L246 |
-| `docs/` specs | L247-L262 |
+| `docs/` | L247-L256 |
 
 ---
 
@@ -247,22 +247,11 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/format/mod.rs` (1.7 KB), `csv.rs` (6.6 KB), `markdown.rs` (13.4 KB), `sarif.rs` (27.2 KB) — Deterministic JSON, SARIF, CSV, & Markdown PR summary formatters.
 - `tests/cli_e2e.rs` (19.1 KB) — End-to-end CLI integration tests.
 
-## `docs/` — Specifications & Guides
-Specs > 25 KB include a top `## Section Index` mapping headings to exact line ranges.
-- `SPEC.md` (25.1 KB) — Top-level architecture & product spec.
-- `GUI_STYLE_GUIDE.md` (8.4 KB) — Authoritative desktop UI visual hierarchy, typography, spacing, & palette.
-- `PARITY_AND_UX_SPEC.md` (78.1 KB, indexed) — Gerber/Excellon parity, `.gkproj`, per-layer transforms, workbench UX.
-- `IPC356_SPEC.md` (56.8 KB, indexed) — IPC-D-356/356A/356B netlist importer & toolset integration.
-- `EXPORT_AND_SESSIONS_SPEC.md` (35.1 KB, indexed) — PNG/SVG export & auto-save sessions.
-- `DRC_SPEC.md` (32.2 KB, indexed) — Geometric DRC/DFM rules, presets & engine (Milestone 3a + 3b, waivers, & 11 presets implemented).
-- `DIFF_SPEC.md` (28.0 KB, indexed) — Headless revision diff & GPU visual diff tool.
-- `PREFLIGHT_SPEC.md` (14.9 KB) — Load-time CAM Intake Pre-Flight Audit (`PF001`–`PF024`).
-- `BOARD_PROFILE_SPEC.md` (13.8 KB) — Smarter Board Profile detection, interactive override (Pick Loop / From Lines / 2-Click Rect, cutouts), default-ON overlay, & DRC inside-profile scoping (Implemented).
-- `NETLIST_SPEC.md` (21.8 KB) — Physical net extraction & connectivity verification.
-- `SETTINGS_SPEC.md` (18.5 KB) — `config.toml` & Settings dialog schema.
-- `CORPUS_TEST_SPEC.md` (15.9 KB) — Real-world sample corpus manifest & verification rules.
-- `PNP_SPEC.md` (7.7 KB) — Pick-and-place centroid parser & world-space overlay spec (Implemented).
-- `MILESTONE_1_SPEC.md` (41.3 KB, indexed) — Milestone 1 scope & deliverables (Implemented v0.1).
-- `RELEASING.md` (2.9 KB) — Release artifacts, GitHub Actions `.github/workflows/release.yml` workflow, Draft release flow, & `site/` deployment to `abrandtconsult.dk/gerberkit/`.
-- `DISTRIBUTION_SPEC.md` (14.7 KB) — Cross-platform installer (Inno `.exe`, `.dmg`, `.deb`, `.rpm`) & portable (`.zip`, AppImage, `.tar.gz`, portable `data/` mode) distribution spec (`packaging/`, Implemented).
-- `SAMPLE_PACKAGES.md` (20.1 KB) / `SAMPLE_SOURCES.md` (50.1 KB) — Local sample archive indexes.
+## `docs/` — Living Documentation & Guides
+- `ARCHITECTURE.md` — High-level crate architecture, coordinate/geometry/polarity invariants, and `wgpu` rendering design.
+- `REFERENCE.md` — User-facing reference for `pcb-cli`, `config.toml` & Portable Mode, DRC presets & `pcb-drc-waivers.toml`, and `.gkproj` files.
+- `GUI_STYLE_GUIDE.md` — Authoritative desktop UI visual hierarchy, typography, spacing, & palette.
+- `CODEBASE_MAP.md` — Workspace crate and module index (this file).
+- `RELEASING.md` — Release artifacts, GitHub Actions `.github/workflows/release.yml` workflow, Draft release flow, & `site/` deployment.
+- `SAMPLE_PACKAGES.md` / `SAMPLE_SOURCES.md` — Local sample archive indexes.
+- `agent-notes/` — On-demand subsystem engineering invariants (`import-and-formats.md`, `ipc356-and-drc.md`, `geometry-and-render.md`, `ui-and-egui.md`).

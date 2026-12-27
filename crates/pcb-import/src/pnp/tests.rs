@@ -1,4 +1,4 @@
-//! Clean-room synthetic regression tests for Multi-EDA Pick-and-Place parsing (`docs/PNP_SPEC.md` §5).
+//! Clean-room synthetic regression tests for Multi-EDA Pick-and-Place parsing.
 
 use pcb_ir::{
     AperFunction, LayerId, LayerRole, MetaTable, MountType, PointNm, PrimitiveKind, Side,

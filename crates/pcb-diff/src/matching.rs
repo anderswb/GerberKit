@@ -473,7 +473,7 @@ pub fn pair_display_label(old: Option<&Layer>, new: Option<&Layer>) -> String {
     }
 }
 
-/// Canonical PCB stackup ordering matching `DIFF_SPEC.md` §4.1.
+/// Canonical PCB stackup ordering (top silk/paste/mask → copper → bottom mask/paste/silk → drills → mechanical).
 pub fn stackup_sort_key(role: LayerRole) -> (u8, u16) {
     match role {
         LayerRole::Silkscreen {

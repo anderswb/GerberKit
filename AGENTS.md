@@ -1,6 +1,6 @@
 # GerberKit — Agent Instructions
 
-Check `docs/CODEBASE_MAP.md` before searching (indexes code modules + `docs/` specs).
+Check `docs/CODEBASE_MAP.md` before searching (indexes code modules + `docs/`).
 
 ## 1. Repository & Git Rules
 - **Author:** `Anders Brandt <anderswb@gmail.com>` on `main`.
@@ -16,15 +16,15 @@ Check `docs/CODEBASE_MAP.md` before searching (indexes code modules + `docs/` sp
 ## 3. Token-Efficiency & Workflow Gates
 - **Visual QA Opt-In:** Never auto-run `ui-visual-qa` / `--capture-ui`; ask first (minimal `--filter`/`--theme`).
 - **Large Files:** Before non-trivial edits to `[SPLIT-ON-TOUCH]` files (`>50 KB`, `docs/CODEBASE_MAP.md`), remind the user and ask whether to split them.
-- **Targeted Reads:** Use `CODEBASE_MAP.md` Quick Index + line ranges, grep or check `## Section Index` before reading large `docs/*_SPEC.md`, and prefer `git diff --stat` or path-scoped diffs.
+- **Targeted Reads:** Use `CODEBASE_MAP.md` Quick Index + line ranges, and prefer `git diff --stat` or path-scoped diffs.
 
 ## 4. Core Architecture Invariants
 - **Layering:** `pcb-import` never touches `wgpu`; parsers normalize to `pcb-ir`. Shared 2D geometry (`i128` predicates, `i_overlay`, `rstar`, hit-test, snap, edge-gap) lives in `pcb-geom`.
-- **IR/Modules:** Thin `src/lib.rs` facades. Format-agnostic `pcb-ir` structs (wire quirks in sidecars like `NetlistExtras::Ipc356`). Tag unimplemented specs `**Status:** Planned`. No wall-clock import-time assertions; keep import parallel (`rayon`) off the UI thread.
+- **IR/Modules:** Thin `src/lib.rs` facades. Format-agnostic `pcb-ir` structs (wire quirks in sidecars like `NetlistExtras::Ipc356`). No wall-clock import-time assertions; keep import parallel (`rayon`) off the UI thread.
 
 ## 5. On-Demand Subsystem Notes
 Read **only** relevant note(s):
-- **Map & Specs:** `docs/CODEBASE_MAP.md`
+- **Map & Docs:** `docs/CODEBASE_MAP.md`, `docs/ARCHITECTURE.md`
 - **Gerber/Excellon/Allegro/PADS (`pcb-import`, `pcb-ir`):** `docs/agent-notes/import-and-formats.md`
 - **IPC-D-356, DRC & Corpus (`pcb-import`, `pcb-drc`):** `docs/agent-notes/ipc356-and-drc.md`
 - **Geometry/Render/Diff (`pcb-geom`, `pcb-render`, `pcb-diff`):** `docs/agent-notes/geometry-and-render.md`

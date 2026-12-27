@@ -1,5 +1,5 @@
 //! Physical net extraction: per-layer copper flattening, NPTH cutting, tolerance merging,
-//! and plated-drill inter-layer stitching via Union-Find (`docs/NETLIST_SPEC.md` §4).
+//! and plated-drill inter-layer stitching via Union-Find.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
