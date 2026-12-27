@@ -39,9 +39,14 @@ Each archive includes `LICENSE` (`AGPL-3.0-only`) and `README.md`; desktop archi
    - A Draft release is private to repository maintainers so you can verify the 9 attached files and release notes before anyone sees them.
    - Click **Edit** → **Publish release**. Once published, `https://abrandtconsult.dk/gerberkit/downloads.html` automatically picks up the latest version, file sizes, and download links via the GitHub Releases API.
 
-5. **Upload `site/` to `abrandtconsult.dk/gerberkit/`**
-   - Upload the contents of `site/` (`index.html`, `downloads.html`, `assets/`, `css/`, `js/`) to the `/gerberkit/` folder on `abrandtconsult.dk` (all asset paths in `site/` are relative, so no build step or path rewriting is needed).
-   - Do this on the initial launch and whenever `site/` content, screenshots, or fallback versions change.
+5. **Deploy `site/` to `abrandtconsult.dk/gerberkit/`**
+   - Pushing changes under `site/` to `main` automatically runs [`.github/workflows/deploy-site.yml`](../.github/workflows/deploy-site.yml), which syncs `site/` (`index.html`, `downloads.html`, `assets/`, `css/`, `js/`) to Simply.com over **FTPS** (all asset paths in `site/` are relative, so no build step or path rewriting is needed).
+   - You can also trigger a manual deploy (or a `dry_run` preview) from **Actions → Deploy Website → Run workflow**.
+   - **One-time GitHub Secrets setup** (**Settings → Secrets and variables → Actions**):
+     - `SIMPLY_FTP_HOST` — Simply.com FTP server hostname (use the server hostname shown in the Simply.com Control Panel, e.g. `linuxXX.unoeuro.com`, so TLS certificate verification succeeds).
+     - `SIMPLY_FTP_USER` — Simply.com FTP username (typically your domain, e.g. `abrandtconsult.dk`).
+     - `SIMPLY_FTP_PASSWORD` — Simply.com FTP password.
+     - `SIMPLY_REMOTE_DIR` — Target subdirectory on the server (e.g. `/public_html/gerberkit` or `/gerberkit`, depending on your FTP account root; must be a subdirectory, not `/` or `/public_html`).
 
 ## Dry-Run Builds (Without Publishing)
 

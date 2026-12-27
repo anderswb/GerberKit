@@ -1,0 +1,111 @@
+name: Deploy Website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview changes without uploading or deleting files on the server"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy site/ to Simply.com (FTPS)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate deployment secrets & target path
+        id: validate
+        shell: bash
+        env:
+          SIMPLY_FTP_HOST: ${{ secrets.SIMPLY_FTP_HOST }}
+          SIMPLY_FTP_USER: ${{ secrets.SIMPLY_FTP_USER }}
+          SIMPLY_FTP_PASSWORD: ${{ secrets.SIMPLY_FTP_PASSWORD }}
+          SIMPLY_REMOTE_DIR: ${{ secrets.SIMPLY_REMOTE_DIR }}
+        run: |
+          set -euo pipefail
+
+          missing=()
+          [ -z "${SIMPLY_FTP_HOST}" ] && missing+=("SIMPLY_FTP_HOST")
+          [ -z "${SIMPLY_FTP_USER}" ] && missing+=("SIMPLY_FTP_USER")
+          [ -z "${SIMPLY_FTP_PASSWORD}" ] && missing+=("SIMPLY_FTP_PASSWORD")
+          [ -z "${SIMPLY_REMOTE_DIR}" ] && missing+=("SIMPLY_REMOTE_DIR")
+
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Missing required repository secret(s): ${missing[*]}. Configure them in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          # Strip trailing slashes while preserving a leading slash if present.
+          remote_dir="${SIMPLY_REMOTE_DIR}"
+          while [ "${#remote_dir}" -gt 1 ] && [ "${remote_dir%/}" != "${remote_dir}" ]; do
+            remote_dir="${remote_dir%/}"
+          done
+
+          # Refuse to run mirror --delete against root or webroot directories.
+          case "${remote_dir}" in
+            "" | "/" | "." | "./" | "public_html" | "/public_html")
+              echo "::error::Refusing to deploy with --delete to top-level directory '${SIMPLY_REMOTE_DIR}'. Point SIMPLY_REMOTE_DIR at a dedicated subdirectory such as /public_html/gerberkit or /gerberkit."
+              exit 1
+              ;;
+          esac
+
+          if [ ! -f "site/index.html" ]; then
+            echo "::error::Expected site/index.html to exist in repository."
+            exit 1
+          fi
+
+          echo "remote_dir=${remote_dir}" >> "$GITHUB_OUTPUT"
+          echo "Validated target configuration (dry_run=${{ inputs.dry_run || false }})."
+
+      - name: Install lftp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lftp
+
+      - name: Sync site/ via FTPS
+        shell: bash
+        env:
+          SIMPLY_FTP_HOST: ${{ secrets.SIMPLY_FTP_HOST }}
+          SIMPLY_FTP_USER: ${{ secrets.SIMPLY_FTP_USER }}
+          LFTP_PASSWORD: ${{ secrets.SIMPLY_FTP_PASSWORD }}
+          REMOTE_DIR: ${{ steps.validate.outputs.remote_dir }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+
+          MIRROR_FLAGS="--reverse --delete --verbose --parallel=4 --exclude-glob .DS_Store --exclude-glob Thumbs.db"
+          MKDIR_CMD="mkdir -p -f \"${REMOTE_DIR}\""
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "Running in DRY-RUN mode (no remote files will be modified)."
+            MIRROR_FLAGS="${MIRROR_FLAGS} --dry-run"
+            MKDIR_CMD=""
+          fi
+
+          lftp <<EOF
+          set cmd:fail-exit yes
+          set ftp:ssl-allow yes
+          set ftp:ssl-force yes
+          set ftp:ssl-protect-data yes
+          set ssl:verify-certificate yes
+          set net:timeout 20
+          set net:max-retries 3
+          set net:reconnect-interval-base 5
+          open --env-password -u "${SIMPLY_FTP_USER}" "ftp://${SIMPLY_FTP_HOST}"
+          ${MKDIR_CMD}
+          mirror ${MIRROR_FLAGS} site/ "${REMOTE_DIR}"
+          bye
+          EOF
