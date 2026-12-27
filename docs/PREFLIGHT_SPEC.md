@@ -11,7 +11,7 @@ Provide an automated, load-time **CAM Intake Pre-Flight Audit** that catches the
 
 **In Scope (Milestone 1.5):**
 - Introduce the **`crates/pcb-drc`** crate with a `preflight` module depending strictly on `pcb-ir` and `pcb-geom` (plus `rayon`), with zero GPU or UI dependencies so `pcb-ui` and the future `pcb-cli` share one canonical engine.
-- Fast structural, registration, stackup, and Gerber/Excellon hygiene checks (`PF001`–`PF020`) completing in `< 25 ms` on dense multi-layer boards.
+- Fast structural, registration, stackup, and Gerber/Excellon hygiene checks (`PF001`–`PF024`) completing in `< 25 ms` on dense multi-layer boards.
 - Non-blocking execution on the background import thread, automatic re-evaluation on live Excellon format overrides and incremental layer merges, and manual re-run via `Tools → Pre-Flight Audit`.
 - Interactive UI surfacing: slim dismissible viewport banner, status-bar badge, and a two-tab bottom drawer (`Pre-Flight` | `Parse Warnings`) with click-to-jump, feature highlighting, and contextual quick actions.
 
@@ -72,6 +72,10 @@ pub enum PreflightRuleId {
     PF018UnclassifiedLayer,
     PF019LegacyNegativeImagePolarity,
     PF020MisalignedNetlist,
+    PF021NetlistOpen,
+    PF022NetlistShort,
+    PF023UnmatchedNetlistPad,
+    PF024GuessedOutline,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +84,10 @@ pub enum PreflightQuickAction {
     OpenExcellonFormatOverride { layer_idx: usize },
     /// Expand and focus `layer_idx` in the Layers panel.
     FocusLayer { layer_idx: usize },
+    /// Open the interactive Define Board Outline tool.
+    OpenDefineOutline,
+    /// Promote a heuristically guessed board outline to a confirmed user outline.
+    ConfirmGuessedOutline,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,7 +125,8 @@ Findings are sorted deterministically: `Error` → `Warning` → `Info`, then by
 | ID | Rule | Severity | Trigger & Details |
 |---|---|---|---|
 | **PF001** | **Missing Board Outline** | `Error` | No layer with `LayerRole::Outline` exists **and** `board.profile` is `None`. Suppressed for single-file quick inspection (when `board.layers.len() == 1`). |
-| **PF002** | **Unclosed Board Outline** | `Error` | An `Outline` layer exists (or `board.profile` was attempted), but `board.profile.as_ref().is_none_or(|p| !p.is_closed)` or outer contour has zero enclosed area. Captures the open endpoint `location_nm` from profile reconstruction (`WarningCategory::ProfileGap`) so clicking jumps directly to the gap. |
+| **PF002** | **Unclosed Board Outline** | `Error` | An `Outline` layer exists (or `board.profile` was attempted), but `board.profile.as_ref().is_none_or(|p| !p.is_closed)` or outer contour has zero enclosed area. Captures the open endpoint `location_nm` from profile reconstruction (`WarningCategory::ProfileGap`) so clicking jumps directly to the gap. Attaches `OpenDefineOutline`. |
+| **PF024** | **Guessed Board Outline** | `Warning` | No dedicated `Outline` layer produced a valid closed loop, so `board.profile` was heuristically inferred (`ProfileSource::Guessed`) from another layer (e.g. Fab/Drawing/Silkscreen). Attaches `ConfirmGuessedOutline` (and `OpenDefineOutline` in UI) so the engineer can verify or override the perimeter before fabrication. |
 
 ### 4.2 Registration & Coordinate Alignment
 
@@ -151,6 +160,9 @@ Findings are sorted deterministically: `Error` → `Warning` → `Info`, then by
 | **PF018** | **Unclassified Layer** | `Info` | In multi-file packages, flags non-empty layers with `LayerRole::Unknown` and attaches `FocusLayer`. |
 | **PF019** | **Legacy Negative Image Polarity (`%IPNEG*%`)** | `Warning` | Flags layers using deprecated Gerber `%IPNEG*%` image polarity (`image_polarity == Polarity::Clear`). |
 | **PF020** | **Misaligned IPC-D-356 Netlist** | `Warning` | Samples up to 200 registered netlist padstacks against copper/drill spatial indices (`0.25 mm` tolerance) and warns if `< 50%` align. |
+| **PF021** | **Netlist Open (Disconnected Net)** | `Error` | Physical copper/via connectivity verification (Milestone 2, see [NETLIST_SPEC.md](./NETLIST_SPEC.md)) found a logical net split across two or more disconnected physical copper islands. |
+| **PF022** | **Netlist Short (Bridged Nets)** | `Error` | Physical connectivity verification found a single physical copper island bridging two or more distinct logical nets. |
+| **PF023** | **Unmatched Netlist Pad** | `Warning` | A logical netlist pad does not land on any copper feature on its expected layer. |
 
 ---
 

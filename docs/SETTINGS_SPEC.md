@@ -197,9 +197,14 @@ struct RoamPanState {
 
 ---
 
-## 4. `config.toml` Schema
+## 4. `config.toml` Schema & Storage Location
+
+**Storage & Portable Mode:** By default, `config.toml` and `sessions/` live in the OS standard app config/data directory (`directories::ProjectDirs`). When `GERBERKIT_DATA_DIR` is set, or a `portable` / `portable.txt` marker file exists next to the executable (or macOS `.app` bundle / Linux `$APPIMAGE`), GerberKit runs in **Portable Mode** and stores `config.toml`, `drc_presets/`, `crash.log`, and `sessions/` inside that self-contained `<dir>/data/` root (see [DISTRIBUTION_SPEC.md](./DISTRIBUTION_SPEC.md)).
 
 ```toml
+show_welcome_on_startup = true
+show_board_profile = true     # Show Board Profile overlay in viewport by default
+
 [viewport]
 input_device = "mouse"        # "mouse" | "trackpad"
 right_drag_pan = true

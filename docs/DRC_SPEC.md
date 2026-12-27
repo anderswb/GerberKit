@@ -2,7 +2,7 @@
 
 **Status:** Milestone 3a + 3b, Persistent Waivers (`pcb-drc-waivers.toml`), & 11 Built-In Fab Presets Implemented  
 **Parent Document:** [SPEC.md](./SPEC.md)  
-**Related:** [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md), [NETLIST_SPEC.md](./NETLIST_SPEC.md), [SETTINGS_SPEC.md](./SETTINGS_SPEC.md), [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md), [GUI_STYLE_GUIDE.md](./GUI_STYLE_GUIDE.md)
+**Related:** [PREFLIGHT_SPEC.md](./PREFLIGHT_SPEC.md), [BOARD_PROFILE_SPEC.md](./BOARD_PROFILE_SPEC.md), [NETLIST_SPEC.md](./NETLIST_SPEC.md), [SETTINGS_SPEC.md](./SETTINGS_SPEC.md), [EXPORT_AND_SESSIONS_SPEC.md](./EXPORT_AND_SESSIONS_SPEC.md), [GUI_STYLE_GUIDE.md](./GUI_STYLE_GUIDE.md)
 
 ---
 
@@ -224,6 +224,7 @@ pub struct DrcRuleDeck {
 | `via_max_drill_nm` | `i64` | `450_000` (0.45 mm) | Fallback diameter threshold used to distinguish vias from component PTHs when X2 `AperFunction::ViaDrill` is absent. |
 | `max_violations_per_rule` | `usize` | `500` | Per-rule cap so a misconfigured threshold on a dense board cannot stall the UI; capped rules display a `500+ (capped)` indicator. |
 | `arc_tolerance_nm` | `i64` | `100` (0.1 µm) | Chordal linearization tolerance for curved contours and arcs during geometric DRC. |
+| `check_outside_profile` | `bool` | `false` | When `false` (default) and a closed `BoardProfile` exists, features completely outside `BoardProfile::outer` (e.g. fab notes, drawing borders, legends) are excluded from DRC checks. Overridable per run in the DRC dialog or via `pcb-cli check --include-outside-profile` (see [BOARD_PROFILE_SPEC.md](./BOARD_PROFILE_SPEC.md)). |
 
 ---
 

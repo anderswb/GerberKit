@@ -68,6 +68,7 @@ gerberkit/
 │   ├── MILESTONE_1_SPEC.md   # Detailed v0.1 Importer + GPU Viewer specification (Implemented)
 │   ├── IPC356_SPEC.md        # IPC-D-356 / 356A / 356B netlist importer & toolset integration (Implemented)
 │   ├── PREFLIGHT_SPEC.md     # Milestone 1.5 CAM Intake Pre-Flight Audit specification (Implemented)
+│   ├── BOARD_PROFILE_SPEC.md # Board profile detection, interactive outline tool & inside-profile DRC scoping (Implemented)
 │   ├── DIFF_SPEC.md          # Milestone 1.5 Gerber Revision Diff specification (Implemented)
 │   ├── SETTINGS_SPEC.md      # Persistent config.toml settings & keybindings specification (Implemented)
 │   ├── PARITY_AND_UX_SPEC.md # CAM parser parity, .gkproj, per-layer transforms & UX specification (Implemented)
@@ -75,12 +76,15 @@ gerberkit/
 │   ├── PNP_SPEC.md           # Pick & Place (PnP) parser & component overlay specification (Implemented)
 │   ├── NETLIST_SPEC.md       # Milestone 2 Physical netlist extraction & verification specification (Implemented)
 │   ├── DRC_SPEC.md           # Milestone 3 Geometric DRC rules, presets & verification specification (Implemented)
+│   ├── DISTRIBUTION_SPEC.md  # Cross-platform installers, portable mode & release packaging specification (Implemented)
+│   ├── RELEASING.md          # Release checklist, GitHub Actions artifacts & site deployment guide
 │   ├── CORPUS_TEST_SPEC.md   # Importer & Pre-Flight corpus test harness specification (Implemented)
 │   ├── GUI_STYLE_GUIDE.md    # Authoritative desktop UI & theme conventions for pcb-ui
 │   ├── CODEBASE_MAP.md       # Quick index of workspace crates, source files, and responsibilities
 │   ├── SAMPLE_SOURCES.md     # Upstream public EVM & open-source sample acquisition catalog
 │   ├── SAMPLE_PACKAGES.md    # Feature-indexed catalog of clean drag-and-drop sample .zip packages
 │   └── agent-notes/          # On-demand subsystem implementation notes
+├── packaging/           # Cross-platform installer scripts (Inno Setup, macOS .app/.dmg, Linux .deb/.rpm/AppImage)
 ├── reference/           # [Local-only, gitignored] Ucamco specs/golden suites & private EDA test packages
 └── crates/
     ├── pcb-ir/          # Unified Board IR (i64 nm coords, interned symbols, lossless contours, stackup, primitives, format-agnostic LogicalNetlist)

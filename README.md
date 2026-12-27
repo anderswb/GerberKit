@@ -19,7 +19,7 @@ GerberKit is a desktop viewer, revision diff tool, and DRC/CLI utility for PCB m
 - **Import manufacturing packages** — Open `.zip` archives, folders, or individual files: Gerber RS-274X/X2/X3, Cadence Allegro `.art` with sidecar parameter files, `.gbrjob` stackups, Excellon/XNC/`.rou` drills (with automatic PTH/NPTH splitting), Pick-and-Place centroids (Altium, KiCad, gEDA, Eagle, JLCPCB, Allegro), and IPC-D-356/356A/356B netlists.
 - **View boards in 2D** — Switch between multi-layer CAM X-Ray view and a Realistic 2D PCB preview (`R`) with selectable solder mask color, surface finish (ENIG, HASL, Immersion Silver/Tin, Bare Copper), silkscreen color, and drilled holes.
 - **Inspect and measure** — Select features with polarity-aware hit-testing, cycle overlapping hits (`Tab` / `Shift+Tab`), snap to centers and edges, measure point-to-point distance and edge-to-edge copper gaps, apply per-layer transforms, and view Gerber/drill code summaries.
-- **Run pre-flight and DRC checks** — Run automatic load-time intake checks (`PF001`–`PF020`), verify physical copper/via connectivity against IPC-D-356 or Gerber X2 netlists, and run 42 geometric DRC rules (`DRC001`–`DRC054`) with 11 built-in fab/IPC-2221 presets, custom TOML presets, and `pcb-drc-waivers.toml` waivers.
+- **Run pre-flight and DRC checks** — Run automatic load-time intake checks (`PF001`–`PF024`), verify physical copper/via connectivity against IPC-D-356 or Gerber X2 netlists, refine or override the detected board outline interactively (outer perimeter and cutouts), and run 42 geometric DRC rules (`DRC001`–`DRC054`, scoped inside the board profile by default) with 11 built-in fab/IPC-2221 presets, custom TOML presets, and `pcb-drc-waivers.toml` waivers.
 - **Compare revisions** — Match layers between two board revisions, compare them with GPU overlay or A/B blink views, step through changed regions (`N`/`P`), and inspect drill diameter or hit-count changes.
 - **Export and automate** — Export high-DPI PNGs, 1:1 physical-scale SVGs, and `.gkproj` project files from the desktop app, or run `pcb-cli` (`check`, `diff`, `export`) in scripts and CI with JSON, SARIF 2.1.0, Markdown, CSV, and cropped PNG thumbnail output.
 
@@ -68,6 +68,7 @@ cargo run --bin pcb-cli -- export ./board_gerbers.zip --format svg --output boar
 gerberkit/
 ├── crates/          # 8 workspace crates (listed below)
 ├── docs/            # Technical specifications and sample catalogs
+├── packaging/       # Cross-platform installer scripts and desktop/MIME manifests
 ├── scripts/         # Scripts to fetch, repackage, and inspect public sample archives
 ├── tests/corpus/    # JSON ground-truth manifests for importer regression tests
 └── reference/       # Gitignored local cache for Ucamco suites and vendor samples
@@ -78,7 +79,7 @@ gerberkit/
 | `crates/pcb-ir` | Canonical board representation (`i64` nm coordinates, contours, stackup, transforms, logical netlist) |
 | `crates/pcb-geom` | Shared 2D geometry (`i128` predicates, polygon normalization and offsetting, R-trees, hit-testing, snapping, edge-gap) |
 | `crates/pcb-import` | Parsers for Gerber, Allegro, `.gbrjob`, Excellon/XNC/`.rou`, Pick-and-Place, and IPC-D-356 + `.zip`/folder loader |
-| `crates/pcb-drc` | Pre-flight intake checks (`PF001`–`PF020`), physical netlist extraction/verification, geometric DRC (`DRC001`–`DRC054`), presets, and waivers |
+| `crates/pcb-drc` | Pre-flight intake checks (`PF001`–`PF024`), physical netlist extraction/verification, geometric DRC (`DRC001`–`DRC054`), presets, and waivers |
 | `crates/pcb-diff` | Revision layer pairing, drill diffing, and vector XOR change clustering |
 | `crates/pcb-render` | `wgpu` 2D renderer (X-Ray, Realistic 2D, Diff overlay) and headless PNG/SVG export |
 | `crates/pcb-ui` | Desktop application (`gerberkit`, `eframe`/`egui`), `.gkproj` projects, and `config.toml` settings |
@@ -94,12 +95,14 @@ gerberkit/
 - **[IPC-D-356 Netlists](docs/IPC356_SPEC.md)** — IPC-D-356/356A/356B parser, netlist IR, and registration.
 - **[User Settings](docs/SETTINGS_SPEC.md)** — `config.toml` preferences, palette, and keyboard shortcuts.
 - **[Revision Diff](docs/DIFF_SPEC.md)** — Overlay/blink diffing, board alignment, and vector XOR regions.
-- **[Pre-Flight Audit](docs/PREFLIGHT_SPEC.md)** — Load-time intake checks (`PF001`–`PF020`).
+- **[Pre-Flight Audit](docs/PREFLIGHT_SPEC.md)** — Load-time intake checks (`PF001`–`PF024`).
+- **[Board Profile & Outline Tool](docs/BOARD_PROFILE_SPEC.md)** — Automatic profile detection, interactive outline override, and inside-profile DRC scoping.
 - **[Physical Netlist](docs/NETLIST_SPEC.md)** — Copper/via connectivity extraction and open/short verification.
 - **[Geometric DRC](docs/DRC_SPEC.md)** — 42-rule DRC (`DRC001`–`DRC054`), fab presets, and waivers.
 - **[Export & Sessions](docs/EXPORT_AND_SESSIONS_SPEC.md)** — Tiled PNG/SVG export, `.gkproj` sessions, and auto-save.
 - **[Format Parity & UX](docs/PARITY_AND_UX_SPEC.md)** — CAM dialect parity, per-layer transforms, statistics, and units.
 - **[Pick & Place Overlay](docs/PNP_SPEC.md)** — Multi-EDA centroid parsers and component/RefDes overlay.
+- **[Distribution & Packaging](docs/DISTRIBUTION_SPEC.md)** — Cross-platform installers, portable mode, and release packaging.
 - **[Codebase Map](docs/CODEBASE_MAP.md)** — Index of workspace crates, files, and responsibilities.
 
 ### Test Corpus & Samples

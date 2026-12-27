@@ -1,7 +1,7 @@
 # GerberKit — Codebase Module Map
 
 Quick reference for locating code without scanning the workspace.
-Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(Zero `.rs` files exceed 50 KB — `[SPLIT-ON-TOUCH]` list empty! Near-50 KB watch list: `pcb-import/src/plan.rs` 48.0 KB, `pcb-import/src/classify.rs` 48.0 KB, `pcb-ui/src/capture.rs` 47.0 KB, `pcb-drc/src/preflight/checks.rs` 45.9 KB, `pcb-ui/src/panels/layers.rs` 45.6 KB, `pcb-render/src/mesh.rs` 45.3 KB, `pcb-ui/src/config.rs` 45.3 KB.)*
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB. Near-50 KB watch list: `pcb-ui/src/capture.rs` 48.5 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-import/src/classify.rs` 48.0 KB, `pcb-drc/src/preflight/checks.rs` 45.9 KB, `pcb-ui/src/panels/layers.rs` 45.8 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
 
 ## Quick Index
 | Section | Lines |
@@ -157,8 +157,8 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 
 ## `crates/pcb-ui` — Native `egui` Desktop Application (`gerberkit`)
 - `build.rs` (0.6 KB) — Windows executable icon resource embedding.
-- `src/main.rs` (7.0 KB) — Entry point, CLI `--capture-ui` flag parsing, panic hook, `eframe` bootstrap.
-- `src/config.rs` (45.3 KB) — `UserConfig`, `config.toml` persistence, `DisplayUnit` (`Mm`/`Mil`/`Inch`), theme & `CanvasBgPreset::AutoTheme`, `LoadLayerPreset`, `SessionsConfig`, `DrcConfig`, session-based `recent_sessions`, layer palette, keybindings.
+- `src/main.rs` (8.9 KB) — Entry point, CLI `--capture-ui` & positional startup path parsing (`.gkproj`/CAM files, macOS `-psn_*` filter), panic hook, `eframe` bootstrap.
+- `src/config.rs` (53.5 KB) **`[SPLIT-ON-TOUCH]`** — `UserConfig`, `config.toml` persistence, portable mode (`portable` marker / `GERBERKIT_DATA_DIR` / AppImage / `.app`), `DisplayUnit` (`Mm`/`Mil`/`Inch`), theme & `CanvasBgPreset::AutoTheme`, `LoadLayerPreset`, `SessionsConfig`, `DrcConfig`, session-based `recent_sessions`, layer palette, keybindings.
 - `src/hash.rs` (9.6 KB) — Pure-Rust FIPS 180-4 streaming SHA-256 hasher (`hash_file`, `session_key_for_sources`).
 - `src/session.rs` (8.1 KB) — Auto-save session state, deterministic session path helper, safe deletion guard, and `PendingBoardAction`.
 - `src/netlist_worker.rs` (8.9 KB) — Background `rayon` worker for physical netlist extraction & physical-vs-logical verification.
@@ -256,7 +256,7 @@ Specs > 25 KB include a top `## Section Index` mapping headings to exact line ra
 - `EXPORT_AND_SESSIONS_SPEC.md` (35.1 KB, indexed) — PNG/SVG export & auto-save sessions.
 - `DRC_SPEC.md` (32.2 KB, indexed) — Geometric DRC/DFM rules, presets & engine (Milestone 3a + 3b, waivers, & 11 presets implemented).
 - `DIFF_SPEC.md` (28.0 KB, indexed) — Headless revision diff & GPU visual diff tool.
-- `PREFLIGHT_SPEC.md` (14.9 KB) — Load-time CAM Intake Pre-Flight Audit (`PF001`–`PF020`).
+- `PREFLIGHT_SPEC.md` (14.9 KB) — Load-time CAM Intake Pre-Flight Audit (`PF001`–`PF024`).
 - `BOARD_PROFILE_SPEC.md` (13.8 KB) — Smarter Board Profile detection, interactive override (Pick Loop / From Lines / 2-Click Rect, cutouts), default-ON overlay, & DRC inside-profile scoping (Implemented).
 - `NETLIST_SPEC.md` (21.8 KB) — Physical net extraction & connectivity verification.
 - `SETTINGS_SPEC.md` (18.5 KB) — `config.toml` & Settings dialog schema.
@@ -264,5 +264,5 @@ Specs > 25 KB include a top `## Section Index` mapping headings to exact line ra
 - `PNP_SPEC.md` (7.7 KB) — Pick-and-place centroid parser & world-space overlay spec (Implemented).
 - `MILESTONE_1_SPEC.md` (41.3 KB, indexed) — Milestone 1 scope & deliverables (Implemented v0.1).
 - `RELEASING.md` (2.9 KB) — Release artifacts, GitHub Actions `.github/workflows/release.yml` workflow, Draft release flow, & `site/` deployment to `abrandtconsult.dk/gerberkit/`.
-- `DISTRIBUTION_SPEC.md` (10.5 KB) — Cross-platform installer (Inno `.exe`, `.dmg`, `.deb`, `.rpm`) & portable (`.zip`, AppImage, `.tar.gz`, portable `data/` mode) distribution spec (Implemented).
+- `DISTRIBUTION_SPEC.md` (14.7 KB) — Cross-platform installer (Inno `.exe`, `.dmg`, `.deb`, `.rpm`) & portable (`.zip`, AppImage, `.tar.gz`, portable `data/` mode) distribution spec (`packaging/`, Implemented).
 - `SAMPLE_PACKAGES.md` (20.1 KB) / `SAMPLE_SOURCES.md` (50.1 KB) — Local sample archive indexes.

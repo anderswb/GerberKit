@@ -105,7 +105,7 @@ packaging/
 
 ### 3.2 macOS — Universal `.app`, `.dmg`, and Portable `.zip` (`packaging/macos/`)
 
-- **Single CI job on `macos-14`:** Install both `aarch64-apple-darwin` and `x86_64-apple-darwin` rustup targets, build both, then combine with `lipo -create` into Universal binaries for `gerberkit` and `pcb-cli`.
+- **Single CI job on `macos-15`:** Install both `aarch64-apple-darwin` and `x86_64-apple-darwin` rustup targets, build both, then combine with `lipo -create` into Universal binaries for `gerberkit` and `pcb-cli`.
 - **App icon:** Generate `GerberKit.icns` in `build-macos.sh` using `sips` + `iconutil` from `crates/pcb-ui/assets/gerberkit-icon-256.png` (or rasterize `gerberkit-icon.svg` at 1024×1024 if available, falling back to the 256px PNG).
 - **`Info.plist.template`:**
   - `CFBundleIdentifier`: `dk.abrandtconsult.gerberkit`
@@ -153,7 +153,7 @@ All Linux artifacts are built on `ubuntu-22.04` (glibc 2.35 baseline for broad d
 ## 4. CI/CD & Website Updates
 
 ### 4.1 `.github/workflows/release.yml`
-- Collapse the 2 separate macOS build jobs into 1 `macos-14` job that compiles both `aarch64-apple-darwin` and `x86_64-apple-darwin` and runs `packaging/macos/build-macos.sh`.
+- Collapse the 2 separate macOS build jobs into 1 `macos-15` job that compiles both `aarch64-apple-darwin` and `x86_64-apple-darwin` and runs `packaging/macos/build-macos.sh`.
 - Update Windows job to run `iscc /DAppVersion=${VERSION} packaging/windows/gerberkit.iss` alongside portable `.zip` and CLI `.zip`.
 - Update Linux job to run `build-deb.sh`, `build-rpm.sh`, `build-appimage.sh`, plus portable `.tar.gz` and CLI `.tar.gz`.
 - Update `publish` job checksum glob (`gerberkit* pcb-cli*`) so all installers and portables are included in `SHA256SUMS.txt`.
