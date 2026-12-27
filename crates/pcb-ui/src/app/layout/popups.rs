@@ -142,6 +142,15 @@ impl GerberKitApp {
                 PaletteAction::RunDrc => {
                     self.start_drc_run();
                 }
+                PaletteAction::DefineOutline => {
+                    self.enter_define_outline_mode();
+                }
+                PaletteAction::ToggleBoardProfile => {
+                    self.show_board_profile = !self.show_board_profile;
+                    self.config.show_board_profile = self.show_board_profile;
+                    let _ = self.config.save();
+                    self.mark_project_dirty();
+                }
                 PaletteAction::ToggleInputDevice => {
                     self.toggle_input_device();
                 }

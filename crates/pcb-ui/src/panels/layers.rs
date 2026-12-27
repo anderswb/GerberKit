@@ -5,13 +5,14 @@ use std::collections::HashSet;
 use egui::{Color32, CornerRadius, Margin, RichText};
 use pcb_ir::{
     Board, CopperSide, DrawingKind, DrillLayerKind, FilePolarity, FormatOrigin, Layer,
-    LayerDisplay, LayerId, LayerRole, LayerSpan, Side,
+    LayerDisplay, LayerId, LayerRole, LayerSpan, ProfileSource, Side,
 };
 
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, tinted_icon_button};
 use crate::import_dialog::role_short_label;
 use crate::panels::format_transform_tooltip;
+use crate::widgets::{secondary_text_color, warning_amber};
 
 /// Logical PCB stackup group for the collapsible Layers panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -78,6 +79,8 @@ pub enum LayerPanelAction {
     VisibilityToggled,
     DisplayChanged,
     RefdesConfigChanged,
+    BoardProfileVisibilityToggled,
+    EditBoardProfile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +117,7 @@ pub fn show_layers_panel(
     compact_badges: &mut bool,
     show_refdes_labels: &mut bool,
     component_refdes_visible: &mut HashSet<LayerId>,
+    show_board_profile: &mut bool,
     units: &UnitsConfig,
 ) -> Vec<LayerPanelAction> {
     let mut actions = Vec::new();
@@ -248,10 +252,14 @@ pub fn show_layers_panel(
         run_start = run_end;
     }
 
+    let mut rendered_overlays_group = false;
     egui::ScrollArea::vertical()
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
             for (run_idx, (group, start, end)) in runs.into_iter().enumerate() {
+                if group == LayerGroup::OverlaysCompanions {
+                    rendered_overlays_group = true;
+                }
                 if run_idx > 0 {
                     ui.add_space(6.0);
                 }
@@ -328,6 +336,7 @@ pub fn show_layers_panel(
                 }
 
                 if group == LayerGroup::OverlaysCompanions {
+                    show_board_profile_row(ui, board, show_board_profile, &mut actions);
                     ui.horizontal(|ui| {
                         ui.add_space(18.0);
                         if ui
@@ -694,9 +703,140 @@ pub fn show_layers_panel(
                     }
                 }
             }
+
+            if !rendered_overlays_group {
+                ui.add_space(6.0);
+                let group = LayerGroup::OverlaysCompanions;
+                let is_collapsed = collapsed_groups.contains(&group);
+                ui.horizontal(|ui| {
+                    let g_chev = if is_collapsed {
+                        Icon::ChevronRight
+                    } else {
+                        Icon::ChevronDown
+                    };
+                    let header_col = ui.visuals().text_color().gamma_multiply(0.82);
+                    let mut toggle_collapse =
+                        tinted_icon_button(ui, g_chev, 12.0, header_col, false)
+                            .on_hover_text(if is_collapsed {
+                                "Expand group"
+                            } else {
+                                "Collapse group"
+                            })
+                            .clicked();
+                    let title_resp = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(group.title())
+                                    .size(11.0)
+                                    .strong()
+                                    .color(header_col),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text("Toggle group collapse");
+                    if title_resp.clicked() {
+                        toggle_collapse = true;
+                    }
+                    if toggle_collapse {
+                        if is_collapsed {
+                            collapsed_groups.remove(&group);
+                        } else {
+                            collapsed_groups.insert(group);
+                        }
+                    }
+                });
+                if !is_collapsed {
+                    show_board_profile_row(ui, board, show_board_profile, &mut actions);
+                }
+            }
         });
 
     actions
+}
+
+fn show_board_profile_row(
+    ui: &mut egui::Ui,
+    board: &Board,
+    show_board_profile: &mut bool,
+    actions: &mut Vec<LayerPanelAction>,
+) {
+    let dark = ui.visuals().dark_mode;
+    let amber = warning_amber(dark);
+    let secondary = secondary_text_color(dark);
+    let (badge_text, badge_col, tooltip) = match &board.profile {
+        None => (
+            "Missing",
+            amber,
+            "No board outline detected — click Edit to define one".to_owned(),
+        ),
+        Some(p) => match &p.source {
+            ProfileSource::Auto { layer_name } => (
+                "Auto",
+                secondary,
+                match layer_name {
+                    Some(n) => format!("Auto-detected from {n}"),
+                    None => "Auto-detected board outline".to_owned(),
+                },
+            ),
+            ProfileSource::Guessed { layer_name } => (
+                "Guessed",
+                amber,
+                format!(
+                    "Heuristically guessed from {layer_name} — click Edit or Confirm in Pre-Flight"
+                ),
+            ),
+            ProfileSource::UserPicked { .. }
+            | ProfileSource::UserSelected
+            | ProfileSource::UserDrawn => (
+                "Custom",
+                if dark {
+                    Color32::from_rgb(34, 211, 238)
+                } else {
+                    Color32::from_rgb(2, 132, 199)
+                },
+                format!("User-defined outline: {}", p.source_label()),
+            ),
+        },
+    };
+
+    ui.horizontal(|ui| {
+        ui.add_space(18.0);
+        let (eye_icon, eye_col) = if *show_board_profile {
+            (Icon::Eye, ui.visuals().text_color())
+        } else {
+            (
+                Icon::EyeOff,
+                ui.visuals().weak_text_color().gamma_multiply(0.8),
+            )
+        };
+        if tinted_icon_button(ui, eye_icon, 14.0, eye_col, false)
+            .on_hover_text(if *show_board_profile {
+                "Hide Board Profile overlay"
+            } else {
+                "Show Board Profile overlay"
+            })
+            .clicked()
+        {
+            *show_board_profile = !*show_board_profile;
+            actions.push(LayerPanelAction::BoardProfileVisibilityToggled);
+        }
+        ui.label("Board Profile").on_hover_text(tooltip);
+        ui.label(
+            RichText::new(badge_text)
+                .size(10.5)
+                .strong()
+                .color(badge_col),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .add(egui::Button::new(RichText::new("Edit").size(11.0)).small())
+                .on_hover_text("Define or edit board outline")
+                .clicked()
+            {
+                actions.push(LayerPanelAction::EditBoardProfile);
+            }
+        });
+    });
 }
 
 /// Return `true` if applying `preset` is meaningful for `board` and `layer_displays`.

@@ -348,6 +348,7 @@ mod tests {
             },
             cutouts: Vec::new(),
             is_closed: true,
+            source: Default::default(),
         });
 
         let board_bb = Some(BBoxNm { min: p0, max: p2 });

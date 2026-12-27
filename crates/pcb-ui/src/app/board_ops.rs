@@ -29,7 +29,7 @@ pub(super) struct PreflightRunState {
 
 impl GerberKitApp {
     /// Resolve the board envelope from `BoardProfile::outer` when present, falling back to `Board::bbox`.
-    fn profile_or_board_bbox(board: &Board) -> Option<pcb_ir::BBoxNm> {
+    pub(super) fn profile_or_board_bbox(board: &Board) -> Option<pcb_ir::BBoxNm> {
         if let Some(prof) = &board.profile
             && !prof.outer.segments.is_empty()
         {
@@ -324,6 +324,12 @@ impl GerberKitApp {
                     self.solo_layer_index(layer_idx);
                 }
             }
+            PreflightUiAction::OpenDefineOutline => {
+                self.enter_define_outline_mode();
+            }
+            PreflightUiAction::ConfirmGuessedOutline => {
+                self.confirm_guessed_outline();
+            }
             PreflightUiAction::OpenDrawerOnPreFlight => {
                 self.diagnostics_open = true;
                 self.diagnostics_tab = DiagnosticsTab::PreFlight;
@@ -332,6 +338,120 @@ impl GerberKitApp {
                 self.preflight_banner_dismissed_gen = Some(self.board_gen);
             }
         }
+    }
+
+    pub(super) fn enter_define_outline_mode(&mut self) {
+        if self.board.is_none() || self.diff_session.is_some() {
+            return;
+        }
+        self.ruler_mode = RulerMode::Off;
+        self.picking_custom_datum = false;
+        self.two_object_align.active = false;
+        self.overlap_popup_pos = None;
+        self.outline_tool.reset_transient();
+        self.input_mode = InputMode::DefineOutline;
+    }
+
+    pub(super) fn exit_define_outline_mode(&mut self) {
+        self.input_mode = InputMode::Normal;
+        self.outline_tool.reset_transient();
+    }
+
+    pub(super) fn apply_outline_tool_action(
+        &mut self,
+        action: crate::outline_tool::OutlineToolAction,
+    ) {
+        match action {
+            crate::outline_tool::OutlineToolAction::SetProfile(profile) => {
+                self.set_board_profile(profile);
+            }
+            crate::outline_tool::OutlineToolAction::ResetAuto => {
+                self.reset_board_profile_auto();
+            }
+            crate::outline_tool::OutlineToolAction::ClearProfile => {
+                self.clear_board_profile();
+            }
+            crate::outline_tool::OutlineToolAction::Done => {
+                self.exit_define_outline_mode();
+            }
+        }
+    }
+
+    pub(super) fn confirm_guessed_outline(&mut self) {
+        let Some(board_arc) = &mut self.board else {
+            return;
+        };
+        let Some(prof) = board_arc.profile.as_ref() else {
+            return;
+        };
+        if let pcb_ir::ProfileSource::Guessed { layer_name } = &prof.source {
+            let confirmed_source = pcb_ir::ProfileSource::UserPicked {
+                layer_name: Some(layer_name.clone()),
+            };
+            let board = Arc::make_mut(board_arc);
+            if let Some(p) = &mut board.profile {
+                p.source = confirmed_source;
+            }
+            self.profile_override_none = false;
+            self.apply_board_profile_change();
+            self.show_toast("Board outline confirmed");
+        }
+    }
+
+    pub(super) fn set_board_profile(&mut self, profile: pcb_ir::BoardProfile) {
+        let Some(board_arc) = &mut self.board else {
+            return;
+        };
+        let board = Arc::make_mut(board_arc);
+        board.profile = Some(profile);
+        self.profile_override_none = false;
+        self.apply_board_profile_change();
+    }
+
+    pub(super) fn reset_board_profile_auto(&mut self) {
+        let Some(board_arc) = &mut self.board else {
+            return;
+        };
+        let mut warnings = Vec::new();
+        let reconstructed =
+            pcb_import::profile::reconstruct_board_profile_for_board(board_arc, &mut warnings);
+        let board = Arc::make_mut(board_arc);
+        board.profile = reconstructed;
+        self.profile_override_none = false;
+        self.apply_board_profile_change();
+        self.show_toast("Board outline reset to Auto");
+    }
+
+    pub(super) fn clear_board_profile(&mut self) {
+        let Some(board_arc) = &mut self.board else {
+            return;
+        };
+        let board = Arc::make_mut(board_arc);
+        board.profile = None;
+        self.profile_override_none = true;
+        self.apply_board_profile_change();
+        self.show_toast("Board outline cleared");
+    }
+
+    /// Downstream refresh after any `BoardProfile` mutation:
+    /// 1. Mark GPU board renderer dirty (`board_gen` increment rebuilds `Stencil8` substrate mask).
+    /// 2. Recompute board bounds / W×H & `BoardLowerLeft` datum.
+    /// 3. Re-run Pre-Flight Audit.
+    /// 4. Mark existing geometric DRC report stale (`drc_profile_stale = true`).
+    /// 5. Mark project dirty.
+    pub(super) fn apply_board_profile_change(&mut self) {
+        if let Some(board_arc) = &mut self.board {
+            Arc::make_mut(board_arc).recompute_bounds();
+        }
+        self.board_gen = self.board_gen.wrapping_add(1);
+        self.outline_tool.invalidate_cache();
+        if let Some(board) = &self.board {
+            self.preflight_report = Some(pcb_drc::run_preflight(board, &self.spatial_indices));
+        }
+        if self.drc_report.is_some() {
+            self.drc_profile_stale = true;
+        }
+        self.mark_project_dirty();
     }
 
     fn solo_layer_index(&mut self, layer_idx: usize) {

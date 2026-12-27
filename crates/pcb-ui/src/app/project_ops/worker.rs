@@ -324,6 +324,10 @@ pub(super) fn load_project_worker(
         });
     }
 
+    if let Some(saved_profile) = &project.board_profile {
+        board.profile = saved_profile.to_board_profile();
+    }
+
     board.recompute_bounds();
     let spatial_indices: Vec<LayerSpatialIndex> = board
         .layers

@@ -88,6 +88,7 @@ pub(super) fn rect_profile(w: i64, h: i64, cutouts: Vec<Contour>) -> BoardProfil
         outer: rect_contour(0, 0, w, h),
         cutouts,
         is_closed: true,
+        ..Default::default()
     }
 }
 

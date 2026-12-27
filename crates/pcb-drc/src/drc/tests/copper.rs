@@ -119,6 +119,7 @@ fn drc002_edge_drc003_cutout_drc040_slot_drc041_vscore() {
         outer: rect_contour(0, 0, 20_000_000, 20_000_000),
         cutouts: vec![rect_contour(10_000_000, 10_000_000, 15_000_000, 10_500_000)],
         is_closed: true,
+        ..Default::default()
     });
     board.layers.push(copper_layer_with_rects(
         0,
@@ -244,6 +245,7 @@ fn drc040_rotated_narrow_cutout_and_large_circle_cutout() {
         outer: rect_contour(0, 0, 20_000_000, 20_000_000),
         cutouts: vec![rotated_narrow, large_circle],
         is_closed: true,
+        ..Default::default()
     });
     let deck = DrcRuleDeck::default();
     let cancel = AtomicBool::new(false);
@@ -530,4 +532,155 @@ fn drc041_copper_to_vscore_fail_pass_boundary_and_skip_without_layer() {
     assert_eq!(r.violations.len(), 1);
     assert_eq!(r.violations[0].rule_id, DrcRuleId::Drc041CopperToVScore);
     assert_eq!(r.violations[0].measured_nm, Some(399_999));
+}
+
+#[test]
+fn outside_profile_scoping_ignores_exterior_features_by_default_and_checks_when_enabled() {
+    use crate::rules::{DistanceRule, DrcSeverity};
+    use pcb_ir::Side;
+
+    let mut board = Board::new("outside_profile_scoping");
+    board.profile = Some(rect_profile(20_000_000, 20_000_000, Vec::new()));
+
+    // Exterior copper pair (50 um gap at x = 25..27 mm, completely outside [0, 20mm]).
+    let mut cu = make_copper_layer(0, 1, CopperSide::Top, "TopCu");
+    push_region_rect(&mut cu, 25_000_000, 5_000_000, 26_000_000, 6_000_000);
+    push_region_rect(&mut cu, 26_050_000, 5_000_000, 27_050_000, 6_000_000);
+    board.layers.push(cu);
+
+    // Exterior tiny drill hit (100 um diameter at x = 28 mm).
+    let mut drill = make_drill_layer(
+        1,
+        "PTH",
+        true,
+        LayerSpan::ThroughHole,
+        DrillLayerKind::Drill,
+    );
+    push_drill_hit(
+        &mut drill,
+        PointNm::new(28_000_000, 10_000_000),
+        100_000,
+        true,
+        LayerSpan::ThroughHole,
+        false,
+        MetaId::NONE,
+    );
+    board.layers.push(drill);
+
+    // Exterior solder mask openings (40 um bridge gap at x = 25..27 mm).
+    let mut mask = Layer::new(
+        LayerId(2),
+        "TopMask".into(),
+        "top.gts".into(),
+        LayerRole::SolderMask {
+            side: Side::Top,
+            index: 0,
+        },
+    );
+    push_region_rect(&mut mask, 25_000_000, 12_000_000, 26_000_000, 13_000_000);
+    push_region_rect(&mut mask, 26_040_000, 12_000_000, 27_040_000, 13_000_000);
+    board.layers.push(mask);
+
+    // Exterior narrow silkscreen stroke (50 um wide at x = 25..27 mm).
+    let mut silk = Layer::new(
+        LayerId(3),
+        "TopSilk".into(),
+        "top.gto".into(),
+        LayerRole::Silkscreen {
+            side: Side::Top,
+            index: 0,
+        },
+    );
+    push_trace(
+        &mut silk,
+        PointNm::new(25_000_000, 16_000_000),
+        PointNm::new(27_000_000, 16_000_000),
+        50_000,
+    );
+    board.layers.push(silk);
+
+    let mut deck = DrcRuleDeck::default();
+    deck.solder_mask.min_mask_bridge = Some(DistanceRule {
+        enabled: true,
+        severity: DrcSeverity::Warning,
+        value_nm: 100_000,
+    });
+    deck.silkscreen.min_line_width = Some(DistanceRule {
+        enabled: true,
+        severity: DrcSeverity::Warning,
+        value_nm: 120_000,
+    });
+
+    // Default: check_outside_profile == false -> exterior features excluded, 0 violations.
+    assert!(!deck.options.check_outside_profile);
+    let r_filtered = run_ok(&board, &deck);
+    assert!(
+        r_filtered.violations.is_empty(),
+        "expected no violations for exterior features, got {:?}",
+        r_filtered.violations
+    );
+    assert!(r_filtered.excluded_outside_profile);
+    assert!(
+        r_filtered.excluded_outside_profile_count >= 5,
+        "expected >= 5 excluded features, got {}",
+        r_filtered.excluded_outside_profile_count
+    );
+
+    // Override: check_outside_profile == true -> exterior features are checked.
+    deck.options.check_outside_profile = true;
+    let r_all = run_ok(&board, &deck);
+    assert!(!r_all.excluded_outside_profile);
+    assert_eq!(r_all.excluded_outside_profile_count, 0);
+    let has = |id: DrcRuleId| r_all.violations.iter().any(|v| v.rule_id == id);
+    assert!(has(DrcRuleId::Drc001CopperClearance));
+    assert!(has(DrcRuleId::Drc012MinHoleSize));
+    assert!(has(DrcRuleId::Drc053MinMaskBridge));
+    assert!(has(DrcRuleId::Drc054MinSilkWidth));
+}
+
+#[test]
+fn outside_profile_scoping_retains_straddling_and_cutout_interior_features() {
+    let mut board = Board::new("straddling_and_cutout");
+    board.profile = Some(rect_profile(
+        20_000_000,
+        20_000_000,
+        vec![rect_contour(8_000_000, 8_000_000, 12_000_000, 12_000_000)],
+    ));
+
+    let mut cu = make_copper_layer(0, 1, CopperSide::Top, "TopCu");
+    // 1. Copper trace straddling the right board edge (x = 19.5..21.0 mm).
+    push_region_rect(&mut cu, 19_500_000, 4_000_000, 21_000_000, 5_000_000);
+    // 2. Copper pad completely inside the internal cutout ([9..11 mm] x [9..11 mm]).
+    push_region_rect(&mut cu, 9_000_000, 9_000_000, 11_000_000, 11_000_000);
+    board.layers.push(cu);
+
+    // 3. Drill hit centered slightly outside (20.1 mm) with 0.4 mm diameter (r = 0.2 mm) straddling edge.
+    let mut drill = make_drill_layer(
+        1,
+        "NPTH",
+        false,
+        LayerSpan::ThroughHole,
+        DrillLayerKind::Drill,
+    );
+    push_drill_hit(
+        &mut drill,
+        PointNm::new(20_100_000, 15_000_000),
+        400_000,
+        false,
+        LayerSpan::ThroughHole,
+        false,
+        MetaId::NONE,
+    );
+    board.layers.push(drill);
+
+    let deck = DrcRuleDeck::default();
+    assert!(!deck.options.check_outside_profile);
+    let r = run_ok(&board, &deck);
+    assert!(r.excluded_outside_profile);
+    assert_eq!(r.excluded_outside_profile_count, 0);
+
+    let has = |id: DrcRuleId| r.violations.iter().any(|v| v.rule_id == id);
+    assert!(has(DrcRuleId::Drc002CopperToBoardEdge));
+    assert!(has(DrcRuleId::Drc003CopperToCutout));
+    assert!(has(DrcRuleId::Drc017DrillToBoardEdge));
 }

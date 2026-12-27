@@ -5,6 +5,7 @@
 
 pub mod distance;
 pub mod flatten;
+pub mod loops;
 pub mod netlist_spatial;
 pub mod normalize;
 pub mod offset;
@@ -15,6 +16,11 @@ pub mod spatial;
 pub use distance::{CenterToCenterResult, EdgeGapResult, center_to_center_distance, min_edge_gap};
 pub use flatten::{
     FlattenError, flatten_drill_primitive, flatten_layer, flatten_primitive, translate_polygons,
+};
+pub use loops::{
+    ExtractedLoops, chain_connected_primitives, collect_layer_loop_geometry,
+    collect_selected_loop_geometry, extract_closed_loops_from_layer,
+    extract_closed_loops_from_segments,
 };
 pub use netlist_spatial::{NetlistSpatialIndex, auto_register_netlist_to_drills, compute_net_mst};
 pub use normalize::{

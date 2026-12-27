@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::cli::DiffArgs;
 use crate::format::format_diff_report;
 use crate::thumbnails::{ThumbnailArtifact, render_diff_thumbnails};
-use crate::{CliError, EXIT_FAIL, EXIT_PASS, load_board, write_output};
+use crate::{CliError, EXIT_FAIL, EXIT_PASS, apply_profile_override, load_board, write_output};
 
 /// Schema version for JSON `pcb-cli diff` reports.
 pub const DIFF_REPORT_SCHEMA_VERSION: u32 = 1;
@@ -48,8 +48,12 @@ pub fn run_diff(args: &DiffArgs) -> Result<u8, CliError> {
 /// Run the full `diff` pipeline in-memory, returning the structured report, both [`Board`]s,
 /// and deterministic exit code (`0` or `1`).
 pub fn execute_diff(args: &DiffArgs) -> Result<(DiffSummaryReport, Board, Board, u8), CliError> {
-    let board_old = load_board(std::slice::from_ref(&args.old))?;
-    let board_new = load_board(std::slice::from_ref(&args.new))?;
+    let mut board_old = load_board(std::slice::from_ref(&args.old))?;
+    let mut board_new = load_board(std::slice::from_ref(&args.new))?;
+    if let Some(ref profile_path) = args.profile_from {
+        apply_profile_override(&mut board_old, profile_path)?;
+        apply_profile_override(&mut board_new, profile_path)?;
+    }
 
     let alignment = AlignmentOffset::default();
     let config = DiffConfig::default();

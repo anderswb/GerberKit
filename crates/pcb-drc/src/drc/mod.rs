@@ -426,6 +426,10 @@ pub struct DrcReport {
     pub info_count: usize,
     #[serde(default)]
     pub waived_count: usize,
+    #[serde(default)]
+    pub excluded_outside_profile: bool,
+    #[serde(default)]
+    pub excluded_outside_profile_count: usize,
     pub elapsed_ms: u64,
 }
 
@@ -523,6 +527,8 @@ pub fn run_drc(
         warning_count: 0,
         info_count: 0,
         waived_count: 0,
+        excluded_outside_profile: ctx.filter_outside_profile(),
+        excluded_outside_profile_count: ctx.excluded_outside_profile_count.load(Ordering::Relaxed),
         elapsed_ms,
     };
     report.recompute_counts();

@@ -10,15 +10,18 @@ use pcb_ir::PointNm;
 use crate::component::expand_selection_group;
 use crate::diff_mode::DiffUiAction;
 use crate::icons::app_logo;
+use crate::outline_tool::OutlineSubMode;
 use crate::panels::{ActiveSelection, DiagnosticsTab};
 use crate::viewport::{
     BoardViewportCallback, DiffViewportPayload, canvas_bg_is_dark, draw_drc_violations_overlay,
-    paint_canvas_background, paint_component_refdes_overlay, paint_diff_highlight,
-    paint_edge_gap_ruler, paint_feature_highlights, paint_grid, paint_netlist_overlay,
-    paint_p2p_ruler, paint_preflight_marker, paint_snap_indicator,
+    paint_board_profile_overlay, paint_canvas_background, paint_component_refdes_overlay,
+    paint_diff_highlight, paint_edge_gap_ruler, paint_feature_highlights, paint_grid,
+    paint_netlist_overlay, paint_outline_tool_preview, paint_p2p_ruler, paint_preflight_marker,
+    paint_snap_indicator,
 };
 
 use super::{GerberKitApp, RulerMode};
+use crate::app::InputMode;
 
 impl GerberKitApp {
     pub(super) fn render_central_canvas(
@@ -463,6 +466,52 @@ impl GerberKitApp {
                         );
                     }
 
+                    // 4.6. BoardProfile overlay (default ON) & interactive DefineOutline preview
+                    let define_outline_active = self.input_mode == InputMode::DefineOutline;
+                    if (self.show_board_profile || define_outline_active)
+                        && let Some(profile) = &board.profile
+                    {
+                        paint_board_profile_overlay(
+                            &painter,
+                            profile,
+                            &self.camera,
+                            rect,
+                            ppp,
+                            canvas_dark,
+                            define_outline_active,
+                        );
+                    }
+                    if define_outline_active {
+                        if self.outline_tool.mode == OutlineSubMode::FromLines
+                            && !self.outline_tool.selected_prims.is_empty()
+                        {
+                            paint_feature_highlights(
+                                &painter,
+                                board,
+                                &self.layer_displays,
+                                &self.outline_tool.selected_prims,
+                                &self.camera,
+                                rect,
+                                ppp,
+                                cyan_hl,
+                            );
+                        }
+                        let preview = self.outline_tool.overlay_preview(
+                            &self.config.units,
+                            self.cursor_world_nm,
+                            self.active_snap.map(|s| s.point),
+                        );
+                        paint_outline_tool_preview(
+                            &painter,
+                            &preview,
+                            &self.camera,
+                            rect,
+                            ppp,
+                            &self.config.units,
+                            canvas_dark,
+                        );
+                    }
+
                     // 5. Magnetic snap & Ruler overlays
                     if let Some(snap) = self.active_snap {
                         paint_snap_indicator(&painter, snap, &self.camera, rect, ppp);
@@ -495,6 +544,19 @@ impl GerberKitApp {
                             ppp,
                             &self.config.units,
                         );
+                    }
+
+                    if self.input_mode == InputMode::DefineOutline {
+                        let board_clone = Arc::clone(board);
+                        let units = self.config.units.clone();
+                        if let Some(act) = self.outline_tool.show_floating_toolbar(
+                            ctx,
+                            rect,
+                            &board_clone,
+                            &units,
+                        ) {
+                            self.apply_outline_tool_action(act);
+                        }
                     }
                 }
             });

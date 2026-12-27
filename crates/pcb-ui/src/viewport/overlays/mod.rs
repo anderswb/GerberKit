@@ -4,6 +4,7 @@ mod annotations;
 mod canvas;
 mod highlights;
 mod netlist;
+mod profile;
 
 pub use annotations::{
     draw_drc_violations_overlay, paint_component_refdes_overlay, paint_diff_highlight,
@@ -15,3 +16,4 @@ pub use canvas::{
 };
 pub use highlights::paint_feature_highlights;
 pub use netlist::{clear_viewport_overlay_caches, paint_netlist_overlay};
+pub use profile::{OutlineOverlayPreview, paint_board_profile_overlay, paint_outline_tool_preview};

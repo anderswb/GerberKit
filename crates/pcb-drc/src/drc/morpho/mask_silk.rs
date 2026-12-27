@@ -201,6 +201,7 @@ fn check_single_silk_layer(
 
     let mut silk_polys: Vec<(PolygonNm, BBoxNm)> = Vec::with_capacity(flattened.len());
     let mut boxes: Vec<IndexedBox> = Vec::with_capacity(flattened.len());
+    let mut skipped = 0usize;
     for poly in flattened {
         if poly.outer.len() < 3 {
             continue;
@@ -208,10 +209,15 @@ fn check_single_silk_layer(
         let Some(bbox) = polygon_bbox(&poly) else {
             continue;
         };
+        if ctx.filter_outside_profile() && ctx.is_poly_completely_outside_outer(bbox, &poly) {
+            skipped += 1;
+            continue;
+        }
         let idx = silk_polys.len();
         boxes.push(IndexedBox::new(bbox, idx));
         silk_polys.push((poly, bbox));
     }
+    ctx.record_excluded_outside_profile(skipped);
     if silk_polys.is_empty() {
         return Ok((Vec::new(), false));
     }

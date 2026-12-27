@@ -30,6 +30,18 @@ pub fn format_check_markdown(report: &CheckSummaryReport, board: &Board) -> Stri
         escape_md(&report.preset_id)
     );
     let _ = writeln!(md, "- **Fail Threshold:** `{:?}`", report.fail_on);
+    if let Some(ref src) = report.profile_source {
+        if report.drc.is_some() {
+            let scope = if report.drc_filtered_to_profile {
+                "DRC scoped inside profile"
+            } else {
+                "DRC includes outside-profile features"
+            };
+            let _ = writeln!(md, "- **Board Profile:** {} ({scope})", escape_md(src));
+        } else {
+            let _ = writeln!(md, "- **Board Profile:** {}", escape_md(src));
+        }
+    }
     if let Some(ref nl) = report.netlist {
         let logical = if nl.logical_sources.is_empty() {
             String::from("none")

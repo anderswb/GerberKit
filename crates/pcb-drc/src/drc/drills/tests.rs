@@ -277,6 +277,7 @@ fn drc014_pth_drc015_npth_drc016_drill_to_drill_drc017_edge_drc018_backdrill() {
         outer: rect_contour(0, 0, 20_000_000, 20_000_000),
         cutouts: vec![rect_contour(12_000_000, 12_000_000, 16_000_000, 16_000_000)],
         is_closed: true,
+        ..Default::default()
     });
     board.layers.push(copper_layer(
         0,

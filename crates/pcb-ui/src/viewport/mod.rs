@@ -12,9 +12,10 @@ use pcb_render::{BoardRenderer, Camera2D, DiffRenderItem, DiffStyle, RealisticSt
 pub use input::{screen_to_world, world_bbox_to_screen_rect, world_to_screen};
 #[allow(unused_imports)]
 pub use overlays::{
-    canvas_bg_is_dark, clear_viewport_overlay_caches, draw_drc_violations_overlay,
-    paint_canvas_background, paint_component_refdes_overlay, paint_diff_highlight,
-    paint_edge_gap_ruler, paint_feature_highlights, paint_grid, paint_netlist_overlay,
+    OutlineOverlayPreview, canvas_bg_is_dark, clear_viewport_overlay_caches,
+    draw_drc_violations_overlay, paint_board_profile_overlay, paint_canvas_background,
+    paint_component_refdes_overlay, paint_diff_highlight, paint_edge_gap_ruler,
+    paint_feature_highlights, paint_grid, paint_netlist_overlay, paint_outline_tool_preview,
     paint_p2p_ruler, paint_preflight_marker, paint_snap_indicator, paint_vertical_gradient,
 };
 

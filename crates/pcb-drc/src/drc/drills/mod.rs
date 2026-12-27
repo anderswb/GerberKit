@@ -357,6 +357,10 @@ fn collect_drill_stream(
                 let c = xform_pt(*center);
                 let diam = ((*finished_diameter_nm as f64) * scale).round() as i64;
                 let radius = (diam / 2).max(0);
+                if ctx.filter_outside_profile() && ctx.is_disk_completely_outside_outer(c, radius) {
+                    ctx.record_excluded_outside_profile(1);
+                    continue;
+                }
                 let aper_func = resolve_drill_aper_function(ctx, layer, prim, *tool_number);
                 let raw_span = effective_prim_span(layer_span, *prim_span);
                 let is_backdrill = is_backdrill_layer(raw_span, *prim_is_backdrill)
@@ -411,6 +415,14 @@ fn collect_drill_stream(
                 }
                 let width = ((*width_nm as f64) * scale).round() as i64;
                 let radius = (width / 2).max(0);
+                if ctx.filter_outside_profile()
+                    && segs
+                        .iter()
+                        .all(|&(s0, s1)| ctx.is_capsule_completely_outside_outer(s0, s1, radius))
+                {
+                    ctx.record_excluded_outside_profile(1);
+                    continue;
+                }
                 let mut bbox = BBoxNm::from_point(segs[0].0).expand_point(segs[0].1);
                 for &(a, b) in &segs[1..] {
                     bbox = bbox.expand_point(a).expand_point(b);

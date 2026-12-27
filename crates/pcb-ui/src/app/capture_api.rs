@@ -154,6 +154,8 @@ impl GerberKitApp {
         self.inline_drill_fix = None;
         self.two_object_align = TwoObjectAlignState::default();
         self.overlap_popup_pos = None;
+        self.input_mode = InputMode::Normal;
+        self.outline_tool.reset_transient();
         self.ruler_mode = RulerMode::Off;
         self.p2p_start = None;
         self.p2p_end = None;
@@ -583,6 +585,18 @@ impl GerberKitApp {
                     }),
                 },
                 pcb_drc::PreflightFinding {
+                    rule_id: pcb_drc::PreflightRuleId::PF024GuessedOutline,
+                    severity: PreflightSeverity::Warning,
+                    title: "[QA Demo] Board outline guessed heuristically".into(),
+                    detail: "No dedicated outline layer was found; inferred outline from fabrication drawing — verify or override before fabrication.".into(),
+                    layer_idx: Some(top_cu_idx),
+                    file: top_file.clone(),
+                    location_nm: Some(center),
+                    affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
+                    quick_action: Some(pcb_drc::PreflightQuickAction::OpenDefineOutline),
+                },
+                pcb_drc::PreflightFinding {
                     rule_id: pcb_drc::PreflightRuleId::PF012PaintedPadsDetected,
                     severity: PreflightSeverity::Info,
                     title: format!("Painted (stroked) pads detected ({top_name})"),
@@ -597,9 +611,9 @@ impl GerberKitApp {
                     }),
                 },
             ],
-            checks_run: 20,
+            checks_run: 24,
             error_count: 1,
-            warning_count: 1,
+            warning_count: 2,
             info_count: 1,
         };
         self.preflight_report = Some(report);
@@ -619,5 +633,98 @@ impl GerberKitApp {
         }
         self.preflight_selected_row = None;
         self.diagnostics_open = false;
+    }
+
+    pub(crate) fn capture_open_define_outline(
+        &mut self,
+        mode: crate::outline_tool::OutlineSubMode,
+    ) {
+        self.left_drawer_open = true;
+        self.left_tab = LeftTab::Layers;
+        self.input_mode = InputMode::DefineOutline;
+        self.outline_tool.reset_transient();
+        self.outline_tool.mode = mode;
+        self.outline_tool.target = crate::outline_tool::OutlineTarget::Outer;
+
+        let Some(board) = self.board.clone() else {
+            return;
+        };
+        let env = Self::profile_or_board_bbox(&board).unwrap_or(pcb_ir::BBoxNm {
+            min: PointNm::ZERO,
+            max: PointNm::new(50_000_000, 30_000_000),
+        });
+        let w = env.max.x - env.min.x;
+        let h = env.max.y - env.min.y;
+
+        match mode {
+            crate::outline_tool::OutlineSubMode::PickLoop => {
+                if let Some(prof) = board.profile.as_ref() {
+                    let layer_name = match &prof.source {
+                        pcb_ir::ProfileSource::Auto {
+                            layer_name: Some(n),
+                        }
+                        | pcb_ir::ProfileSource::Guessed { layer_name: n }
+                        | pcb_ir::ProfileSource::UserPicked {
+                            layer_name: Some(n),
+                        } => n.clone(),
+                        _ => "Outline".to_owned(),
+                    };
+                    self.outline_tool.hovered_loop = Some(crate::outline_tool::HoveredLoop {
+                        layer_name,
+                        contour: prof.outer.clone(),
+                        width_nm: w,
+                        height_nm: h,
+                        seg_count: prof.outer.segments.len(),
+                        anchor_world: PointNm::new(env.min.x + w / 2, env.max.y),
+                    });
+                }
+            }
+            crate::outline_tool::OutlineSubMode::FromLines => {
+                let target_li = board
+                    .layers
+                    .iter()
+                    .position(|l| {
+                        matches!(
+                            l.role,
+                            pcb_ir::LayerRole::Outline { .. } | pcb_ir::LayerRole::Copper { .. }
+                        ) && l.primitives.iter().any(|p| {
+                            matches!(
+                                p.kind,
+                                pcb_ir::PrimitiveKind::TraceSegment { .. }
+                                    | pcb_ir::PrimitiveKind::TraceArc { .. }
+                            )
+                        })
+                    })
+                    .unwrap_or(0);
+                if let Some(layer) = board.layers.get(target_li) {
+                    let mut picked: Vec<(usize, usize)> = layer
+                        .primitives
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, p)| {
+                            matches!(
+                                p.kind,
+                                pcb_ir::PrimitiveKind::TraceSegment { .. }
+                                    | pcb_ir::PrimitiveKind::TraceArc { .. }
+                            )
+                        })
+                        .take(12)
+                        .map(|(pi, _)| (target_li, pi))
+                        .collect();
+                    if picked.len() >= 2 && matches!(layer.role, pcb_ir::LayerRole::Outline { .. })
+                    {
+                        picked.pop(); // leave one open gap so Close Gap button & amber markers show
+                    }
+                    self.outline_tool.selected_prims = picked;
+                    self.outline_tool.recompute_from_lines(&board);
+                }
+            }
+            crate::outline_tool::OutlineSubMode::DrawRect => {
+                self.outline_tool.rect_corner1 =
+                    Some(PointNm::new(env.min.x + w / 6, env.min.y + h / 6));
+                self.cursor_world_nm =
+                    PointNm::new(env.min.x + (w * 5) / 6, env.min.y + (h * 5) / 6);
+            }
+        }
     }
 }

@@ -243,6 +243,10 @@ pub struct GkProject {
     pub diff: Option<ProjectDiffConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drc: Option<ProjectDrcConfig>,
+    #[serde(default = "default_true")]
+    pub show_board_profile: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_profile: Option<pcb_ir::SavedBoardProfile>,
 }
 
 /// Persisted Revision Diff session configuration stored in `[diff]` of `.gkproj`.
@@ -373,6 +377,8 @@ impl GkProject {
             layers,
             diff: None,
             drc: None,
+            show_board_profile: true,
+            board_profile: None,
         }
     }
 
@@ -751,6 +757,8 @@ color_rgb = [220, 68, 55]
             }],
             diff: Some(ProjectDiffConfig::default()),
             drc: None,
+            show_board_profile: true,
+            board_profile: None,
         };
         let toml_text = proj.to_toml_string().unwrap();
         let decoded = GkProject::from_toml_str(&toml_text).unwrap();
@@ -827,6 +835,8 @@ color_rgb = [220, 68, 55]
                 custom_deck: None,
                 waivers_path: None,
             }),
+            show_board_profile: true,
+            board_profile: None,
         };
         let toml_text = proj.to_toml_string().unwrap();
         assert!(toml_text.contains("[drc]"));
@@ -857,6 +867,8 @@ color_rgb = [220, 68, 55]
                 custom_deck: Some(deck),
                 waivers_path: Some("pcb-drc-waivers.toml".into()),
             }),
+            show_board_profile: true,
+            board_profile: None,
         };
         let toml_text = proj.to_toml_string().unwrap();
         assert!(toml_text.contains("waivers_path = \"pcb-drc-waivers.toml\""));
@@ -899,6 +911,8 @@ color_rgb = [220, 68, 55]
                 ],
             }),
             drc: None,
+            show_board_profile: true,
+            board_profile: None,
         };
 
         let toml_text = proj.to_toml_string().expect("serialize diff gkproj");
@@ -928,5 +942,103 @@ user_datum_nm = [0, 0]
 "#;
         let decoded = GkProject::from_toml_str(legacy).unwrap();
         assert!(decoded.drc.is_none());
+        assert!(decoded.show_board_profile);
+        assert!(decoded.board_profile.is_none());
+    }
+
+    #[test]
+    fn gkproj_board_profile_override_and_none_roundtrip() {
+        use pcb_ir::{BoardProfile, Contour, ContourSegment, ProfileSource, SavedBoardProfile};
+
+        let outer = Contour {
+            segments: vec![
+                ContourSegment::Line {
+                    start: PointNm::new(0, 0),
+                    end: PointNm::new(50_000_000, 0),
+                },
+                ContourSegment::Line {
+                    start: PointNm::new(50_000_000, 0),
+                    end: PointNm::new(50_000_000, 40_000_000),
+                },
+                ContourSegment::Line {
+                    start: PointNm::new(50_000_000, 40_000_000),
+                    end: PointNm::new(0, 40_000_000),
+                },
+                ContourSegment::Line {
+                    start: PointNm::new(0, 40_000_000),
+                    end: PointNm::new(0, 0),
+                },
+            ],
+        };
+        let cutout = Contour {
+            segments: vec![
+                ContourSegment::Line {
+                    start: PointNm::new(10_000_000, 10_000_000),
+                    end: PointNm::new(20_000_000, 10_000_000),
+                },
+                ContourSegment::Line {
+                    start: PointNm::new(20_000_000, 10_000_000),
+                    end: PointNm::new(20_000_000, 20_000_000),
+                },
+                ContourSegment::Line {
+                    start: PointNm::new(20_000_000, 20_000_000),
+                    end: PointNm::new(10_000_000, 10_000_000),
+                },
+            ],
+        };
+        let profile = BoardProfile {
+            outer: outer.clone(),
+            cutouts: vec![cutout.clone()],
+            is_closed: true,
+            source: ProfileSource::UserDrawn,
+        };
+
+        let proj_drawn = GkProject {
+            schema_version: GKPROJ_SCHEMA_VERSION,
+            board_name: "profile-drawn".into(),
+            render_mode: ProjectRenderMode::CamXRay,
+            origin_mode: ProjectOriginMode::GerberZero,
+            user_datum_nm: [0, 0],
+            external_tool_table: None,
+            source_roots: Vec::new(),
+            excluded_files: Vec::new(),
+            display_unit: None,
+            realistic_style: None,
+            layers: Vec::new(),
+            diff: None,
+            drc: None,
+            show_board_profile: false,
+            board_profile: Some(SavedBoardProfile::from_profile(Some(&profile))),
+        };
+        let toml_drawn = proj_drawn.to_toml_string().unwrap();
+        assert!(toml_drawn.contains("[board_profile]"));
+        assert!(toml_drawn.contains("show_board_profile = false"));
+        let decoded_drawn = GkProject::from_toml_str(&toml_drawn).unwrap();
+        assert_eq!(decoded_drawn, proj_drawn);
+        let restored = decoded_drawn
+            .board_profile
+            .unwrap()
+            .to_board_profile()
+            .expect("restored profile");
+        assert_eq!(restored.outer, outer);
+        assert_eq!(restored.cutouts, vec![cutout]);
+        assert_eq!(restored.source, ProfileSource::UserDrawn);
+
+        let proj_none = GkProject {
+            show_board_profile: true,
+            board_profile: Some(SavedBoardProfile::from_profile(None)),
+            ..proj_drawn
+        };
+        let toml_none = proj_none.to_toml_string().unwrap();
+        assert!(toml_none.contains("override_none = true"));
+        let decoded_none = GkProject::from_toml_str(&toml_none).unwrap();
+        assert_eq!(decoded_none, proj_none);
+        assert!(
+            decoded_none
+                .board_profile
+                .unwrap()
+                .to_board_profile()
+                .is_none()
+        );
     }
 }

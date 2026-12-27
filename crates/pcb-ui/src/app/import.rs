@@ -556,6 +556,14 @@ impl GerberKitApp {
                 LayerPanelAction::RefdesConfigChanged => {
                     let _ = self.config.save();
                 }
+                LayerPanelAction::BoardProfileVisibilityToggled => {
+                    self.config.show_board_profile = self.show_board_profile;
+                    let _ = self.config.save();
+                    self.mark_project_dirty();
+                }
+                LayerPanelAction::EditBoardProfile => {
+                    self.enter_define_outline_mode();
+                }
                 LayerPanelAction::VisibilityToggled => {
                     self.solo_layer = None;
                     self.pre_solo_visibility.clear();

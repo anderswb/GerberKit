@@ -189,6 +189,7 @@ pub(crate) fn collect_side_mask_openings(
             arc_tol,
             ctx.cancel,
         )?;
+        let mut skipped = 0usize;
         for polygon in flattened {
             if polygon.outer.len() < 3 {
                 continue;
@@ -196,6 +197,11 @@ pub(crate) fn collect_side_mask_openings(
             let Some(bbox) = polygon_bbox(&polygon) else {
                 continue;
             };
+            if ctx.filter_outside_profile() && ctx.is_poly_completely_outside_outer(bbox, &polygon)
+            {
+                skipped += 1;
+                continue;
+            }
             openings.push(MaskOpening {
                 polygon,
                 bbox,
@@ -203,6 +209,7 @@ pub(crate) fn collect_side_mask_openings(
                 layer_name: layer.name.clone(),
             });
         }
+        ctx.record_excluded_outside_profile(skipped);
     }
 
     let tree = RTree::bulk_load(
@@ -471,6 +478,11 @@ fn collect_pad_stream(
                     continue;
                 };
                 if bbox.width() < MIN_PAD_DIM_NM || bbox.height() < MIN_PAD_DIM_NM {
+                    continue;
+                }
+                if ctx.filter_outside_profile()
+                    && ctx.is_poly_completely_outside_outer(bbox, &polygon)
+                {
                     continue;
                 }
                 let is_curved = match &ap.shape {

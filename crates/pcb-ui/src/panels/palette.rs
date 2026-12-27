@@ -18,6 +18,8 @@ pub enum PaletteAction {
     OpenSettings,
     OpenDrcRules,
     RunDrc,
+    DefineOutline,
+    ToggleBoardProfile,
     ToggleInputDevice,
     SelectNet(u32),
 }
@@ -144,6 +146,26 @@ pub fn show_command_palette(
                 && palette_row(ui, "Action", "Run DRC", Some("Ctrl+Shift+D"))
             {
                 action = Some(PaletteAction::RunDrc);
+            }
+            if board.is_some()
+                && !in_diff_mode
+                && (q_low.is_empty()
+                    || "outline".contains(&q_low)
+                    || "profile".contains(&q_low)
+                    || "board".contains(&q_low)
+                    || "define".contains(&q_low))
+                && palette_row(ui, "Action", "Define Board Outline…", None)
+            {
+                action = Some(PaletteAction::DefineOutline);
+            }
+            if (q_low.is_empty()
+                || "profile".contains(&q_low)
+                || "outline".contains(&q_low)
+                || "overlay".contains(&q_low)
+                || "toggle".contains(&q_low))
+                && palette_row(ui, "Action", "Toggle Board Profile Overlay", None)
+            {
+                action = Some(PaletteAction::ToggleBoardProfile);
             }
             if (q_low.is_empty()
                 || "trackpad".contains(&q_low)

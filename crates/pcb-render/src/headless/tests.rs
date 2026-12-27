@@ -31,6 +31,7 @@ fn synthetic_multilayer_board() -> Board {
         },
         cutouts: Vec::new(),
         is_closed: true,
+        source: Default::default(),
     });
 
     // Layer 0: semi-transparent red copper with angled trace crossing tile boundaries
@@ -556,6 +557,7 @@ fn board_export_bbox_prefers_arc_profile_and_skips_hidden_layers() {
         },
         cutouts: Vec::new(),
         is_closed: true,
+        source: Default::default(),
     });
     let mut big_layer = Layer::new(
         LayerId(0),

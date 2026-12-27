@@ -35,6 +35,7 @@ pub enum CapStyle {
 
 /// Exact segment inside a lossless contour or routed slot path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ContourSegment {
     Line {
         start: PointNm,

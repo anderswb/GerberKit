@@ -618,3 +618,101 @@ fn export_svg_produces_valid_vector_document_without_gpu() {
     assert!(trimmed_bot.contains("B_Cu"));
     assert!(!trimmed_bot.contains("F_Cu"));
 }
+
+#[test]
+fn check_inside_profile_scoping_and_profile_from_gkproj() {
+    let ws = TempWorkspace::new("profile_scoping");
+    let board_dir = ws.path().join("board_ext");
+    write_synthetic_board(&board_dir, SyntheticBoardOpts::default());
+
+    // Append an exterior copper clearance violation at X = 25..27 mm (outside the 20x20 mm outline).
+    // Two 0.250 mm traces at Y = 5.000 mm and Y = 5.320 mm -> 0.070 mm gap (< 0.150 mm default -> DRC001).
+    let f_cu_path = board_dir.join("F_Cu.gtl");
+    let mut f_cu = fs::read_to_string(&f_cu_path).expect("read F_Cu");
+    f_cu = f_cu.replace(
+        "M02*\n",
+        "D11*\nG01*\nX25000000Y5000000D02*\nX27000000Y5000000D01*\nX25000000Y5320000D02*\nX27000000Y5320000D01*\nM02*\n",
+    );
+    fs::write(&f_cu_path, f_cu).expect("write F_Cu with exterior violation");
+
+    let board_str = board_dir.to_str().unwrap();
+
+    // 1. Default check: scoped inside 20x20 mm profile -> exterior DRC001 ignored, exit 0
+    let out_default = run_pcb_cli(&["check", board_str, "--format", "json"]);
+    assert_eq!(
+        out_default.status.code(),
+        Some(0),
+        "expected pass with exterior violation filtered, stderr: {}",
+        String::from_utf8_lossy(&out_default.stderr)
+    );
+    let default_json: Value =
+        serde_json::from_slice(&out_default.stdout).expect("parse default check JSON");
+    assert_eq!(default_json["passed"], Value::Bool(true));
+    assert_eq!(default_json["drc_filtered_to_profile"], Value::Bool(true));
+    assert!(
+        default_json["profile_source"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "expected profile_source in JSON: {default_json}"
+    );
+    assert_eq!(default_json["totals"]["active_errors"], Value::from(0));
+
+    // Markdown output should surface profile source and inside-profile DRC scope
+    let out_md = run_pcb_cli(&["check", board_str, "--format", "markdown"]);
+    assert_eq!(out_md.status.code(), Some(0));
+    let md_str = String::from_utf8_lossy(&out_md.stdout);
+    assert!(md_str.contains("**Board Profile:**"));
+    assert!(md_str.contains("DRC scoped inside profile"));
+
+    // 2. --include-outside-profile: exterior DRC001 caught -> exit 1
+    let out_include = run_pcb_cli(&[
+        "check",
+        board_str,
+        "--include-outside-profile",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(out_include.status.code(), Some(1));
+    let include_json: Value =
+        serde_json::from_slice(&out_include.stdout).expect("parse include-outside JSON");
+    assert_eq!(include_json["passed"], Value::Bool(false));
+    assert_eq!(include_json["drc_filtered_to_profile"], Value::Bool(false));
+    assert!(include_json["totals"]["active_errors"].as_u64().unwrap() > 0);
+
+    // 3. --profile-from <file.gkproj>: override with a 30x20 mm user_drawn profile that
+    // encompasses X = 25..27 mm, so DRC001 is caught even without --include-outside-profile.
+    let gkproj_path = ws.path().join("custom.gkproj");
+    let gkproj_toml = r#"
+[board_profile]
+source = { kind = "user_drawn" }
+outer = [
+  { kind = "line", start = [0, 0], end = [30000000, 0] },
+  { kind = "line", start = [30000000, 0], end = [30000000, 20000000] },
+  { kind = "line", start = [30000000, 20000000], end = [0, 20000000] },
+  { kind = "line", start = [0, 20000000], end = [0, 0] },
+]
+"#;
+    fs::write(&gkproj_path, gkproj_toml).expect("write .gkproj");
+
+    let out_override = run_pcb_cli(&[
+        "check",
+        board_str,
+        "--profile-from",
+        gkproj_path.to_str().unwrap(),
+        "--format",
+        "json",
+    ]);
+    assert_eq!(out_override.status.code(), Some(1));
+    let override_json: Value =
+        serde_json::from_slice(&out_override.stdout).expect("parse override JSON");
+    assert_eq!(override_json["passed"], Value::Bool(false));
+    assert_eq!(override_json["drc_filtered_to_profile"], Value::Bool(true));
+    let src = override_json["profile_source"]
+        .as_str()
+        .expect("profile_source string");
+    assert!(
+        src.to_lowercase().contains("drawn") || src.to_lowercase().contains("user"),
+        "expected user-drawn profile_source, got '{src}'"
+    );
+    assert!(override_json["totals"]["active_errors"].as_u64().unwrap() > 0);
+}

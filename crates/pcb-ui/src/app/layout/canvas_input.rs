@@ -6,10 +6,12 @@ use pcb_ir::PointNm;
 
 use crate::config::{InputDeviceMode, PanMode};
 use crate::diff_mode::{DiffUiAction, SnapAlignState};
+use crate::outline_tool::OutlineSubMode;
 use crate::panels::ActiveSelection;
 use crate::viewport::screen_to_world;
 
 use super::{GerberKitApp, RoamTrigger, RulerMode, shortcuts};
+use crate::app::InputMode;
 
 impl GerberKitApp {
     pub(super) fn handle_canvas_input(
@@ -108,7 +110,9 @@ impl GerberKitApp {
                     }
                     SnapAlignState::Off => None,
                 };
-            } else if self.ruler_mode == RulerMode::PointToPoint
+            } else if (self.ruler_mode == RulerMode::PointToPoint
+                || (self.input_mode == InputMode::DefineOutline
+                    && self.outline_tool.mode == OutlineSubMode::DrawRect))
                 && self.config.viewport.magnetic_snap
                 && let Some(board) = &self.board
             {
@@ -122,6 +126,21 @@ impl GerberKitApp {
                 );
             } else {
                 self.active_snap = None;
+            }
+
+            if self.input_mode == InputMode::DefineOutline
+                && self.outline_tool.mode == OutlineSubMode::PickLoop
+                && let Some(board) = &self.board
+            {
+                self.outline_tool.update_hover(
+                    board,
+                    self.board_gen,
+                    &self.layer_revs,
+                    &self.layer_displays,
+                    self.active_layer_idx,
+                    world_pt,
+                    self.camera.nm_per_pixel,
+                );
             }
         }
 
@@ -212,7 +231,11 @@ impl GerberKitApp {
 
         // Marquee (Box) Multi-Select via Shift + Left-Drag (§6.5, #74)
         let shift_held = ctx.input(|i| i.modifiers.shift);
+        let allow_marquee = self.input_mode == InputMode::Normal
+            || (self.input_mode == InputMode::DefineOutline
+                && self.outline_tool.mode == OutlineSubMode::FromLines);
         if !self.roam_pan.active
+            && allow_marquee
             && self.ruler_mode == RulerMode::Off
             && self.diff_session.is_none()
             && !self.two_object_align.active
@@ -252,7 +275,17 @@ impl GerberKitApp {
                             }
                         }
                     }
-                    if selected.len() == 1 {
+                    if self.input_mode == InputMode::DefineOutline
+                        && self.outline_tool.mode == OutlineSubMode::FromLines
+                    {
+                        let ctrl_held = ctx.input(|i| i.modifiers.command);
+                        let board_clone = std::sync::Arc::clone(board);
+                        self.outline_tool.handle_from_lines_marquee(
+                            &board_clone,
+                            selected,
+                            ctrl_held,
+                        );
+                    } else if selected.len() == 1 {
                         let (li, pi) = selected[0];
                         self.overlap_stack = selected;
                         self.overlap_index = 0;
@@ -321,7 +354,37 @@ impl GerberKitApp {
             };
 
             if !handled_snap_align {
-                if self.picking_custom_datum {
+                if self.input_mode == InputMode::DefineOutline {
+                    match self.outline_tool.mode {
+                        OutlineSubMode::PickLoop => {
+                            let act = self.board.as_ref().and_then(|b| {
+                                self.outline_tool
+                                    .handle_pick_loop_click(b, world_pt, shift_held)
+                            });
+                            if let Some(a) = act {
+                                self.apply_outline_tool_action(a);
+                            }
+                        }
+                        OutlineSubMode::FromLines => {
+                            let hits = self.hit_test_all_visible(world_pt);
+                            let ctrl_held = ctx.input(|i| i.modifiers.command);
+                            if let Some(b) = self.board.as_ref().map(std::sync::Arc::clone) {
+                                self.outline_tool
+                                    .handle_from_lines_click(&b, &hits, ctrl_held);
+                            }
+                        }
+                        OutlineSubMode::DrawRect => {
+                            let pt = self.active_snap.map_or(world_pt, |s| s.point);
+                            let act = self
+                                .board
+                                .as_ref()
+                                .and_then(|b| self.outline_tool.handle_draw_rect_click(b, pt));
+                            if let Some(a) = act {
+                                self.apply_outline_tool_action(a);
+                            }
+                        }
+                    }
+                } else if self.picking_custom_datum {
                     let pt = self.active_snap.map_or(world_pt, |s| s.point);
                     self.user_datum_nm = pt;
                     self.project_origin_mode = crate::project::ProjectOriginMode::UserDatum;

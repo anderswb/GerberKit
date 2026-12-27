@@ -338,6 +338,7 @@ impl GerberKitApp {
                     let waived_n = report.waived_count;
                     self.drc_report = Some(report);
                     self.drc_stale = false;
+                    self.drc_profile_stale = false;
                     if let ActiveSelection::DrcViolation(i) = self.active_selection
                         && i >= viol_len
                     {
@@ -384,6 +385,7 @@ impl GerberKitApp {
         self.cancel_drc_run();
         self.drc_report = None;
         self.drc_stale = false;
+        self.drc_profile_stale = false;
         if matches!(self.active_selection, ActiveSelection::DrcViolation(_)) {
             self.active_selection = ActiveSelection::None;
         }
@@ -652,6 +654,8 @@ mod tests {
             info_count: 0,
             waived_count: 0,
             elapsed_ms: 4,
+            excluded_outside_profile: false,
+            excluded_outside_profile_count: 0,
         };
         report.recompute_counts();
         report

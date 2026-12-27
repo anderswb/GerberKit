@@ -3,9 +3,10 @@
 use egui::Key;
 
 use crate::diff_mode::SnapAlignState;
+use crate::outline_tool::OutlineSubMode;
 use crate::session::PendingBoardAction;
 
-use super::{GerberKitApp, RulerMode};
+use super::{GerberKitApp, InputMode, RulerMode};
 
 impl GerberKitApp {
     pub(super) fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -177,6 +178,16 @@ impl GerberKitApp {
             {
                 session.snap_align = SnapAlignState::Off;
                 self.show_toast("2-Point Snap Alignment cancelled");
+                return;
+            }
+            if self.input_mode == InputMode::DefineOutline {
+                if self.outline_tool.mode == OutlineSubMode::DrawRect
+                    && self.outline_tool.rect_corner1.is_some()
+                {
+                    self.outline_tool.rect_corner1 = None;
+                } else {
+                    self.exit_define_outline_mode();
+                }
                 return;
             }
             if self.picking_custom_datum {

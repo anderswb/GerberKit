@@ -28,7 +28,7 @@ impl PreflightSeverity {
     }
 }
 
-/// Stable rule identifier for CAM Intake Pre-Flight checks (`PF001`–`PF023`).
+/// Stable rule identifier for CAM Intake Pre-Flight checks (`PF001`–`PF024`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum PreflightRuleId {
     PF001MissingOutline,
@@ -54,11 +54,12 @@ pub enum PreflightRuleId {
     PF021NetlistOpen,
     PF022NetlistShort,
     PF023UnmatchedNetlistPad,
+    PF024GuessedOutline,
 }
 
 impl PreflightRuleId {
-    /// All 23 canonical Pre-Flight rules in order (`PF001`–`PF023`).
-    pub const ALL: [Self; 23] = [
+    /// All 24 canonical Pre-Flight rules in order (`PF001`–`PF024`).
+    pub const ALL: [Self; 24] = [
         Self::PF001MissingOutline,
         Self::PF002UnclosedOutline,
         Self::PF003DrillRegistrationMismatch,
@@ -82,6 +83,7 @@ impl PreflightRuleId {
         Self::PF021NetlistOpen,
         Self::PF022NetlistShort,
         Self::PF023UnmatchedNetlistPad,
+        Self::PF024GuessedOutline,
     ];
 
     /// Canonical short rule code (e.g. `"PF003"`).
@@ -110,6 +112,7 @@ impl PreflightRuleId {
             Self::PF021NetlistOpen => "PF021",
             Self::PF022NetlistShort => "PF022",
             Self::PF023UnmatchedNetlistPad => "PF023",
+            Self::PF024GuessedOutline => "PF024",
         }
     }
 
@@ -139,6 +142,7 @@ impl PreflightRuleId {
             Self::PF021NetlistOpen => "Netlist open (disconnected net)",
             Self::PF022NetlistShort => "Netlist short (bridged nets)",
             Self::PF023UnmatchedNetlistPad => "Unmatched netlist pad",
+            Self::PF024GuessedOutline => "Board outline verified",
         }
     }
 
@@ -208,6 +212,9 @@ impl PreflightRuleId {
                 "Copper physically connects two or more nets that should be separate."
             }
             Self::PF023UnmatchedNetlistPad => "A netlist pad does not land on any copper feature.",
+            Self::PF024GuessedOutline => {
+                "No dedicated outline layer was found; the board outline was guessed from another layer."
+            }
         }
     }
 
@@ -283,6 +290,9 @@ impl PreflightRuleId {
             Self::PF023UnmatchedNetlistPad => {
                 "A pad with no copper underneath suggests missing copper, a stale netlist, or a registration offset."
             }
+            Self::PF024GuessedOutline => {
+                "Heuristic outline detection may not match the intended routing perimeter; verify or override before fabrication."
+            }
         }
     }
 }
@@ -294,6 +304,10 @@ pub enum PreflightQuickAction {
     OpenExcellonFormatOverride { layer_idx: usize },
     /// Expand and focus `layer_idx` in the Layers panel.
     FocusLayer { layer_idx: usize },
+    /// Open the interactive Define Board Outline tool.
+    OpenDefineOutline,
+    /// Promote a heuristically guessed board outline to a confirmed user outline.
+    ConfirmGuessedOutline,
 }
 
 /// Single diagnostic finding emitted by [`super::run_preflight`].

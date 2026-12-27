@@ -55,6 +55,13 @@ pub(crate) enum LeftTab {
     Nets,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum InputMode {
+    #[default]
+    Normal,
+    DefineOutline,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RulerMode {
     Off,
@@ -236,11 +243,18 @@ pub struct GerberKitApp {
     drc_dialog: DrcRulesDialog,
     drc_report: Option<DrcReport>,
     drc_stale: bool,
+    pub(crate) drc_profile_stale: bool,
     drc_filter: DrcFilterState,
     drc_run: Option<DrcRunState>,
     drc_waivers: DrcWaiverFile,
     drc_waivers_path: Option<PathBuf>,
     drc_waivers_dirty: bool,
+
+    // Board Profile overlay & interactive DefineOutline tool
+    pub show_board_profile: bool,
+    pub(crate) profile_override_none: bool,
+    pub(crate) input_mode: InputMode,
+    pub(crate) outline_tool: crate::outline_tool::OutlineToolState,
 }
 
 impl GerberKitApp {
@@ -282,6 +296,7 @@ impl GerberKitApp {
             startup_warnings.push(w);
         }
 
+        let show_board_profile = config.show_board_profile;
         let initial_render_mode = config.appearance.default_render_mode.to_render_mode();
         let initial_realistic_style = config.appearance.to_realistic_style();
         let welcome_modal_open = config.show_welcome_on_startup;
@@ -407,11 +422,16 @@ impl GerberKitApp {
             drc_dialog: DrcRulesDialog::new(),
             drc_report: None,
             drc_stale: false,
+            drc_profile_stale: false,
             drc_filter: DrcFilterState::default(),
             drc_run: None,
             drc_waivers: DrcWaiverFile::new(),
             drc_waivers_path: None,
             drc_waivers_dirty: false,
+            show_board_profile,
+            profile_override_none: false,
+            input_mode: InputMode::Normal,
+            outline_tool: crate::outline_tool::OutlineToolState::default(),
         }
     }
 

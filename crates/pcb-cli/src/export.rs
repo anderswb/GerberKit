@@ -12,7 +12,7 @@ use pcb_render::{
 };
 
 use crate::cli::{ExportArgs, ExportBg, ExportFormat, ExportMode, ExportSide};
-use crate::{CliError, EXIT_PASS, load_board, write_output};
+use crate::{CliError, EXIT_PASS, apply_profile_override, load_board, write_output};
 
 const DEFAULT_EXPORT_DPI: u32 = 300;
 const DEFAULT_MARGIN_MM: f64 = 1.0;
@@ -27,7 +27,10 @@ pub fn run_export(args: &ExportArgs) -> Result<u8, CliError> {
         )));
     }
 
-    let board = load_board(&args.input)?;
+    let mut board = load_board(&args.input)?;
+    if let Some(ref profile_path) = args.profile_from {
+        apply_profile_override(&mut board, profile_path)?;
+    }
     let background = map_background(args.bg);
     let flipped_x = args.side == ExportSide::Bottom;
     let layer_displays = displays_for_side(&board, args.side, args.mode);

@@ -86,6 +86,8 @@ fn zip_archive_session_roundtrip_and_excluded_files() {
         }],
         diff: None,
         drc: None,
+        show_board_profile: true,
+        board_profile: None,
     };
     proj.save_to_file(&proj_path).unwrap();
 
@@ -153,6 +155,8 @@ fn changed_source_emits_warning_and_preserves_overrides() {
         }],
         diff: None,
         drc: None,
+        show_board_profile: true,
+        board_profile: None,
     };
     proj.save_to_file(&proj_path).unwrap();
 

@@ -764,7 +764,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                     filename: "27_drawer_preflight_checklist.png",
                     section: "Side & Bottom Panels",
                     title: "Pre-Flight Audit Checklist",
-                    description: "Expanded Pre-Flight Audit pass/fail checklist displaying all 20 CAM intake checks.",
+                    description: "Expanded Pre-Flight Audit pass/fail checklist displaying all 24 CAM intake checks.",
                 },
                 3,
             )?;
@@ -1036,6 +1036,41 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 },
                 3,
             )?;
+            app.capture_close_all_modals();
+
+            for (mode, filename, title, description) in [
+                (
+                    crate::outline_tool::OutlineSubMode::PickLoop,
+                    "57_define_outline_pick_loop.png",
+                    "Define Board Outline — Pick Loop",
+                    "Board Profile overlay and interactive Pick Loop toolbar with hovered closed-loop highlight.",
+                ),
+                (
+                    crate::outline_tool::OutlineSubMode::FromLines,
+                    "58_define_outline_from_lines.png",
+                    "Define Board Outline — From Lines",
+                    "From Lines mode with Chain Connected, snap tolerance, and live closed/gap preview.",
+                ),
+                (
+                    crate::outline_tool::OutlineSubMode::DrawRect,
+                    "59_define_outline_draw_rect.png",
+                    "Define Board Outline — Draw Rect",
+                    "2-click Draw Rect mode showing live dashed rectangle preview and W×H readout.",
+                ),
+            ] {
+                app.capture_open_define_outline(mode);
+                save(
+                    &mut ctx,
+                    &mut app,
+                    CaptureEntry {
+                        filename,
+                        section: "Overlays & Modes",
+                        title,
+                        description,
+                    },
+                    3,
+                )?;
+            }
             app.capture_close_all_modals();
 
             // Top Menu Bar — Every Dropdown Menu Open

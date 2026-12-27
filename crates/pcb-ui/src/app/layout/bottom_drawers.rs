@@ -224,6 +224,7 @@ impl GerberKitApp {
                                 self.drc_report.as_ref(),
                                 prog,
                                 self.drc_stale,
+                                self.drc_profile_stale,
                                 &self.drc_filter,
                                 selected_idx,
                                 &self.config.units,

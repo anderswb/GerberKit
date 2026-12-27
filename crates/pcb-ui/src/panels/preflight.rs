@@ -42,6 +42,8 @@ pub(crate) enum PreflightUiAction {
     SoloLayer {
         layer_idx: usize,
     },
+    OpenDefineOutline,
+    ConfirmGuessedOutline,
     OpenDrawerOnPreFlight,
     DismissBanner,
 }
@@ -927,6 +929,45 @@ fn show_finding_detail_card(
                                         *action = Some(PreflightUiAction::FocusLayer {
                                             layer_idx: *layer_idx,
                                         });
+                                    }
+                                }
+                                PreflightQuickAction::OpenDefineOutline => {
+                                    let label = if finding.rule_id
+                                        == PreflightRuleId::PF024GuessedOutline
+                                    {
+                                        "Edit Outline…"
+                                    } else {
+                                        "Define Board Outline…"
+                                    };
+                                    if ui
+                                        .button(label)
+                                        .on_hover_text(
+                                            "Open the interactive Define Board Outline tool",
+                                        )
+                                        .clicked()
+                                    {
+                                        *action = Some(PreflightUiAction::OpenDefineOutline);
+                                    }
+                                    if finding.rule_id == PreflightRuleId::PF024GuessedOutline
+                                        && ui
+                                            .button("Confirm Outline")
+                                            .on_hover_text(
+                                                "Accept the guessed board outline as confirmed",
+                                            )
+                                            .clicked()
+                                    {
+                                        *action = Some(PreflightUiAction::ConfirmGuessedOutline);
+                                    }
+                                }
+                                PreflightQuickAction::ConfirmGuessedOutline => {
+                                    if ui
+                                        .button("Confirm Outline")
+                                        .on_hover_text(
+                                            "Accept the guessed board outline as confirmed",
+                                        )
+                                        .clicked()
+                                    {
+                                        *action = Some(PreflightUiAction::ConfirmGuessedOutline);
                                     }
                                 }
                             }

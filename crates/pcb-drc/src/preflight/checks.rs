@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use pcb_geom::{LayerSpatialIndex, RENDER_ARC_TOL_NM, linearize_contour, ring_signed_area2_i128};
 use pcb_ir::{
     BBoxNm, Board, BoardProfile, CopperSide, FilePolarity, Layer, LayerRole, MM_NM, PointNm,
-    Polarity, PrimitiveKind, Side, WarningCategory, WarningSeverity,
+    Polarity, PrimitiveKind, ProfileSource, Side, WarningCategory, WarningSeverity,
 };
 use rayon::prelude::*;
 
@@ -63,7 +63,27 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
             location_nm: None,
             affected_features: Vec::new(),
             physical_nets: Vec::new(),
-            quick_action: None,
+            quick_action: Some(PreflightQuickAction::OpenDefineOutline),
+        });
+    }
+
+    // PF024: Guessed Board Outline
+    if let Some(p) = &board.profile
+        && let ProfileSource::Guessed { layer_name } = &p.source
+    {
+        findings.push(PreflightFinding {
+            rule_id: PreflightRuleId::PF024GuessedOutline,
+            severity: PreflightSeverity::Warning,
+            title: format!("Board outline guessed from {layer_name}"),
+            detail: format!(
+                "Board outline was guessed from {layer_name} — verify or override before fabrication."
+            ),
+            layer_idx: None,
+            file: None,
+            location_nm: None,
+            affected_features: Vec::new(),
+            physical_nets: Vec::new(),
+            quick_action: Some(PreflightQuickAction::OpenDefineOutline),
         });
     }
 

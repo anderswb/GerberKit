@@ -16,3 +16,6 @@ workspace = true
 [dependencies]
 serde.workspace = true
 smallvec.workspace = true
+
+[dev-dependencies]
+toml.workspace = true

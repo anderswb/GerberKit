@@ -105,6 +105,7 @@ impl GerberKitApp {
                                 &mut self.layers_compact_badges,
                                 &mut self.config.viewport.show_refdes_labels,
                                 &mut self.component_refdes_visible,
+                                &mut self.show_board_profile,
                                 &self.config.units,
                             );
                         } else {

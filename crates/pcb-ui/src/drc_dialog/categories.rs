@@ -351,6 +351,20 @@ fn show_options_section(ui: &mut Ui, options: &mut DrcRunOptions, unit: DisplayU
                 .color(secondary),
             );
         });
+        ui.add_space(6.0);
+        ui.checkbox(
+            &mut options.check_outside_profile,
+            "Check features outside board outline",
+        );
+        ui.indent("opt_outside_profile_desc", |ui| {
+            ui.label(
+                RichText::new(
+                    "Include copper, silkscreen, and drill features outside the board outline (off by default to ignore fabrication coupons/borders)",
+                )
+                .small()
+                .color(secondary),
+            );
+        });
     });
 
     rule_card(ui, |ui| {

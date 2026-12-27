@@ -70,6 +70,14 @@ pub struct CheckArgs {
     /// Skip Geometric DRC checks (`DRC001`–`DRC054`).
     #[arg(long)]
     pub no_drc: bool,
+
+    /// Include features outside the detected or overridden board profile during Geometric DRC.
+    #[arg(long)]
+    pub include_outside_profile: bool,
+
+    /// Override the board profile from a `.gkproj` file's `[board_profile]` section.
+    #[arg(long, value_name = "PATH")]
+    pub profile_from: Option<PathBuf>,
 }
 
 /// Arguments for `pcb-cli diff <OLD> <NEW>`.
@@ -98,6 +106,10 @@ pub struct DiffArgs {
     /// Exit with code `1` if any geometric, layer, polarity, profile, or drill change is detected.
     #[arg(long)]
     pub fail_on_changes: bool,
+
+    /// Override the board profile from a `.gkproj` file's `[board_profile]` section.
+    #[arg(long, value_name = "PATH")]
+    pub profile_from: Option<PathBuf>,
 }
 
 /// Arguments for `pcb-cli export <INPUT>...`.
@@ -134,6 +146,10 @@ pub struct ExportArgs {
     /// Background fill preset (`dark`, `light`, or `transparent`).
     #[arg(long, value_enum, default_value_t = ExportBg::Dark)]
     pub bg: ExportBg,
+
+    /// Override the board profile from a `.gkproj` file's `[board_profile]` section.
+    #[arg(long, value_name = "PATH")]
+    pub profile_from: Option<PathBuf>,
 }
 
 /// Report format for `pcb-cli check`.

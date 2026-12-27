@@ -1,9 +1,12 @@
 //! Precomputed board geometry context, spatial index envelope, and drill-span helpers.
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use pcb_geom::{flatten_layer, linearize_contour, polygon_bbox};
+use pcb_geom::{
+    flatten_layer, linearize_contour, point_in_polygon, point_in_ring, point_to_segment_dist_sq,
+    polygon_bbox, segments_intersect,
+};
 use pcb_ir::{
     BBoxNm, Board, CopperSide, LayerRole, LayerSpan, PhysicalNetId, PhysicalNetlist, PointNm,
     PolygonNm,
@@ -11,7 +14,7 @@ use pcb_ir::{
 use rayon::prelude::*;
 use rstar::{AABB, PointDistance, RTree, RTreeObject};
 
-use crate::drc::spatial::{bbox_to_aabb, compute_hole_bboxes};
+use crate::drc::spatial::{bbox_to_aabb, bboxes_overlap, compute_hole_bboxes, ring_to_bbox};
 use crate::drc::{DrcError, check_cancelled};
 use crate::rules::DrcRuleDeck;
 
@@ -92,8 +95,10 @@ pub(crate) struct DrcContext<'a> {
     pub cancel: &'a AtomicBool,
     pub copper_layers: Vec<PreparedCopperLayer>,
     pub outer_profile: Option<Vec<PointNm>>,
+    pub outer_bbox: Option<BBoxNm>,
     pub cutouts: Vec<Vec<PointNm>>,
     pub all_copper_indices: Vec<u16>,
+    pub excluded_outside_profile_count: AtomicUsize,
 }
 
 impl<'a> DrcContext<'a> {
@@ -101,6 +106,54 @@ impl<'a> DrcContext<'a> {
     #[inline]
     pub(crate) fn arc_tol_nm(&self) -> i64 {
         self.deck.options.arc_tolerance_nm.max(10)
+    }
+
+    /// Returns `true` when features completely outside `outer_profile` should be excluded.
+    #[inline]
+    pub(crate) fn filter_outside_profile(&self) -> bool {
+        !self.deck.options.check_outside_profile && self.outer_profile.is_some()
+    }
+
+    /// Increment the count of exterior features excluded by inside-profile scoping.
+    #[inline]
+    pub(crate) fn record_excluded_outside_profile(&self, count: usize) {
+        if count > 0 {
+            self.excluded_outside_profile_count
+                .fetch_add(count, Ordering::Relaxed);
+        }
+    }
+
+    /// Returns `true` iff `poly` lies completely outside `outer_profile` (does not intersect,
+    /// touch, straddle, or enclose `outer_profile`). Features inside internal cutouts return `false`.
+    pub(crate) fn is_poly_completely_outside_outer(&self, bbox: BBoxNm, poly: &PolygonNm) -> bool {
+        let (Some(outer), Some(outer_bbox)) = (self.outer_profile.as_deref(), self.outer_bbox)
+        else {
+            return false;
+        };
+        poly_completely_outside_ring(bbox, poly, outer, outer_bbox)
+    }
+
+    /// Returns `true` iff the closed disk `(center, radius_nm)` lies completely outside `outer_profile`.
+    pub(crate) fn is_disk_completely_outside_outer(&self, center: PointNm, radius_nm: i64) -> bool {
+        let (Some(outer), Some(outer_bbox)) = (self.outer_profile.as_deref(), self.outer_bbox)
+        else {
+            return false;
+        };
+        disk_completely_outside_ring(center, radius_nm, outer, outer_bbox)
+    }
+
+    /// Returns `true` iff the closed capsule `(start..=end, radius_nm)` lies completely outside `outer_profile`.
+    pub(crate) fn is_capsule_completely_outside_outer(
+        &self,
+        start: PointNm,
+        end: PointNm,
+        radius_nm: i64,
+    ) -> bool {
+        let (Some(outer), Some(outer_bbox)) = (self.outer_profile.as_deref(), self.outer_bbox)
+        else {
+            return false;
+        };
+        capsule_completely_outside_ring(start, end, radius_nm, outer, outer_bbox)
     }
 
     /// Resolve a [`PhysicalNetId`] to its display or logical net name when `physical_netlist` is present.
@@ -148,6 +201,17 @@ impl<'a> DrcContext<'a> {
         all_copper_indices.sort_unstable();
         all_copper_indices.dedup();
 
+        let outer_profile = board.profile.as_ref().and_then(|profile| {
+            if profile.outer.segments.is_empty() {
+                return None;
+            }
+            let ring = linearize_contour(&profile.outer, arc_tol);
+            (ring.len() >= 3).then_some(ring)
+        });
+        let outer_bbox = outer_profile.as_deref().and_then(ring_to_bbox);
+        let filter_outside = !deck.options.check_outside_profile && outer_profile.is_some();
+        let excluded_outside_profile_count = AtomicUsize::new(0);
+
         let copper_layers = if let Some(netlist) = physical_netlist {
             let mut by_layer: HashMap<usize, Vec<(usize, PhysicalNetId)>> = HashMap::new();
             for (island_idx, (isl, &net_id)) in netlist
@@ -161,18 +225,28 @@ impl<'a> DrcContext<'a> {
                     .or_default()
                     .push((island_idx, net_id));
             }
+            let outer_ref = outer_profile.as_deref();
+            let excluded_ref = &excluded_outside_profile_count;
             copper_meta
                 .into_par_iter()
                 .map(|(layer_idx, copper_layer_index, is_inner, name)| {
                     check_cancelled(cancel)?;
                     let mut polys = Vec::new();
                     let mut boxes = Vec::new();
+                    let mut skipped = 0usize;
                     if let Some(entries) = by_layer.get(&layer_idx) {
                         polys.reserve(entries.len());
                         boxes.reserve(entries.len());
                         for &(island_idx, net_id) in entries {
                             let isl = &netlist.islands[island_idx];
                             if isl.polygon.outer.len() < 3 {
+                                continue;
+                            }
+                            if filter_outside
+                                && let (Some(outer), Some(obb)) = (outer_ref, outer_bbox)
+                                && poly_completely_outside_ring(isl.bbox, &isl.polygon, outer, obb)
+                            {
+                                skipped += 1;
                                 continue;
                             }
                             let idx = polys.len();
@@ -188,6 +262,9 @@ impl<'a> DrcContext<'a> {
                             });
                         }
                     }
+                    if skipped > 0 {
+                        excluded_ref.fetch_add(skipped, Ordering::Relaxed);
+                    }
                     let tree = RTree::bulk_load(boxes);
                     Ok(PreparedCopperLayer {
                         layer_idx,
@@ -200,6 +277,8 @@ impl<'a> DrcContext<'a> {
                 })
                 .collect::<Result<Vec<_>, DrcError>>()?
         } else {
+            let outer_ref = outer_profile.as_deref();
+            let excluded_ref = &excluded_outside_profile_count;
             copper_meta
                 .into_par_iter()
                 .map(|(layer_idx, copper_layer_index, is_inner, name)| {
@@ -209,11 +288,19 @@ impl<'a> DrcContext<'a> {
                         flatten_layer(layer, board.profile.as_ref(), board.bbox, arc_tol, cancel)?;
                     let mut polys = Vec::with_capacity(flattened.len());
                     let mut boxes = Vec::with_capacity(flattened.len());
+                    let mut skipped = 0usize;
                     for polygon in flattened {
                         let Some(bbox) = polygon_bbox(&polygon) else {
                             continue;
                         };
                         if polygon.outer.len() < 3 {
+                            continue;
+                        }
+                        if filter_outside
+                            && let (Some(outer), Some(obb)) = (outer_ref, outer_bbox)
+                            && poly_completely_outside_ring(bbox, &polygon, outer, obb)
+                        {
+                            skipped += 1;
                             continue;
                         }
                         let idx = polys.len();
@@ -228,6 +315,9 @@ impl<'a> DrcContext<'a> {
                             idx,
                         });
                     }
+                    if skipped > 0 {
+                        excluded_ref.fetch_add(skipped, Ordering::Relaxed);
+                    }
                     let tree = RTree::bulk_load(boxes);
                     Ok(PreparedCopperLayer {
                         layer_idx,
@@ -240,14 +330,6 @@ impl<'a> DrcContext<'a> {
                 })
                 .collect::<Result<Vec<_>, DrcError>>()?
         };
-
-        let outer_profile = board.profile.as_ref().and_then(|profile| {
-            if profile.outer.segments.is_empty() {
-                return None;
-            }
-            let ring = linearize_contour(&profile.outer, arc_tol);
-            (ring.len() >= 3).then_some(ring)
-        });
 
         let cutouts: Vec<Vec<PointNm>> = board
             .profile
@@ -269,10 +351,125 @@ impl<'a> DrcContext<'a> {
             cancel,
             copper_layers,
             outer_profile,
+            outer_bbox,
             cutouts,
             all_copper_indices,
+            excluded_outside_profile_count,
         })
     }
+}
+
+fn poly_completely_outside_ring(
+    bbox: BBoxNm,
+    poly: &PolygonNm,
+    outer: &[PointNm],
+    outer_bbox: BBoxNm,
+) -> bool {
+    if !bboxes_overlap(bbox, outer_bbox) {
+        return true;
+    }
+    if poly.outer.len() < 3 || outer.len() < 3 {
+        return false;
+    }
+    if poly.outer.iter().any(|&p| point_in_ring(p, outer)) {
+        return false;
+    }
+    if outer.iter().any(|&p| point_in_polygon(p, poly)) {
+        return false;
+    }
+    let m = outer.len();
+    let n = poly.outer.len();
+    for i in 0..n {
+        let a0 = poly.outer[i];
+        let a1 = poly.outer[(i + 1) % n];
+        let seg_bb = BBoxNm::from_point(a0).expand_point(a1);
+        if !bboxes_overlap(seg_bb, outer_bbox) {
+            continue;
+        }
+        for j in 0..m {
+            if segments_intersect(a0, a1, outer[j], outer[(j + 1) % m]) {
+                return false;
+            }
+        }
+    }
+    for hole in &poly.holes {
+        let hn = hole.len();
+        if hn < 3 {
+            continue;
+        }
+        for i in 0..hn {
+            let a0 = hole[i];
+            let a1 = hole[(i + 1) % hn];
+            let seg_bb = BBoxNm::from_point(a0).expand_point(a1);
+            if !bboxes_overlap(seg_bb, outer_bbox) {
+                continue;
+            }
+            for j in 0..m {
+                if segments_intersect(a0, a1, outer[j], outer[(j + 1) % m]) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+fn disk_completely_outside_ring(
+    center: PointNm,
+    radius_nm: i64,
+    outer: &[PointNm],
+    outer_bbox: BBoxNm,
+) -> bool {
+    let r = radius_nm.max(0);
+    let disk_bbox = BBoxNm::from_point(center).expand_by(r);
+    if !bboxes_overlap(disk_bbox, outer_bbox) {
+        return true;
+    }
+    if outer.len() < 3 || point_in_ring(center, outer) {
+        return false;
+    }
+    let r_sq = (r as f64) * (r as f64);
+    let m = outer.len();
+    for j in 0..m {
+        if point_to_segment_dist_sq(center, outer[j], outer[(j + 1) % m]) <= r_sq {
+            return false;
+        }
+    }
+    true
+}
+
+fn capsule_completely_outside_ring(
+    start: PointNm,
+    end: PointNm,
+    radius_nm: i64,
+    outer: &[PointNm],
+    outer_bbox: BBoxNm,
+) -> bool {
+    let r = radius_nm.max(0);
+    let cap_bbox = BBoxNm::from_point(start).expand_point(end).expand_by(r);
+    if !bboxes_overlap(cap_bbox, outer_bbox) {
+        return true;
+    }
+    if outer.len() < 3 || point_in_ring(start, outer) || point_in_ring(end, outer) {
+        return false;
+    }
+    let r_sq = (r as f64) * (r as f64);
+    let m = outer.len();
+    for j in 0..m {
+        let e0 = outer[j];
+        let e1 = outer[(j + 1) % m];
+        if segments_intersect(start, end, e0, e1) {
+            return false;
+        }
+        if point_to_segment_dist_sq(start, e0, e1) <= r_sq
+            || point_to_segment_dist_sq(end, e0, e1) <= r_sq
+            || point_to_segment_dist_sq(e0, start, end) <= r_sq
+            || point_to_segment_dist_sq(e1, start, end) <= r_sq
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// Resolve the effective `LayerSpan` of a drill primitive given its parent layer's span.

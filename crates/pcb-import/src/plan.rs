@@ -623,25 +623,10 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         layer.id = LayerId(idx as u32);
     }
 
-    // Reconstruct BoardProfile from the first Outline layer
-    if let Some(outline_layer) = board
-        .layers
-        .iter()
-        .find(|l| matches!(l.role, LayerRole::Outline { .. }))
-    {
-        let cutout_layers: Vec<&Layer> = board
-            .layers
-            .iter()
-            .filter(|l| matches!(l.role, LayerRole::Cutout))
-            .collect();
-        let mut prof_warnings = Vec::new();
-        board.profile = profile::reconstruct_board_profile_with_cutouts(
-            outline_layer,
-            &cutout_layers,
-            &mut prof_warnings,
-        );
-        board.warnings.extend(prof_warnings);
-    }
+    // Reconstruct BoardProfile (Outline layer with copper/drill scoring, or cross-layer fallback)
+    let mut prof_warnings = Vec::new();
+    board.profile = profile::reconstruct_board_profile_for_board(&board, &mut prof_warnings);
+    board.warnings.extend(prof_warnings);
 
     board.recompute_bounds();
 
@@ -839,23 +824,9 @@ pub fn merge_board(target: &mut Board, incoming: Board, mode: ImportMode) -> Mer
         target.netlist = Some(incoming_nl);
     }
 
-    if (target.profile.is_none() || outline_overwritten)
-        && let Some(outline_layer) = target
-            .layers
-            .iter()
-            .find(|l| matches!(l.role, LayerRole::Outline { .. }))
-    {
-        let cutout_layers: Vec<&Layer> = target
-            .layers
-            .iter()
-            .filter(|l| matches!(l.role, LayerRole::Cutout))
-            .collect();
+    if target.profile.is_none() || outline_overwritten {
         let mut prof_warnings = Vec::new();
-        target.profile = profile::reconstruct_board_profile_with_cutouts(
-            outline_layer,
-            &cutout_layers,
-            &mut prof_warnings,
-        );
+        target.profile = profile::reconstruct_board_profile_for_board(target, &mut prof_warnings);
         target.warnings.extend(prof_warnings);
     }
 
@@ -894,6 +865,9 @@ fn profile_from_ipc356_outlines(
         outer: Contour { segments },
         cutouts: Vec::new(),
         is_closed: true,
+        source: pcb_ir::ProfileSource::Auto {
+            layer_name: Some("IPC-D-356 BOARD_EDGE".into()),
+        },
     })
 }
 

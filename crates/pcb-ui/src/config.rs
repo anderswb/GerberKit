@@ -805,6 +805,8 @@ fn is_gkproj_file(path: &Path) -> bool {
 pub struct UserConfig {
     #[serde(default = "default_true")]
     pub show_welcome_on_startup: bool,
+    #[serde(default = "default_true")]
+    pub show_board_profile: bool,
     pub seen_diff_coach_mark: bool,
     pub keybindings: KeybindingsConfig,
     pub units: UnitsConfig,
@@ -822,6 +824,7 @@ impl Default for UserConfig {
     fn default() -> Self {
         Self {
             show_welcome_on_startup: true,
+            show_board_profile: true,
             seen_diff_coach_mark: false,
             keybindings: KeybindingsConfig::default(),
             units: UnitsConfig::default(),

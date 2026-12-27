@@ -92,6 +92,7 @@ fn rect_profile(w_mm: f64, h_mm: f64) -> BoardProfile {
         },
         cutouts: Vec::new(),
         is_closed: true,
+        source: Default::default(),
     }
 }
 

@@ -28,6 +28,7 @@ fn make_valid_2layer_board() -> Board {
         outer: rect_contour(50, 40),
         cutouts: Vec::new(),
         is_closed: true,
+        ..Default::default()
     });
 
     let mut top_cu = Layer::new(
@@ -264,6 +265,7 @@ fn pf002_unclosed_outline_captures_gap_location() {
         outer: rect_contour(50, 40),
         cutouts: Vec::new(),
         is_closed: false,
+        ..Default::default()
     });
     let gap_pt = PointNm::new(50 * MM_NM, 20 * MM_NM);
     board.warnings.push(ParseWarning {
@@ -776,5 +778,69 @@ fn pf012_ignores_end_to_end_micro_jogged_trace() {
             .iter()
             .any(|f| f.rule_id == PreflightRuleId::PF012PaintedPadsDetected),
         "End-to-end micro-jogged trace should not trigger PF012"
+    );
+}
+
+#[test]
+fn pf024_guessed_outline_and_pf001_quick_action() {
+    use pcb_ir::ProfileSource;
+
+    // 1. PF001 has OpenDefineOutline quick action.
+    let mut missing = make_valid_2layer_board();
+    missing.profile = None;
+    missing
+        .layers
+        .retain(|l| !matches!(l.role, LayerRole::Outline { .. }));
+    let r_missing = run_with_indices(&missing);
+    let pf001 = r_missing
+        .findings
+        .iter()
+        .find(|f| f.rule_id == PreflightRuleId::PF001MissingOutline)
+        .expect("PF001 expected");
+    assert_eq!(
+        pf001.quick_action,
+        Some(PreflightQuickAction::OpenDefineOutline)
+    );
+
+    // 2. ProfileSource::Guessed emits PF024 Warning naming the layer with OpenDefineOutline.
+    let mut guessed = make_valid_2layer_board();
+    guessed.profile.as_mut().unwrap().source = ProfileSource::Guessed {
+        layer_name: "fab1.art".into(),
+    };
+    let r_guessed = run_with_indices(&guessed);
+    let pf024 = r_guessed
+        .findings
+        .iter()
+        .find(|f| f.rule_id == PreflightRuleId::PF024GuessedOutline)
+        .expect("PF024 expected for Guessed profile");
+    assert_eq!(pf024.severity, PreflightSeverity::Warning);
+    assert!(pf024.title.contains("fab1.art"));
+    assert!(pf024.detail.contains("fab1.art"));
+    assert_eq!(
+        pf024.quick_action,
+        Some(PreflightQuickAction::OpenDefineOutline)
+    );
+
+    // 3. Auto and UserPicked do NOT emit PF024.
+    let mut auto_b = make_valid_2layer_board();
+    auto_b.profile.as_mut().unwrap().source = ProfileSource::Auto {
+        layer_name: Some("board.gm1".into()),
+    };
+    assert!(
+        !run_with_indices(&auto_b)
+            .findings
+            .iter()
+            .any(|f| f.rule_id == PreflightRuleId::PF024GuessedOutline)
+    );
+
+    let mut picked_b = make_valid_2layer_board();
+    picked_b.profile.as_mut().unwrap().source = ProfileSource::UserPicked {
+        layer_name: Some("fab1.art".into()),
+    };
+    assert!(
+        !run_with_indices(&picked_b)
+            .findings
+            .iter()
+            .any(|f| f.rule_id == PreflightRuleId::PF024GuessedOutline)
     );
 }

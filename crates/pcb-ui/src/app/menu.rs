@@ -280,6 +280,14 @@ impl GerberKitApp {
                 {
                     let _ = self.config.save();
                 }
+                if ui
+                    .checkbox(&mut self.show_board_profile, "Show Board Profile")
+                    .changed()
+                {
+                    self.config.show_board_profile = self.show_board_profile;
+                    let _ = self.config.save();
+                    self.mark_project_dirty();
+                }
                 ui.add_enabled(
                     has_netlist,
                     egui::Checkbox::new(&mut self.show_ipc356_overlay, "IPC-D-356 Test Points"),
@@ -696,6 +704,16 @@ impl GerberKitApp {
                 });
 
                 ui.separator();
+                if ui
+                    .add_enabled(
+                        has_board && !in_diff_mode,
+                        egui::Button::new("Define Board Outline…"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    self.enter_define_outline_mode();
+                }
                 if ui
                     .add_enabled(
                         has_layers && !in_diff_mode,

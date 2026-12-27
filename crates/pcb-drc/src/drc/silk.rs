@@ -144,6 +144,7 @@ fn prepare_silk_layers(ctx: &DrcContext<'_>) -> Result<Vec<PreparedSilkLayer>, D
             )?;
             let mut polys = Vec::with_capacity(flattened.len());
             let mut boxes = Vec::with_capacity(flattened.len());
+            let mut skipped = 0usize;
             for polygon in flattened {
                 if polygon.outer.len() < 3 {
                     continue;
@@ -151,10 +152,17 @@ fn prepare_silk_layers(ctx: &DrcContext<'_>) -> Result<Vec<PreparedSilkLayer>, D
                 let Some(bbox) = polygon_bbox(&polygon) else {
                     continue;
                 };
+                if ctx.filter_outside_profile()
+                    && ctx.is_poly_completely_outside_outer(bbox, &polygon)
+                {
+                    skipped += 1;
+                    continue;
+                }
                 let idx = polys.len();
                 boxes.push(IndexedBox::new(bbox, idx));
                 polys.push(SilkPoly { polygon, bbox });
             }
+            ctx.record_excluded_outside_profile(skipped);
             let tree = RTree::bulk_load(boxes);
             Ok(PreparedSilkLayer {
                 layer_idx,
@@ -845,6 +853,7 @@ mod tests {
             outer: rect_contour(0, 0, 20_000_000, 20_000_000),
             cutouts: vec![rect_contour(12_000_000, 12_000_000, 15_000_000, 15_000_000)],
             is_closed: true,
+            ..Default::default()
         });
         // Add Top/Inner/Bottom copper so buried via L2..L3 doesn't exit Top.
         for (id, (idx, side)) in [

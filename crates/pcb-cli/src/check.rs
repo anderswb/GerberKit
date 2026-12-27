@@ -10,14 +10,14 @@ use pcb_drc::{
     run_preflight, verify_netlists,
 };
 use pcb_geom::LayerSpatialIndex;
-use pcb_ir::{Board, LayerRole};
+use pcb_ir::{Board, BoardProfile, LayerRole};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::cli::{CheckArgs, FailOn};
 use crate::format::format_check_report;
 use crate::thumbnails::{ThumbnailArtifact, render_check_thumbnails};
-use crate::{CliError, EXIT_FAIL, EXIT_PASS, load_board, write_output};
+use crate::{CliError, EXIT_FAIL, EXIT_PASS, apply_profile_override, load_board, write_output};
 
 /// Schema version for JSON `pcb-cli check` reports.
 pub const CHECK_REPORT_SCHEMA_VERSION: u32 = 1;
@@ -50,6 +50,10 @@ pub struct CheckSummaryReport {
     pub fail_on: FailOn,
     pub preset_id: String,
     pub preset_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_source: Option<String>,
+    #[serde(default)]
+    pub drc_filtered_to_profile: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub netlist: Option<NetlistSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,13 +76,17 @@ pub fn run_check(args: &CheckArgs) -> Result<u8, CliError> {
 /// Run the full `check` pipeline in-memory, returning the structured report, loaded [`Board`],
 /// and deterministic exit code (`0` or `1`).
 pub fn execute_check(args: &CheckArgs) -> Result<(CheckSummaryReport, Board, u8), CliError> {
-    let preset = resolve_preset(args)?;
+    let mut preset = resolve_preset(args)?;
+    preset.deck.options.check_outside_profile = args.include_outside_profile;
     let waivers = match &args.waivers {
         Some(path) => Some(load_waiver_file(path)?),
         None => None,
     };
 
-    let board = load_board(&args.input)?;
+    let mut board = load_board(&args.input)?;
+    if let Some(ref profile_path) = args.profile_from {
+        apply_profile_override(&mut board, profile_path)?;
+    }
     let cancel = AtomicBool::new(false);
 
     let logical_detected = detect_logical_sources(&board);
@@ -183,6 +191,11 @@ pub fn execute_check(args: &CheckArgs) -> Result<(CheckSummaryReport, Board, u8)
     let passed = !failed;
     let exit_code = if passed { EXIT_PASS } else { EXIT_FAIL };
 
+    let profile_source = board.profile.as_ref().map(BoardProfile::source_label);
+    let drc_filtered_to_profile = drc_report
+        .as_ref()
+        .is_some_and(|r| r.excluded_outside_profile);
+
     let report = CheckSummaryReport {
         schema_version: CHECK_REPORT_SCHEMA_VERSION,
         board_name: board.name.clone(),
@@ -195,6 +208,8 @@ pub fn execute_check(args: &CheckArgs) -> Result<(CheckSummaryReport, Board, u8)
         fail_on: args.fail_on,
         preset_id: preset.meta.id,
         preset_name: preset.meta.name,
+        profile_source,
+        drc_filtered_to_profile,
         netlist: netlist_summary,
         preflight: preflight_report,
         drc: drc_report,

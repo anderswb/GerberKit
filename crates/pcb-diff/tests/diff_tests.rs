@@ -35,6 +35,7 @@ fn make_board_with_layer(layer: Layer, profile_rect: Option<(i64, i64, i64, i64)
             outer: rect_contour(x0, y0, x1, y1),
             cutouts: Vec::new(),
             is_closed: true,
+            source: Default::default(),
         });
         b.bbox = Some(bbox);
     }

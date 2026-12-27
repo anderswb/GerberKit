@@ -334,6 +334,7 @@ pub(crate) fn show_drc_drawer_tab(
     report: Option<&DrcReport>,
     running: Option<&DrcRunProgress>,
     stale: bool,
+    profile_stale: bool,
     filter: &DrcFilterState,
     selected_idx: Option<usize>,
     units: &UnitsConfig,
@@ -396,9 +397,19 @@ pub(crate) fn show_drc_drawer_tab(
         return action;
     };
 
-    // Stale banner when board changed after last DRC run
-    if stale {
+    // Stale banner when board or outline changed after last DRC run
+    if stale || profile_stale {
         let (fill, stroke, text) = drc_severity_colors(DrcSeverity::Warning, dark);
+        let msg = if profile_stale {
+            "Outline changed —"
+        } else {
+            "Board changed since last DRC run —"
+        };
+        let btn_label = if profile_stale {
+            "Re-run DRC"
+        } else {
+            "Re-run"
+        };
         egui::Frame::NONE
             .fill(fill)
             .stroke(Stroke::new(1.0, stroke))
@@ -406,15 +417,11 @@ pub(crate) fn show_drc_drawer_tab(
             .inner_margin(Margin::symmetric(8, 3))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new("Board changed since last DRC run —")
-                            .size(11.5)
-                            .color(text),
-                    );
+                    ui.label(RichText::new(msg).size(11.5).color(text));
                     if ui
                         .add_enabled(
                             has_board && running.is_none(),
-                            egui::Button::new("Re-run").small(),
+                            egui::Button::new(btn_label).small(),
                         )
                         .clicked()
                     {
@@ -423,6 +430,23 @@ pub(crate) fn show_drc_drawer_tab(
                 });
             });
         ui.add_space(4.0);
+    }
+
+    if rep.excluded_outside_profile {
+        let note = if rep.excluded_outside_profile_count > 0 {
+            format!(
+                "Filtered to inside board outline ({} outside-outline feature(s) excluded)",
+                rep.excluded_outside_profile_count
+            )
+        } else {
+            "Filtered to inside board outline".to_owned()
+        };
+        ui.label(
+            RichText::new(note)
+                .size(11.0)
+                .color(secondary_text_color(dark)),
+        );
+        ui.add_space(2.0);
     }
 
     // Zero violations pass state

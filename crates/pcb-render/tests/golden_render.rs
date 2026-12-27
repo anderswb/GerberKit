@@ -208,6 +208,7 @@ fn renders_semantic_negative_copper_clipped_to_board_profile() {
         },
         cutouts: Vec::new(),
         is_closed: true,
+        source: Default::default(),
     });
 
     let mut layer = Layer::new(

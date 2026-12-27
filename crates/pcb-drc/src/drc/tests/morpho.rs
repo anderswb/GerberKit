@@ -938,6 +938,7 @@ fn drc050_negative_copper_plane_ignores_dark_voids_and_catches_narrow_copper_web
         outer: rect_contour(0, 0, 10_000_000, 10_000_000),
         cutouts: Vec::new(),
         is_closed: true,
+        ..Default::default()
     });
     board.bbox = Some(BBoxNm::new(
         PointNm::new(0, 0),

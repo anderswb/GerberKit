@@ -736,6 +736,8 @@ mod tests {
             checks_run: 1,
             elapsed_ms: 1,
             capped_rules: Vec::new(),
+            excluded_outside_profile: false,
+            excluded_outside_profile_count: 0,
         };
         let report = CheckSummaryReport {
             schema_version: CHECK_REPORT_SCHEMA_VERSION,
@@ -745,6 +747,8 @@ mod tests {
             fail_on: FailOn::Error,
             preset_id: "default".into(),
             preset_name: "Default".into(),
+            profile_source: None,
+            drc_filtered_to_profile: false,
             netlist: None,
             preflight: None,
             drc: Some(drc),

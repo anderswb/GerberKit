@@ -416,6 +416,9 @@ pub struct DrcRunOptions {
     pub via_max_drill_nm: i64,
     pub max_violations_per_rule: usize,
     pub arc_tolerance_nm: i64,
+    /// When `false` (default) and a closed `BoardProfile` is present, features
+    /// completely outside `BoardProfile::outer` are excluded from DRC checks.
+    pub check_outside_profile: bool,
 }
 
 impl Default for DrcRunOptions {
@@ -425,6 +428,7 @@ impl Default for DrcRunOptions {
             via_max_drill_nm: 450_000,
             max_violations_per_rule: 500,
             arc_tolerance_nm: 100,
+            check_outside_profile: false,
         }
     }
 }
@@ -699,6 +703,8 @@ pub(crate) struct WireRunOptions {
     pub via_max_drill: Option<f64>,
     pub max_violations_per_rule: Option<usize>,
     pub arc_tolerance_nm: Option<i64>,
+    #[serde(default)]
+    pub check_outside_profile: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -788,6 +794,7 @@ impl WireRuleDeck {
                 via_max_drill: Some(unit.from_nm(deck.options.via_max_drill_nm)),
                 max_violations_per_rule: Some(deck.options.max_violations_per_rule),
                 arc_tolerance_nm: Some(deck.options.arc_tolerance_nm),
+                check_outside_profile: deck.options.check_outside_profile,
             },
         }
     }
@@ -917,6 +924,7 @@ impl WireRuleDeck {
                     .options
                     .arc_tolerance_nm
                     .unwrap_or(def.options.arc_tolerance_nm),
+                check_outside_profile: self.options.check_outside_profile,
             },
         }
     }

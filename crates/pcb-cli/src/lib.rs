@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use clap::error::ErrorKind;
-use pcb_ir::Board;
+use pcb_ir::{Board, SavedBoardProfile};
+use serde::Deserialize;
 use thiserror::Error;
 
 pub use check::{CheckSummaryReport, CheckTotals, NetlistSummary, execute_check, run_check};
@@ -57,6 +58,8 @@ pub enum CliError {
     Io(#[from] io::Error),
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("TOML parse error: {0}")]
+    Toml(#[from] toml::de::Error),
 }
 
 /// Parse CLI arguments and execute the requested subcommand, returning a deterministic exit code
@@ -122,6 +125,28 @@ pub fn load_board(paths: &[PathBuf]) -> Result<Board, CliError> {
         )));
     }
     Ok(board)
+}
+
+#[derive(Deserialize)]
+struct GkprojProfileSection {
+    #[serde(default)]
+    board_profile: Option<SavedBoardProfile>,
+}
+
+/// Parse only the `[board_profile]` section from a `.gkproj` TOML file.
+pub fn load_profile_from_gkproj(path: &Path) -> Result<Option<SavedBoardProfile>, CliError> {
+    let contents = fs::read_to_string(path)?;
+    let section: GkprojProfileSection = toml::from_str(&contents)?;
+    Ok(section.board_profile)
+}
+
+/// Apply a saved `[board_profile]` override from a `.gkproj` file onto `board` if present.
+pub fn apply_profile_override(board: &mut Board, path: &Path) -> Result<(), CliError> {
+    if let Some(saved) = load_profile_from_gkproj(path)? {
+        board.profile = saved.to_board_profile();
+        board.recompute_bounds();
+    }
+    Ok(())
 }
 
 /// Write formatted report or SVG content either to `output_path` (creating parent directories

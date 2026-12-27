@@ -1,7 +1,7 @@
 # GerberKit — Codebase Module Map
 
 Quick reference for locating code without scanning the workspace.
-Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(Zero `.rs` files exceed 50 KB — `[SPLIT-ON-TOUCH]` list empty! Near-50 KB watch list: `pcb-import/src/plan.rs` 48.6 KB, `pcb-import/src/classify.rs` 48.0 KB, `pcb-ui/src/capture.rs` 47.0 KB, `pcb-render/src/mesh.rs` 45.3 KB, `pcb-ui/src/config.rs` 45.2 KB, `pcb-drc/src/preflight/checks.rs` 45.1 KB.)*
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(Zero `.rs` files exceed 50 KB — `[SPLIT-ON-TOUCH]` list empty! Near-50 KB watch list: `pcb-import/src/plan.rs` 48.0 KB, `pcb-import/src/classify.rs` 48.0 KB, `pcb-ui/src/capture.rs` 47.0 KB, `pcb-drc/src/preflight/checks.rs` 45.9 KB, `pcb-ui/src/panels/layers.rs` 45.6 KB, `pcb-render/src/mesh.rs` 45.3 KB, `pcb-ui/src/config.rs` 45.3 KB.)*
 
 ## Quick Index
 | Section | Lines |
@@ -29,7 +29,7 @@ Format-agnostic PCB data model (`i64` nanometers, interned symbols, lossless con
 - `src/layer.rs` (5.8 KB) — `LayerRole` (incl. `Cutout`, `KeepOut`), `CopperSide`, `CopperKind`, `Layer`, `LayerDisplay` (incl. `inverted`), polarity metadata.
 - `src/meta.rs` (5.2 KB) — Board metadata, EDA provenance, diagnostics, `LegacyGerberMeta`.
 - `src/stats.rs` (2.9 KB) — `LayerParseStats`, `GerberCodeStats`, `DrillCodeStats`, `DrillToolStats` sidecars.
-- `src/board.rs` (3.9 KB) — Top-level `Board` container, `BoardProfile`, stackup.
+- `src/board.rs` (11.3 KB) — Top-level `Board` container, `BoardProfile`, `ProfileSource`, `SavedBoardProfile`, stackup.
 - `src/netlist.rs` (13.4 KB) — Format-agnostic `LogicalNetlist` + lossless `NetlistExtras::Ipc356`, `NetlistRegistration`.
 - `src/physical_netlist.rs` (6.8 KB) — Extracted `PhysicalNetlist` / `PhysicalNet` / `CopperIsland` / `ViaBridge` + `net_for_primitive` / `net_at_point` lookups.
 
@@ -44,12 +44,13 @@ Single source of truth for geometry operations shared by `pcb-ui`, `pcb-render`,
 - `src/distance.rs` (29.3 KB) — Pairwise minimum edge-to-edge clearance / ruler gap & center-to-center distance math.
 - `src/flatten.rs` (25.4 KB) — Painter's-order `flatten_layer` to `i_overlay` polygons (moved from `pcb-diff`), `flatten_primitive`, `flatten_drill_primitive`.
 - `src/offset.rs` (12.2 KB) — Integer polygon offsetting & morphological opening/closing helpers (`i_overlay`) for Milestone 3b DRC checks.
+- `src/loops.rs` (34.0 KB) — Junction-aware closed-loop extractor (R-tree snap, T-junction `Line`/`Arc` splitting, spur pruning, planar face walk) & connected-primitive chaining.
 
 ## `crates/pcb-import` — CAM & Netlist Parsers
 Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP, and IPC-D-356 into `pcb-ir`. Never touches `wgpu`.
 - `src/lib.rs` (1.2 KB) — Thin re-export facade.
 - `src/lines.rs` (2.1 KB) — Unified line-ending normalizer (`\r\n`, `\n\r`, `\r`, `\n`) with 1-based line tracking.
-- `src/plan.rs` (48.6 KB) — Import staging, `ImportPlan`, provenance, row-linked advisor notes, mixed PTH/NPTH split, primary outline selection.
+- `src/plan.rs` (48.0 KB) — Import staging, `ImportPlan`, provenance, row-linked advisor notes, mixed PTH/NPTH split, primary outline selection.
 - `src/loader/mod.rs` (22.7 KB) — `stage_paths` and `stage_raw_files` multi-pass staging orchestration, parallel (`rayon`) board loading, and single-layer reload.
 - `src/loader/advisor.rs` (17.4 KB) — `collect_staging_advisor_notes` and companion summary builders (`gbrjob`, `art_param`, `nc_param`, `ipc356`).
 - `src/loader/sources.rs` (4.0 KB) — Directory/ZIP source collection, ignored-file filters, and drill layer-pair extraction.
@@ -72,7 +73,7 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/excellon/tests.rs` (8.5 KB) — Unit tests for Excellon parser.
 - `src/allegro.rs` (23.5 KB) — Cadence Allegro `.art` header/comment & `G04 Layer:` heuristics (incl. `Cutout` / `KeepOut`).
 - `src/gbrjob.rs` (16.2 KB) — Gerber Job (`.gbrjob`) JSON parser & partial `FilesAttributes` enrichment.
-- `src/profile.rs` (19.9 KB) — Board outline (`BoardProfile`) loop reconstruction, `Cutout` merging, & exterior annotation filtering.
+- `src/profile.rs` (35.6 KB) — Board outline (`BoardProfile`) junction-aware loop reconstruction, copper+drill overlap scoring, cross-layer fallback guessing, & `Cutout` merging.
 - `src/pnp/mod.rs` (27.6 KB) — Pick-and-place centroid parser orchestration, multi-EDA dialect dispatch, and `ComponentMeta` construction.
 - `src/pnp/columns.rs` (15.0 KB) — Multi-EDA column mapping (Protel/Altium, KiCad, gEDA, Eagle, Allegro) & side-splitting helpers.
 - `src/pnp/geometry.rs` (16.6 KB) — Rotated component body outlines, Pin-1 orientation, & imperial/metric chip code sizing.
@@ -113,8 +114,8 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/drc/tests/mod.rs` (15.9 KB), `copper.rs` (18.3 KB), `drills.rs` (18.4 KB), `mask_silk.rs` (8.6 KB), `morpho.rs` (32.7 KB) — Synthetic board tests for Milestone 3a + 3b DRC rules & presets.
 - `src/netlist/mod.rs` (0.4 KB), `src/netlist/extract.rs` (35.3 KB), `src/netlist/verify.rs` (20.6 KB), `src/netlist/tests.rs` (28.4 KB) — Physical net extraction & physical-vs-logical netlist verification.
 - `src/preflight/mod.rs` (0.4 KB) — Pre-Flight Audit re-export facade.
-- `src/preflight/rules.rs` (16.0 KB) — `PreflightRuleId` (`PF001`–`PF020`), severities, plain-language summaries & "Why it matters", quick actions, and report types.
-- `src/preflight/checks.rs` (45.1 KB) — Load-time CAM Intake Pre-Flight Audit checks (`run_preflight`) and painted-pad detection.
+- `src/preflight/rules.rs` (16.0 KB) — `PreflightRuleId` (`PF001`–`PF024`), severities, plain-language summaries & "Why it matters", quick actions, and report types.
+- `src/preflight/checks.rs` (45.9 KB) — Load-time CAM Intake Pre-Flight Audit checks (`run_preflight`) and painted-pad detection.
 - `src/preflight/tests.rs` (24.3 KB) — Unit tests for Pre-Flight Audit rules.
 - `examples/preflight_corpus.rs` (5.1 KB), `tests/reference_preflight.rs` (8.2 KB) — Pre-flight verification harness.
 
@@ -157,11 +158,12 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 ## `crates/pcb-ui` — Native `egui` Desktop Application (`gerberkit`)
 - `build.rs` (0.6 KB) — Windows executable icon resource embedding.
 - `src/main.rs` (7.0 KB) — Entry point, CLI `--capture-ui` flag parsing, panic hook, `eframe` bootstrap.
-- `src/config.rs` (45.1 KB) — `UserConfig`, `config.toml` persistence, `DisplayUnit` (`Mm`/`Mil`/`Inch`), theme & `CanvasBgPreset::AutoTheme`, `LoadLayerPreset`, `SessionsConfig`, `DrcConfig`, session-based `recent_sessions`, layer palette, keybindings.
+- `src/config.rs` (45.3 KB) — `UserConfig`, `config.toml` persistence, `DisplayUnit` (`Mm`/`Mil`/`Inch`), theme & `CanvasBgPreset::AutoTheme`, `LoadLayerPreset`, `SessionsConfig`, `DrcConfig`, session-based `recent_sessions`, layer palette, keybindings.
 - `src/hash.rs` (9.6 KB) — Pure-Rust FIPS 180-4 streaming SHA-256 hasher (`hash_file`, `session_key_for_sources`).
 - `src/session.rs` (8.1 KB) — Auto-save session state, deterministic session path helper, safe deletion guard, and `PendingBoardAction`.
 - `src/netlist_worker.rs` (8.9 KB) — Background `rayon` worker for physical netlist extraction & physical-vs-logical verification.
-- `src/project.rs` (33.3 KB) — Native `.gkproj` TOML project save/load, `[diff]` session persistence, DRC rules/preset & waiver persistence, & relative path resolution.
+- `src/project.rs` (37.5 KB) — Native `.gkproj` TOML project save/load, `[board_profile]`, `[diff]` session persistence, DRC rules/preset & waiver persistence, & relative path resolution.
+- `src/outline_tool.rs` (31.6 KB) — Interactive non-blocking `DefineOutline` tool (Pick Loop, From Lines, 2-click Draw Rect, Reset Auto, Clear) and floating toolbar.
 - `src/icons.rs` (6.9 KB) — Embedded Lucide SVG icons & helpers.
 - `src/widgets.rs` (14.2 KB) — Shared reusable `egui` widget helpers (`primary_button`, `danger_outline_button`, `toolbar_toggle_button`, scroll edge fade).
 - `src/component.rs` (15.5 KB) — Component/refdes data, body outline, & lookup helpers.
@@ -172,6 +174,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/viewport/overlays/highlights.rs` (28.4 KB) — Feature highlight dispatch and segment, arc, aperture, convex, and holed-polygon stroking helpers.
 - `src/viewport/overlays/netlist.rs` (7.9 KB) — IPC-D-356 netlist overlay, HUD pills, and thread-local region/MST caches.
 - `src/viewport/overlays/annotations.rs` (30.6 KB) — Diff Mode highlights, dashed rect helper, preflight & DRC finding markers/callouts, PnP body/Pin-1 outlines, & world-space RefDes labels.
+- `src/viewport/overlays/profile.rs` (8.7 KB) — Default-ON world-space `BoardProfile` overlay (`outer` + `cutouts`, `Guessed` amber dashed) & `DefineOutline` live previews.
 - `src/drc_dialog/mod.rs` (37.2 KB) — Geometric DRC Rules & Presets configuration dialog (`DrcDialogState`), preset selector, and run trigger.
 - `src/drc_dialog/categories.rs` (23.5 KB) — Per-category DRC rule editors (Copper, Drills, Mask, Silkscreen, Morphological).
 - `src/drc_dialog/tests.rs` (9.7 KB) — Unit tests for `DrcDialogState` and preset/rule editing.
@@ -216,7 +219,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/app/modals.rs` (14.9 KB) — Welcome (with quick-start & sample board), About, and Keyboard Shortcuts modals.
 - `src/app/shortcuts.rs` (13.4 KB) — Global keyboard shortcut dispatch & mode/enablement guards.
 - `src/panels/mod.rs` (1.4 KB) — Panel module index.
-- `src/panels/layers.rs` (40.6 KB) — Layers rail (stackup groups + Overlays & Companions, Top/Bottom/All presets, Shift+Click solo+adjacent, transform badges, invert/reload/unload menus, `?` legend).
+- `src/panels/layers.rs` (45.6 KB) — Layers rail (stackup groups + Overlays & Companions incl. Board Profile row, Top/Bottom/All presets, Shift+Click solo+adjacent, transform badges, invert/reload/unload menus, `?` legend).
 - `src/panels/layer_transform.rs` (15.4 KB) — Per-layer Transform dialog (translate, rotate, mirror, scale, active/visible scope, live preview).
 - `src/panels/code_report.rs` (17.6 KB) — Gerber & Drill Code Statistics report window (G/D/M histograms, aperture D01/D03 usage, per-tool drill breakdown, comment/machine note log).
 - `src/panels/inspector/mod.rs` (13.5 KB) — `ActiveSelection` (incl. `DrcFinding`), `InspectorAction`, `show_inspector_panel` entry point, and re-exports.
@@ -229,7 +232,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/panels/net_stackup.rs` (11.4 KB) — Net Stackup Cross-Section inspector widget (copper layers + vertical via/PTH bars).
 - `src/panels/netlist_modal.rs` (3.1 KB) — Multi-netlist source selection modal (IPC-D-356 vs. Gerber X2).
 - `src/panels/drc.rs` (27.6 KB) — Geometric DRC findings drawer/panel (filtering, severity counts, waive/unwaive, jump-to-feature).
-- `src/panels/preflight.rs` (40.9 KB) — Pre-Flight Audit banner (6 s auto-collapse), status pill, expandable `PF001`–`PF020` checklist, findings drawer, plain-language copy, & inline fix triggers.
+- `src/panels/preflight.rs` (44.0 KB) — Pre-Flight Audit banner (6 s auto-collapse), status pill, expandable `PF001`–`PF024` checklist, findings drawer, plain-language copy, & inline fix triggers.
 - `src/panels/palette.rs` (17.6 KB) — Command Palette & Find/Jump-to modal (incl. DRC commands).
 - `src/panels/export_dialog.rs` (29.8 KB) — UI PNG/SVG export configuration modal (region, sizing/DPI, background, SVG polarity mode).
 
@@ -254,6 +257,7 @@ Specs > 25 KB include a top `## Section Index` mapping headings to exact line ra
 - `DRC_SPEC.md` (32.2 KB, indexed) — Geometric DRC/DFM rules, presets & engine (Milestone 3a + 3b, waivers, & 11 presets implemented).
 - `DIFF_SPEC.md` (28.0 KB, indexed) — Headless revision diff & GPU visual diff tool.
 - `PREFLIGHT_SPEC.md` (14.9 KB) — Load-time CAM Intake Pre-Flight Audit (`PF001`–`PF020`).
+- `BOARD_PROFILE_SPEC.md` (13.8 KB) — Smarter Board Profile detection, interactive override (Pick Loop / From Lines / 2-Click Rect, cutouts), default-ON overlay, & DRC inside-profile scoping (Implemented).
 - `NETLIST_SPEC.md` (21.8 KB) — Physical net extraction & connectivity verification.
 - `SETTINGS_SPEC.md` (18.5 KB) — `config.toml` & Settings dialog schema.
 - `CORPUS_TEST_SPEC.md` (15.9 KB) — Real-world sample corpus manifest & verification rules.

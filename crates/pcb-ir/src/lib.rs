@@ -18,7 +18,7 @@ pub mod transform;
 pub use aperture::{ApertureDef, ApertureId, ApertureShape, MacroGeometry, PolygonNm};
 pub use board::{
     Board, BoardProfile, BoardSpecs, DesignRuleEntry, MaterialStackupEntry, ParseWarning,
-    WarningCategory, WarningSeverity,
+    ProfileSource, SavedBoardProfile, WarningCategory, WarningSeverity,
 };
 pub use coords::{
     BBoxNm, CoordUnits, CoordinateFormat, FormatDialect, FormatOrigin, INCH_NM, MIL_NM, MM_NM,

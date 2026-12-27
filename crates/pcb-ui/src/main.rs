@@ -13,6 +13,7 @@ mod hash;
 mod icons;
 mod import_dialog;
 mod netlist_worker;
+mod outline_tool;
 mod panels;
 mod project;
 mod session;

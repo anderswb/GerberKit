@@ -99,6 +99,14 @@ impl GerberKitApp {
                 self.project_origin_mode = done.project.origin_mode;
                 self.user_datum_nm =
                     PointNm::new(done.project.user_datum_nm[0], done.project.user_datum_nm[1]);
+                self.show_board_profile = done.project.show_board_profile;
+                self.profile_override_none = done
+                    .project
+                    .board_profile
+                    .as_ref()
+                    .is_some_and(|bp| bp.override_none);
+                self.input_mode = crate::app::InputMode::Normal;
+                self.outline_tool.reset_transient();
                 if let Some(unit) = done.project.display_unit {
                     self.config.units.primary = unit;
                 }
@@ -438,6 +446,16 @@ impl GerberKitApp {
             self.user_datum_nm,
             None,
         );
+        proj.show_board_profile = self.show_board_profile;
+        proj.board_profile = if self.profile_override_none {
+            Some(pcb_ir::SavedBoardProfile::from_profile(None))
+        } else {
+            board
+                .profile
+                .as_ref()
+                .filter(|p| p.is_user_override())
+                .map(|prof| pcb_ir::SavedBoardProfile::from_profile(Some(prof)))
+        };
 
         let mut cross_drive_keys: HashSet<PathBuf> = HashSet::new();
         for (i, (abs_opt, archive_member)) in origins.iter().enumerate() {
