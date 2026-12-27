@@ -259,4 +259,5 @@ Specs > 25 KB include a top `## Section Index` mapping headings to exact line ra
 - `CORPUS_TEST_SPEC.md` (15.9 KB) — Real-world sample corpus manifest & verification rules.
 - `PNP_SPEC.md` (7.7 KB) — Pick-and-place centroid parser & world-space overlay spec (Implemented).
 - `MILESTONE_1_SPEC.md` (41.3 KB, indexed) — Milestone 1 scope & deliverables (Implemented v0.1).
+- `RELEASING.md` (2.9 KB) — Release artifacts, GitHub Actions `.github/workflows/release.yml` workflow, Draft release flow, & `site/` deployment to `abrandtconsult.dk/gerberkit/`.
 - `SAMPLE_PACKAGES.md` (20.1 KB) / `SAMPLE_SOURCES.md` (50.1 KB) — Local sample archive indexes.

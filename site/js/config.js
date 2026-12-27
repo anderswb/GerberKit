@@ -5,13 +5,11 @@
  * to update one file before publishing or cutting a new release.
  */
 window.GERBERKIT_CONFIG = {
-  // TODO: Replace with your GitHub username or organization before publishing.
-  githubOwner: "YOUR_GITHUB_USER",
+  githubOwner: "anderswb",
 
-  // TODO: Confirm repository name if different from "gerberkit".
-  githubRepo: "gerberkit",
+  githubRepo: "GerberKit",
 
-  // TODO: Bump on each release (used as static fallback when offline or on file://).
+  // Bump on each release (used as static fallback when offline or on file://).
   version: "0.1.0",
 
   // Default branch for repository file links (CHANGELOG.md, LICENSE, README.md).

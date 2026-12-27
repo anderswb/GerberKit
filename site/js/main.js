@@ -12,8 +12,8 @@
   "use strict";
 
   var cfg = window.GERBERKIT_CONFIG || {
-    githubOwner: "YOUR_GITHUB_USER",
-    githubRepo: "gerberkit",
+    githubOwner: "anderswb",
+    githubRepo: "GerberKit",
     version: "0.1.0",
     defaultBranch: "main",
     useGitHubApi: false,

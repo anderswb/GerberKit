@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Downloads — GerberKit</title>
   <meta name="description" content="Download GerberKit desktop and pcb-cli binaries for Windows, Linux, and macOS, verify SHA-256 checksums, or build from source with Rust 1.95+.">
+  <link rel="canonical" href="https://abrandtconsult.dk/gerberkit/downloads.html">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Downloads — GerberKit">
+  <meta property="og:description" content="Prebuilt binaries for GerberKit desktop and headless pcb-cli on Windows, Linux, and macOS.">
+  <meta property="og:url" content="https://abrandtconsult.dk/gerberkit/downloads.html">
+  <meta property="og:image" content="https://abrandtconsult.dk/gerberkit/assets/screenshots/dark/20_board_realistic_top.webp">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="assets/gerberkit-icon.svg">
   <script>
     (function () {
@@ -34,7 +41,7 @@
         <a href="index.html#screenshots">Screenshots</a>
         <a href="index.html#cli">CLI</a>
         <a href="downloads.html" aria-current="page">Downloads</a>
-        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
+        <a href="https://github.com/anderswb/GerberKit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub &#8599;</a>
       </nav>
 
       <div class="nav-actions">
@@ -70,8 +77,8 @@
         <div class="release-bar">
           <span class="badge">Latest: <strong data-version>v0.1.0</strong></span>
           <span id="release-date">AGPL-3.0-only</span>
-          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">CHANGELOG.md &#8599;</a>
-          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">All Releases &#8599;</a>
+          <a href="https://github.com/anderswb/GerberKit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">CHANGELOG.md &#8599;</a>
+          <a href="https://github.com/anderswb/GerberKit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">All Releases &#8599;</a>
         </div>
       </div>
     </section>
@@ -277,7 +284,7 @@ Select-String -Path .\SHA256SUMS.txt -Pattern "windows-msvc.zip"</code></pre>
                 <span class="code-label">Build Release Binaries</span>
                 <button class="copy-btn" type="button" data-copy-target="cmd-cargo-build">Copy</button>
               </div>
-              <pre><code id="cmd-cargo-build">git clone <span data-gh-clone>https://github.com/YOUR_GITHUB_USER/gerberkit.git</span>
+              <pre><code id="cmd-cargo-build">git clone <span data-gh-clone>https://github.com/anderswb/GerberKit.git</span>
 cd <span data-gh-repo>gerberkit</span>
 
 # Desktop app (target/release/gerberkit)
@@ -300,19 +307,19 @@ cargo test --workspace</code></pre>
       <div class="footer-meta">
         <p>
           <strong>GerberKit</strong> &mdash; Licensed under the
-          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">GNU Affero General Public License v3.0 (AGPL-3.0-only)</a>.
+          <a href="https://github.com/anderswb/GerberKit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">GNU Affero General Public License v3.0 (AGPL-3.0-only)</a>.
         </p>
         <p>
           Desktop UI icons from <strong>Lucide Icons</strong> (ISC License; Feather-derived icons MIT License) &mdash; see
-          <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/crates/pcb-ui/assets/icons/LICENSE" data-gh="lucideLicense" target="_blank" rel="noopener noreferrer">crates/pcb-ui/assets/icons/LICENSE</a>.
+          <a href="https://github.com/anderswb/GerberKit/blob/main/crates/pcb-ui/assets/icons/LICENSE" data-gh="lucideLicense" target="_blank" rel="noopener noreferrer">crates/pcb-ui/assets/icons/LICENSE</a>.
         </p>
       </div>
       <div class="footer-links">
         <a href="index.html">Home</a>
-        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">Releases</a>
-        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">Changelog</a>
-        <a href="https://github.com/YOUR_GITHUB_USER/gerberkit/issues" data-gh="issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="https://github.com/anderswb/GerberKit" data-gh="repo" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/anderswb/GerberKit/releases" data-gh="releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/anderswb/GerberKit/blob/main/CHANGELOG.md" data-gh="changelog" target="_blank" rel="noopener noreferrer">Changelog</a>
+        <a href="https://github.com/anderswb/GerberKit/issues" data-gh="issues" target="_blank" rel="noopener noreferrer">Issues</a>
       </div>
     </div>
   </footer>

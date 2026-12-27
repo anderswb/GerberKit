@@ -6,7 +6,11 @@
 
 GerberKit is a desktop viewer, revision diff tool, and DRC/CLI utility for PCB manufacturing files, written in Rust (`wgpu` + `egui`).
 
-Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)**.
+**[Website](https://abrandtconsult.dk/gerberkit/)** · **[Downloads](https://abrandtconsult.dk/gerberkit/downloads.html)** · **[GitHub Releases](https://github.com/anderswb/GerberKit/releases)** · Licensed under **[AGPL-3.0-only](LICENSE)**
+
+<p align="center">
+  <img src="site/assets/screenshots/dark/20_board_realistic_top.webp" alt="GerberKit Realistic 2D PCB Preview" width="900" />
+</p>
 
 ---
 
@@ -111,6 +115,7 @@ gerberkit/
 - **[Code of Conduct](CODE_OF_CONDUCT.md)** — Community participation standards.
 - **[Security Policy](SECURITY.md)** — Reporting parser, geometry, or archive handling vulnerabilities.
 - **[Changelog](CHANGELOG.md)** — Release history.
+- **[Releasing Guide](docs/RELEASING.md)** — How tagged releases, GitHub Actions artifacts, and website deployments work.
 
 ---
 

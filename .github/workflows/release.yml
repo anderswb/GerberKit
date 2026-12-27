@@ -1,0 +1,255 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build for a dry run (e.g. 0.1.0; does not publish a GitHub Release)"
+        required: true
+        default: "0.1.0"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  validate:
+    name: Validate version & tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      should_publish: ${{ steps.meta.outputs.should_publish }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract and verify version
+        id: meta
+        shell: bash
+        run: |
+          CARGO_VER=$(python3 -c '
+          import tomllib
+          with open("Cargo.toml", "rb") as f:
+              print(tomllib.load(f)["workspace"]["package"]["version"])
+          ')
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+            if [ "$VERSION" != "$CARGO_VER" ]; then
+              echo "::error::Git tag $TAG does not match Cargo.toml workspace version $CARGO_VER"
+              exit 1
+            fi
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            VERSION="${{ inputs.version }}"
+            VERSION="${VERSION#v}"
+            TAG="v${VERSION}"
+            if [ "$VERSION" != "$CARGO_VER" ]; then
+              echo "::warning::workflow_dispatch version $VERSION differs from Cargo.toml ($CARGO_VER)"
+            fi
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Validated release ${TAG} (version ${VERSION})"
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive_ext: zip
+            bin_ext: .exe
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive_ext: tar.gz
+            bin_ext: ""
+          - os: macos-14
+            target: aarch64-apple-darwin
+            archive_ext: tar.gz
+            bin_ext: ""
+          - os: macos-14
+            target: x86_64-apple-darwin
+            archive_ext: tar.gz
+            bin_ext: ""
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libasound2-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+
+      - name: Build release binaries
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }} --bin gerberkit --bin pcb-cli
+
+      - name: Package archives (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir -p dist
+
+          # Desktop archive
+          DESKTOP_DIR="gerberkit-v${VERSION}-${TARGET}"
+          mkdir -p "stage/${DESKTOP_DIR}"
+          cp "target/${TARGET}/release/gerberkit" "stage/${DESKTOP_DIR}/"
+          cp LICENSE README.md "stage/${DESKTOP_DIR}/"
+          cp crates/pcb-ui/assets/icons/LICENSE "stage/${DESKTOP_DIR}/LICENSE-LUCIDE"
+          chmod +x "stage/${DESKTOP_DIR}/gerberkit"
+          tar -C stage -czf "dist/${DESKTOP_DIR}.tar.gz" "${DESKTOP_DIR}"
+
+          # Headless CLI archive
+          CLI_DIR="pcb-cli-v${VERSION}-${TARGET}"
+          mkdir -p "stage/${CLI_DIR}"
+          cp "target/${TARGET}/release/pcb-cli" "stage/${CLI_DIR}/"
+          cp LICENSE README.md "stage/${CLI_DIR}/"
+          chmod +x "stage/${CLI_DIR}/pcb-cli"
+          tar -C stage -czf "dist/${CLI_DIR}.tar.gz" "${CLI_DIR}"
+
+          ls -lh dist/
+
+      - name: Package archives (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # Desktop archive
+          $desktopDir = "gerberkit-v$($env:VERSION)-$($env:TARGET)"
+          New-Item -ItemType Directory -Force -Path "stage/$desktopDir" | Out-Null
+          Copy-Item "target/$($env:TARGET)/release/gerberkit.exe" "stage/$desktopDir/"
+          Copy-Item LICENSE, README.md "stage/$desktopDir/"
+          Copy-Item "crates/pcb-ui/assets/icons/LICENSE" "stage/$desktopDir/LICENSE-LUCIDE"
+          Compress-Archive -Path "stage/$desktopDir" -DestinationPath "dist/$desktopDir.zip" -Force
+
+          # Headless CLI archive
+          $cliDir = "pcb-cli-v$($env:VERSION)-$($env:TARGET)"
+          New-Item -ItemType Directory -Force -Path "stage/$cliDir" | Out-Null
+          Copy-Item "target/$($env:TARGET)/release/pcb-cli.exe" "stage/$cliDir/"
+          Copy-Item LICENSE, README.md "stage/$cliDir/"
+          Compress-Archive -Path "stage/$cliDir" -DestinationPath "dist/$cliDir.zip" -Force
+
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Generate checksums & Draft Release
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd artifacts
+          sha256sum gerberkit-* pcb-cli-* | sort -k2 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload consolidated release bundle (dry-run inspection)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-${{ needs.validate.outputs.tag }}
+          path: artifacts/*
+
+      - name: Extract release notes from CHANGELOG.md
+        if: needs.validate.outputs.should_publish == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          python3 - <<'PY' > release_notes.md
+          import os, re, pathlib
+
+          version = os.environ["VERSION"]
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          m = pattern.search(text)
+          body = m.group(1).strip() if m else f"Release v{version} of GerberKit."
+          print(body)
+          print()
+          print("---")
+          print()
+          print("### Verification")
+          print("Verify downloaded archives against `SHA256SUMS.txt`:")
+          print("```bash")
+          print("sha256sum -c SHA256SUMS.txt --ignore-missing")
+          print("```")
+          print()
+          print("> **Unsigned binaries:** Prebuilt Windows and macOS binaries are currently unsigned. "
+                "Windows SmartScreen or macOS Gatekeeper may display a warning on first launch.")
+          PY
+          cat release_notes.md
+
+      - name: Create Draft GitHub Release
+        if: needs.validate.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+            gh release edit "$TAG" --notes-file release_notes.md
+          else
+            gh release create "$TAG" artifacts/* \
+              --draft \
+              --title "GerberKit $TAG" \
+              --notes-file release_notes.md
+          fi
