@@ -138,7 +138,7 @@ jobs:
             libxcb-shape0-dev \
             libxcb-xfixes0-dev
 
-      - uses: dtolnay/rust-toolchain@1.95.0
+      - uses: dtolnay/rust-toolchain@1.120.0
 
       - uses: Swatinem/rust-cache@v2
 
