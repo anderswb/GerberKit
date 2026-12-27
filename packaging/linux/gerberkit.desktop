@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GerberKit
+GenericName=PCB CAM Viewer
+Comment=High-speed Gerber, Excellon & IPC-D-356 CAM viewer, DRC, and revision diff tool
+Exec=gerberkit %F
+Icon=gerberkit
+Terminal=false
+Categories=Engineering;Electronics;Graphics;
+MimeType=application/x-gerberkit-project;
+StartupWMClass=gerberkit
+StartupNotify=true

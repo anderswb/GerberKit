@@ -839,25 +839,130 @@ impl Default for UserConfig {
     }
 }
 
-impl UserConfig {
-    /// OS-standard config directory (`%APPDATA%\gerberkit\`, etc.).
-    pub fn config_dir() -> Option<PathBuf> {
-        ProjectDirs::from("", "", "gerberkit").map(|dirs| dirs.config_dir().to_path_buf())
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedDataDirs {
+    pub config_dir: PathBuf,
+    pub sessions_dir: PathBuf,
+    pub is_portable: bool,
+}
+
+fn has_portable_marker(dir: &Path) -> bool {
+    dir.join("portable").is_file() || dir.join("portable.txt").is_file()
+}
+
+/// Determine the portable marker lookup directory for an executable path.
+/// For a macOS `.app` bundle (`<parent>/<App>.app/Contents/MacOS/<bin>`), returns `<parent>`.
+/// For standard executables, returns the executable's parent directory.
+fn portable_marker_dir_for_exe(exe_path: &Path) -> Option<&Path> {
+    let parent = exe_path.parent()?;
+    if parent.file_name().and_then(|n| n.to_str()) == Some("MacOS")
+        && let Some(contents) = parent.parent()
+        && contents.file_name().and_then(|n| n.to_str()) == Some("Contents")
+        && let Some(app_bundle) = contents.parent()
+        && app_bundle
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+        && let Some(bundle_parent) = app_bundle.parent()
+    {
+        return Some(bundle_parent);
+    }
+    Some(parent)
+}
+
+/// Resolve active config and sessions directories with portable-mode precedence:
+/// 1. `GERBERKIT_DATA_DIR` environment variable (non-empty) → `<dir>` & `<dir>/sessions`
+/// 2. Linux AppImage (`APPIMAGE` env var):
+///    - `<APPIMAGE>.config` directory if it exists
+///    - `portable` / `portable.txt` marker next to `$APPIMAGE` → `<parent>/data`
+/// 3. `portable` / `portable.txt` marker next to the executable (or next to `.app` on macOS) → `<dir>/data`
+/// 4. Installed fallback: `directories::ProjectDirs::from("", "", "gerberkit")` (unchanged).
+pub fn resolve_data_dirs(
+    exe_path: Option<&Path>,
+    appimage_env: Option<&str>,
+    data_dir_env: Option<&str>,
+) -> Option<ResolvedDataDirs> {
+    if let Some(dir) = data_dir_env.map(str::trim).filter(|s| !s.is_empty()) {
+        let root = PathBuf::from(dir);
+        return Some(ResolvedDataDirs {
+            sessions_dir: root.join("sessions"),
+            config_dir: root,
+            is_portable: true,
+        });
     }
 
-    /// OS-standard config file path (`%APPDATA%\gerberkit\config.toml`, etc.).
+    if let Some(appimage) = appimage_env.map(str::trim).filter(|s| !s.is_empty()) {
+        let mut config_os = std::ffi::OsString::from(appimage);
+        config_os.push(".config");
+        let appimage_config = PathBuf::from(config_os);
+        if appimage_config.is_dir() {
+            return Some(ResolvedDataDirs {
+                sessions_dir: appimage_config.join("sessions"),
+                config_dir: appimage_config,
+                is_portable: true,
+            });
+        }
+        if let Some(parent) = Path::new(appimage).parent()
+            && has_portable_marker(parent)
+        {
+            let root = parent.join("data");
+            return Some(ResolvedDataDirs {
+                sessions_dir: root.join("sessions"),
+                config_dir: root,
+                is_portable: true,
+            });
+        }
+    } else if let Some(exe) = exe_path
+        && let Some(marker_dir) = portable_marker_dir_for_exe(exe)
+        && has_portable_marker(marker_dir)
+    {
+        let root = marker_dir.join("data");
+        return Some(ResolvedDataDirs {
+            sessions_dir: root.join("sessions"),
+            config_dir: root,
+            is_portable: true,
+        });
+    }
+
+    ProjectDirs::from("", "", "gerberkit").map(|dirs| ResolvedDataDirs {
+        config_dir: dirs.config_dir().to_path_buf(),
+        sessions_dir: dirs.data_dir().join("sessions"),
+        is_portable: false,
+    })
+}
+
+impl UserConfig {
+    fn resolved_data_dirs() -> Option<ResolvedDataDirs> {
+        let exe = std::env::current_exe().ok();
+        let appimage = std::env::var("APPIMAGE").ok();
+        let data_dir = std::env::var("GERBERKIT_DATA_DIR").ok();
+        resolve_data_dirs(exe.as_deref(), appimage.as_deref(), data_dir.as_deref())
+    }
+
+    /// Returns `true` when GerberKit is running in portable mode (via `GERBERKIT_DATA_DIR`,
+    /// a `portable` / `portable.txt` marker file, or an AppImage `.config` directory).
+    pub fn is_portable_mode() -> bool {
+        Self::resolved_data_dirs().is_some_and(|d| d.is_portable)
+    }
+
+    /// Active config directory (`%APPDATA%\gerberkit\`, or portable data root).
+    pub fn config_dir() -> Option<PathBuf> {
+        Self::resolved_data_dirs().map(|d| d.config_dir)
+    }
+
+    /// Active config file path (`config.toml` inside [`Self::config_dir`]).
     pub fn config_path() -> Option<PathBuf> {
         Self::config_dir().map(|dir| dir.join("config.toml"))
     }
 
-    /// OS-standard custom DRC presets directory (`%APPDATA%\gerberkit\drc_presets\`, etc.).
+    /// Active custom DRC presets directory (`drc_presets/` inside [`Self::config_dir`]).
     pub fn drc_presets_dir() -> Option<PathBuf> {
         Self::config_dir().map(|dir| dir.join("drc_presets"))
     }
 
-    /// OS-standard auto-save sessions directory (`%APPDATA%\gerberkit\sessions\`, etc.).
+    /// Active auto-save sessions directory (`sessions/` inside data dir or portable root).
     pub fn sessions_dir() -> Option<PathBuf> {
-        ProjectDirs::from("", "", "gerberkit").map(|dirs| dirs.data_dir().join("sessions"))
+        Self::resolved_data_dirs().map(|d| d.sessions_dir)
     }
 
     /// Persist `UserConfig` to `config.toml`, creating parent directories as needed.
@@ -1396,5 +1501,102 @@ show_welcome_on_startup = false
 "#;
         let decoded: UserConfig = toml::from_str(empty_drc_toml).unwrap();
         assert_eq!(decoded.drc.default_preset_id, "default");
+    }
+
+    #[test]
+    fn resolve_data_dirs_installed_mode_uses_project_dirs() {
+        let root = make_temp_dir("installed_mode");
+        let exe = root.join("gerberkit.exe");
+        fs::write(&exe, b"").unwrap();
+
+        let resolved = resolve_data_dirs(Some(&exe), None, None).expect("project dirs");
+        let expected = ProjectDirs::from("", "", "gerberkit").expect("project dirs");
+        assert!(!resolved.is_portable);
+        assert_eq!(resolved.config_dir, expected.config_dir());
+        assert_eq!(resolved.sessions_dir, expected.data_dir().join("sessions"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_data_dirs_env_override_takes_precedence() {
+        let root = make_temp_dir("env_override");
+        let exe = root.join("gerberkit.exe");
+        fs::write(&exe, b"").unwrap();
+        fs::write(root.join("portable"), b"").unwrap();
+
+        let custom = root.join("custom_data");
+        let custom_str = custom.to_string_lossy().into_owned();
+        let resolved =
+            resolve_data_dirs(Some(&exe), None, Some(&custom_str)).expect("env override");
+        assert!(resolved.is_portable);
+        assert_eq!(resolved.config_dir, custom);
+        assert_eq!(resolved.sessions_dir, custom.join("sessions"));
+
+        // Blank env var falls through to portable marker
+        let fallback = resolve_data_dirs(Some(&exe), None, Some("   ")).expect("marker");
+        assert!(fallback.is_portable);
+        assert_eq!(fallback.config_dir, root.join("data"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_data_dirs_portable_marker_next_to_exe() {
+        let root = make_temp_dir("portable_marker");
+        let exe = root.join("gerberkit");
+        fs::write(&exe, b"").unwrap();
+        fs::write(root.join("portable.txt"), b"").unwrap();
+
+        let resolved = resolve_data_dirs(Some(&exe), None, None).expect("portable marker");
+        assert!(resolved.is_portable);
+        assert_eq!(resolved.config_dir, root.join("data"));
+        assert_eq!(resolved.sessions_dir, root.join("data").join("sessions"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_data_dirs_macos_app_bundle_parent_lookup() {
+        let root = make_temp_dir("macos_bundle");
+        let macos_dir = root.join("GerberKit.app").join("Contents").join("MacOS");
+        fs::create_dir_all(&macos_dir).unwrap();
+        let exe = macos_dir.join("gerberkit");
+        fs::write(&exe, b"").unwrap();
+        fs::write(root.join("portable"), b"").unwrap();
+
+        let resolved = resolve_data_dirs(Some(&exe), None, None).expect("macos portable");
+        assert!(resolved.is_portable);
+        assert_eq!(resolved.config_dir, root.join("data"));
+        assert_eq!(resolved.sessions_dir, root.join("data").join("sessions"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolve_data_dirs_appimage_marker_and_dot_config() {
+        let root = make_temp_dir("appimage");
+        let appimage_path = root.join("gerberkit-v0.1.0-x86_64-linux.AppImage");
+        let appimage_str = appimage_path.to_string_lossy().into_owned();
+        let inner_exe = root.join("mount").join("usr").join("bin").join("gerberkit");
+
+        // 1. Marker next to $APPIMAGE
+        fs::write(root.join("portable"), b"").unwrap();
+        let resolved =
+            resolve_data_dirs(Some(&inner_exe), Some(&appimage_str), None).expect("appimage");
+        assert!(resolved.is_portable);
+        assert_eq!(resolved.config_dir, root.join("data"));
+        assert_eq!(resolved.sessions_dir, root.join("data").join("sessions"));
+
+        // 2. <AppImage>.config directory takes precedence over marker next to $APPIMAGE
+        let dot_config = root.join("gerberkit-v0.1.0-x86_64-linux.AppImage.config");
+        fs::create_dir_all(&dot_config).unwrap();
+        let resolved_cfg =
+            resolve_data_dirs(Some(&inner_exe), Some(&appimage_str), None).expect("appimage cfg");
+        assert!(resolved_cfg.is_portable);
+        assert_eq!(resolved_cfg.config_dir, dot_config);
+        assert_eq!(resolved_cfg.sessions_dir, dot_config.join("sessions"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

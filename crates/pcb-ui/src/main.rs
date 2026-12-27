@@ -132,6 +132,35 @@ fn load_app_icon() -> Option<egui::IconData> {
     })
 }
 
+/// Extract positional startup file/folder paths from CLI arguments,
+/// skipping `args[0]`, macOS LaunchServices `-psn_*` flags, and unknown `-` flags
+/// unless preceded by `--`.
+fn parse_startup_paths<I, S>(args: I) -> Vec<PathBuf>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    let mut paths = Vec::new();
+    let mut after_double_dash = false;
+    for arg in args.into_iter().skip(1) {
+        let s = arg.as_ref();
+        if s.is_empty() {
+            continue;
+        }
+        if !after_double_dash {
+            if s == "--" {
+                after_double_dash = true;
+                continue;
+            }
+            if s.starts_with("-psn_") || s.starts_with('-') {
+                continue;
+            }
+        }
+        paths.push(PathBuf::from(s));
+    }
+    paths
+}
+
 fn main() -> eframe::Result {
     // Headless UI screenshot gallery capture mode:
     //   gerberkit --capture-ui <out_dir> [--board <path>] [--diff-new <path>]
@@ -219,9 +248,49 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
 
+    let initial_paths = parse_startup_paths(&args);
+
     eframe::run_native(
         "GerberKit",
         native_options,
-        Box::new(|cc| Ok(Box::new(app::GerberKitApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(app::GerberKitApp::new(cc, initial_paths)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_startup_paths_ignores_macos_psn_and_flags() {
+        let args = [
+            "gerberkit",
+            "-psn_0_123456",
+            "--unknown-flag",
+            "/tmp/board.gkproj",
+        ];
+        assert_eq!(
+            parse_startup_paths(args),
+            vec![PathBuf::from("/tmp/board.gkproj")]
+        );
+    }
+
+    #[test]
+    fn parse_startup_paths_preserves_multiple_paths_and_double_dash() {
+        let args = ["gerberkit", "top.gtl", "drill.drl", "--", "-weird-name.gbr"];
+        assert_eq!(
+            parse_startup_paths(args),
+            vec![
+                PathBuf::from("top.gtl"),
+                PathBuf::from("drill.drl"),
+                PathBuf::from("-weird-name.gbr"),
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_startup_paths_empty_when_only_binary_or_psn() {
+        assert!(parse_startup_paths(["gerberkit"]).is_empty());
+        assert!(parse_startup_paths(["gerberkit", "-psn_0_98765"]).is_empty());
+    }
 }

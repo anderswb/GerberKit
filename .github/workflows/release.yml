@@ -65,35 +65,111 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Validated release ${TAG} (version ${VERSION})"
 
-  build:
-    name: Build (${{ matrix.target }})
+  build-windows:
+    name: Build (Windows x86_64)
     needs: validate
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            archive_ext: zip
-            bin_ext: .exe
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            archive_ext: tar.gz
-            bin_ext: ""
-          - os: macos-14
-            target: aarch64-apple-darwin
-            archive_ext: tar.gz
-            bin_ext: ""
-          - os: macos-14
-            target: x86_64-apple-darwin
-            archive_ext: tar.gz
-            bin_ext: ""
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-x86_64-pc-windows-msvc
+
+      - name: Build release binaries
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --bin gerberkit --bin pcb-cli
+
+      - name: Package installer, portable desktop, and CLI
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # 1. Inno Setup 6 installer
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $fallback = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $fallback) {
+              $iscc = $fallback
+            } else {
+              throw "Inno Setup compiler (ISCC.exe) not found on runner"
+            }
+          }
+          & $iscc "/DAppVersion=$($env:VERSION)" packaging\windows\gerberkit.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 2. Portable desktop archive (with empty portable marker)
+          $portableDir = "gerberkit-v$($env:VERSION)-x86_64-windows-portable"
+          New-Item -ItemType Directory -Force -Path "stage/$portableDir" | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/gerberkit.exe" "stage/$portableDir/"
+          New-Item -ItemType File -Force -Path "stage/$portableDir/portable" | Out-Null
+          Copy-Item LICENSE, README.md "stage/$portableDir/"
+          Copy-Item "crates/pcb-ui/assets/icons/LICENSE" "stage/$portableDir/LICENSE-LUCIDE"
+          Compress-Archive -Path "stage/$portableDir" -DestinationPath "dist/$portableDir.zip" -Force
+
+          # 3. Standalone CLI archive
+          $cliDir = "pcb-cli-v$($env:VERSION)-x86_64-windows"
+          New-Item -ItemType Directory -Force -Path "stage/$cliDir" | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/pcb-cli.exe" "stage/$cliDir/"
+          Copy-Item LICENSE, README.md "stage/$cliDir/"
+          Compress-Archive -Path "stage/$cliDir" -DestinationPath "dist/$cliDir.zip" -Force
+
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-windows
+          path: dist/*
+          if-no-files-found: error
+
+  build-macos:
+    name: Build (macOS Universal)
+    needs: validate
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos-universal
+
+      - name: Build Apple Silicon (aarch64) binaries
+        run: cargo build --release --locked --target aarch64-apple-darwin --bin gerberkit --bin pcb-cli
+
+      - name: Build Intel (x86_64) binaries
+        run: cargo build --release --locked --target x86_64-apple-darwin --bin gerberkit --bin pcb-cli
+
+      - name: Package Universal DMG, portable zip, and CLI tar.gz
+        shell: bash
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: bash packaging/macos/build-macos.sh "${VERSION}" dist
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-macos
+          path: dist/*
+          if-no-files-found: error
+
+  build-linux:
+    name: Build (Linux x86_64)
+    needs: validate
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Linux system & packaging dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -104,84 +180,68 @@ jobs:
             libasound2-dev \
             libxcb-render0-dev \
             libxcb-shape0-dev \
-            libxcb-xfixes0-dev
+            libxcb-xfixes0-dev \
+            rpm
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-unknown-linux-gnu
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-${{ matrix.target }}
+          key: release-x86_64-unknown-linux-gnu
 
       - name: Build release binaries
-        run: |
-          cargo build --release --locked --target ${{ matrix.target }} --bin gerberkit --bin pcb-cli
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu --bin gerberkit --bin pcb-cli
 
-      - name: Package archives (Unix)
-        if: runner.os != 'Windows'
+      - name: Package .deb, .rpm, AppImage, portable tar.gz, and CLI tar.gz
         shell: bash
         env:
           VERSION: ${{ needs.validate.outputs.version }}
-          TARGET: ${{ matrix.target }}
         run: |
+          set -euo pipefail
+          BIN_DIR="target/x86_64-unknown-linux-gnu/release"
           mkdir -p dist
 
-          # Desktop archive
-          DESKTOP_DIR="gerberkit-v${VERSION}-${TARGET}"
-          mkdir -p "stage/${DESKTOP_DIR}"
-          cp "target/${TARGET}/release/gerberkit" "stage/${DESKTOP_DIR}/"
-          cp LICENSE README.md "stage/${DESKTOP_DIR}/"
-          cp crates/pcb-ui/assets/icons/LICENSE "stage/${DESKTOP_DIR}/LICENSE-LUCIDE"
-          chmod +x "stage/${DESKTOP_DIR}/gerberkit"
-          tar -C stage -czf "dist/${DESKTOP_DIR}.tar.gz" "${DESKTOP_DIR}"
+          # 1. Debian/Ubuntu .deb
+          bash packaging/linux/build-deb.sh "${VERSION}" "${BIN_DIR}" dist
 
-          # Headless CLI archive
-          CLI_DIR="pcb-cli-v${VERSION}-${TARGET}"
+          # 2. Fedora/RHEL/SUSE .rpm
+          bash packaging/linux/build-rpm.sh "${VERSION}" "${BIN_DIR}" dist
+
+          # 3. Portable AppImage
+          bash packaging/linux/build-appimage.sh "${VERSION}" "${BIN_DIR}" dist
+
+          # 4. Portable desktop .tar.gz (with empty portable marker)
+          PORTABLE_DIR="gerberkit-v${VERSION}-x86_64-linux-portable"
+          mkdir -p "stage/${PORTABLE_DIR}"
+          cp "${BIN_DIR}/gerberkit" "stage/${PORTABLE_DIR}/"
+          chmod +x "stage/${PORTABLE_DIR}/gerberkit"
+          : > "stage/${PORTABLE_DIR}/portable"
+          cp LICENSE README.md "stage/${PORTABLE_DIR}/"
+          cp crates/pcb-ui/assets/icons/LICENSE "stage/${PORTABLE_DIR}/LICENSE-LUCIDE"
+          tar -C stage -czf "dist/${PORTABLE_DIR}.tar.gz" "${PORTABLE_DIR}"
+
+          # 5. Standalone CLI .tar.gz
+          CLI_DIR="pcb-cli-v${VERSION}-x86_64-linux"
           mkdir -p "stage/${CLI_DIR}"
-          cp "target/${TARGET}/release/pcb-cli" "stage/${CLI_DIR}/"
-          cp LICENSE README.md "stage/${CLI_DIR}/"
+          cp "${BIN_DIR}/pcb-cli" "stage/${CLI_DIR}/"
           chmod +x "stage/${CLI_DIR}/pcb-cli"
+          cp LICENSE README.md "stage/${CLI_DIR}/"
           tar -C stage -czf "dist/${CLI_DIR}.tar.gz" "${CLI_DIR}"
 
           ls -lh dist/
 
-      - name: Package archives (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          VERSION: ${{ needs.validate.outputs.version }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-
-          # Desktop archive
-          $desktopDir = "gerberkit-v$($env:VERSION)-$($env:TARGET)"
-          New-Item -ItemType Directory -Force -Path "stage/$desktopDir" | Out-Null
-          Copy-Item "target/$($env:TARGET)/release/gerberkit.exe" "stage/$desktopDir/"
-          Copy-Item LICENSE, README.md "stage/$desktopDir/"
-          Copy-Item "crates/pcb-ui/assets/icons/LICENSE" "stage/$desktopDir/LICENSE-LUCIDE"
-          Compress-Archive -Path "stage/$desktopDir" -DestinationPath "dist/$desktopDir.zip" -Force
-
-          # Headless CLI archive
-          $cliDir = "pcb-cli-v$($env:VERSION)-$($env:TARGET)"
-          New-Item -ItemType Directory -Force -Path "stage/$cliDir" | Out-Null
-          Copy-Item "target/$($env:TARGET)/release/pcb-cli.exe" "stage/$cliDir/"
-          Copy-Item LICENSE, README.md "stage/$cliDir/"
-          Compress-Archive -Path "stage/$cliDir" -DestinationPath "dist/$cliDir.zip" -Force
-
-          Get-ChildItem dist | Format-Table Name, Length
-
-      - name: Upload build artifacts
+      - name: Upload Linux artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: release-${{ matrix.target }}
+          name: release-linux
           path: dist/*
           if-no-files-found: error
 
   publish:
     name: Generate checksums & Draft Release
-    needs: [validate, build]
+    needs: [validate, build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -197,7 +257,7 @@ jobs:
         shell: bash
         run: |
           cd artifacts
-          sha256sum gerberkit-* pcb-cli-* | sort -k2 > SHA256SUMS.txt
+          sha256sum gerberkit* pcb-cli* | sort -k2 > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload consolidated release bundle (dry-run inspection)
@@ -227,13 +287,19 @@ jobs:
           print()
           print("---")
           print()
+          print("### Downloads")
+          print("- **Windows (x86_64):** Installer (`*-windows-setup.exe`), Portable (`.zip`), or standalone `pcb-cli` (`.zip`).")
+          print("- **macOS (Universal — Apple Silicon & Intel):** Disk Image (`.dmg`), Portable (`.zip`), or standalone `pcb-cli` (`.tar.gz`).")
+          print("- **Linux (x86_64):** Debian/Ubuntu (`.deb`), Fedora/RHEL/SUSE (`.rpm`), Portable `.AppImage`, Portable `.tar.gz`, or standalone `pcb-cli` (`.tar.gz`).")
+          print("- **Portable Mode:** Portable packages include an empty `portable` marker file and store `config.toml`, `drc_presets/`, and `sessions/` in a local `data/` folder.")
+          print()
           print("### Verification")
-          print("Verify downloaded archives against `SHA256SUMS.txt`:")
+          print("Verify downloaded files against `SHA256SUMS.txt`:")
           print("```bash")
           print("sha256sum -c SHA256SUMS.txt --ignore-missing")
           print("```")
           print()
-          print("> **Unsigned binaries:** Prebuilt Windows and macOS binaries are currently unsigned. "
+          print("> **Unsigned binaries:** Prebuilt Windows and macOS installers/binaries are currently unsigned. "
                 "Windows SmartScreen or macOS Gatekeeper may display a warning on first launch.")
           PY
           cat release_notes.md

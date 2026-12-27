@@ -321,6 +321,11 @@ impl GerberKitApp {
                         ui.monospace("Unavailable");
                         ui.end_row();
                     }
+                    if UserConfig::is_portable_mode() {
+                        ui.colored_label(sec_col, "Mode:");
+                        ui.label("Portable Mode");
+                        ui.end_row();
+                    }
                     if let Some(cfg_path) = UserConfig::config_path() {
                         ui.colored_label(sec_col, "Config:");
                         ui.monospace(cfg_path.display().to_string());

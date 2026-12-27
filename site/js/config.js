@@ -22,14 +22,17 @@ window.GERBERKIT_CONFIG = {
 
   // Static release asset filename templates ({version} is replaced with version).
   assets: {
-    windowsDesktop: "gerberkit-v{version}-x86_64-pc-windows-msvc.zip",
-    windowsCli: "pcb-cli-v{version}-x86_64-pc-windows-msvc.zip",
-    linuxDesktop: "gerberkit-v{version}-x86_64-unknown-linux-gnu.tar.gz",
-    linuxCli: "pcb-cli-v{version}-x86_64-unknown-linux-gnu.tar.gz",
-    macosArmDesktop: "gerberkit-v{version}-aarch64-apple-darwin.tar.gz",
-    macosArmCli: "pcb-cli-v{version}-aarch64-apple-darwin.tar.gz",
-    macosIntelDesktop: "gerberkit-v{version}-x86_64-apple-darwin.tar.gz",
-    macosIntelCli: "pcb-cli-v{version}-x86_64-apple-darwin.tar.gz",
+    windowsInstaller: "gerberkit-v{version}-x86_64-windows-setup.exe",
+    windowsPortable: "gerberkit-v{version}-x86_64-windows-portable.zip",
+    windowsCli: "pcb-cli-v{version}-x86_64-windows.zip",
+    macosInstaller: "gerberkit-v{version}-macos-universal.dmg",
+    macosPortable: "gerberkit-v{version}-macos-universal-portable.zip",
+    macosCli: "pcb-cli-v{version}-macos-universal.tar.gz",
+    linuxDeb: "gerberkit_{version}_amd64.deb",
+    linuxRpm: "gerberkit-{version}-1.x86_64.rpm",
+    linuxAppImage: "gerberkit-v{version}-x86_64-linux.AppImage",
+    linuxPortable: "gerberkit-v{version}-x86_64-linux-portable.tar.gz",
+    linuxCli: "pcb-cli-v{version}-x86_64-linux.tar.gz",
     checksums: "SHA256SUMS.txt"
   }
 };

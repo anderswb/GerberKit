@@ -1,20 +1,27 @@
 # Releasing GerberKit
 
-GerberKit ships prebuilt desktop (`gerberkit`) and headless CLI (`pcb-cli`) archives via **GitHub Releases**, with **[abrandtconsult.dk/gerberkit](https://abrandtconsult.dk/gerberkit/)** as the primary entry point and download page.
+GerberKit ships native installers, portable desktop packages, and headless CLI (`pcb-cli`) archives via **GitHub Releases**, with **[abrandtconsult.dk/gerberkit](https://abrandtconsult.dk/gerberkit/)** as the primary entry point and download page.
 
 ## Release Artifacts
 
-Each tagged release (`vX.Y.Z`) builds and attaches 9 files via [`.github/workflows/release.yml`](../.github/workflows/release.yml):
+Each tagged release (`vX.Y.Z`) builds and attaches 12 files (11 platform packages + `SHA256SUMS.txt`) via [`.github/workflows/release.yml`](../.github/workflows/release.yml):
 
-| Platform | Target | Archives |
+| Platform | Kind | Filename |
 | :--- | :--- | :--- |
-| Windows (x86_64) | `x86_64-pc-windows-msvc` | `gerberkit-vX.Y.Z-x86_64-pc-windows-msvc.zip`, `pcb-cli-vX.Y.Z-x86_64-pc-windows-msvc.zip` |
-| Linux (x86_64, Ubuntu 22.04 glibc) | `x86_64-unknown-linux-gnu` | `gerberkit-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz`, `pcb-cli-vX.Y.Z-x86_64-unknown-linux-gnu.tar.gz` |
-| macOS (Apple Silicon) | `aarch64-apple-darwin` | `gerberkit-vX.Y.Z-aarch64-apple-darwin.tar.gz`, `pcb-cli-vX.Y.Z-aarch64-apple-darwin.tar.gz` |
-| macOS (Intel) | `x86_64-apple-darwin` | `gerberkit-vX.Y.Z-x86_64-apple-darwin.tar.gz`, `pcb-cli-vX.Y.Z-x86_64-apple-darwin.tar.gz` |
-| Checksums | All platforms | `SHA256SUMS.txt` |
+| Windows (x86_64) | Inno Setup Installer | `gerberkit-vX.Y.Z-x86_64-windows-setup.exe` |
+| Windows (x86_64) | Portable Desktop | `gerberkit-vX.Y.Z-x86_64-windows-portable.zip` |
+| Windows (x86_64) | Standalone CLI | `pcb-cli-vX.Y.Z-x86_64-windows.zip` |
+| macOS (Universal) | Disk Image Installer | `gerberkit-vX.Y.Z-macos-universal.dmg` |
+| macOS (Universal) | Portable Desktop | `gerberkit-vX.Y.Z-macos-universal-portable.zip` |
+| macOS (Universal) | Standalone CLI | `pcb-cli-vX.Y.Z-macos-universal.tar.gz` |
+| Linux (x86_64, Ubuntu 22.04) | Debian / Ubuntu Package | `gerberkit_X.Y.Z_amd64.deb` |
+| Linux (x86_64, Ubuntu 22.04) | Fedora / RHEL / SUSE Package | `gerberkit-X.Y.Z-1.x86_64.rpm` |
+| Linux (x86_64, Ubuntu 22.04) | Portable AppImage | `gerberkit-vX.Y.Z-x86_64-linux.AppImage` |
+| Linux (x86_64, Ubuntu 22.04) | Portable Archive | `gerberkit-vX.Y.Z-x86_64-linux-portable.tar.gz` |
+| Linux (x86_64, Ubuntu 22.04) | Standalone CLI | `pcb-cli-vX.Y.Z-x86_64-linux.tar.gz` |
+| All Platforms | Checksums | `SHA256SUMS.txt` |
 
-Each archive includes `LICENSE` (`AGPL-3.0-only`) and `README.md`; desktop archives also include `LICENSE-LUCIDE` for the bundled Lucide icons.
+All desktop distributions include `LICENSE` (`AGPL-3.0-only`), `README.md`, and `LICENSE-LUCIDE` (from `crates/pcb-ui/assets/icons/LICENSE`); CLI-only archives include `LICENSE` and `README.md`. Portable desktop packages include an empty `portable` marker file so settings, custom DRC presets, and sessions stay in a local `data/` directory.
 
 ## Step-by-Step Release Checklist
 
@@ -35,8 +42,9 @@ Each archive includes `LICENSE` (`AGPL-3.0-only`) and `README.md`; desktop archi
    ```
 
 4. **Review and publish the Draft GitHub Release**
-   - Pushing `vX.Y.Z` triggers `.github/workflows/release.yml`, which builds all 4 targets, generates `SHA256SUMS.txt`, and creates a **Draft** release on GitHub (`https://github.com/anderswb/GerberKit/releases`).
-   - A Draft release is private to repository maintainers so you can verify the 9 attached files and release notes before anyone sees them.
+   - Pushing `vX.Y.Z` triggers `.github/workflows/release.yml`, which builds all 3 platform jobs (Windows x86_64, macOS Universal, Linux x86_64), generates `SHA256SUMS.txt`, and creates a **Draft** release on GitHub (`https://github.com/anderswb/GerberKit/releases`).
+   - A Draft release is private to repository maintainers so you can verify all 12 attached files and release notes before anyone sees them.
+   - Smoke-test the installer and portable package on target OSes if needed (check `.gkproj` double-click launch, portable `data/` folder creation, and `SHA256SUMS.txt` verification).
    - Click **Edit** → **Publish release**. Once published, `https://abrandtconsult.dk/gerberkit/downloads.html` automatically picks up the latest version, file sizes, and download links via the GitHub Releases API.
 
 5. **Deploy `site/` to `abrandtconsult.dk/gerberkit/`**
@@ -50,7 +58,7 @@ Each archive includes `LICENSE` (`AGPL-3.0-only`) and `README.md`; desktop archi
 
 ## Dry-Run Builds (Without Publishing)
 
-You can test the full 4-target build pipeline at any time without tagging or creating a GitHub Release:
-1. Open **Actions → Release → Run workflow** on GitHub.
+You can test the full cross-platform build and packaging pipeline at any time without tagging or creating a GitHub Release:
+1. Open **Actions → Release → Run workflow** on GitHub (or run `gh workflow run release.yml --ref main -f version=0.1.0`).
 2. Enter a version string (e.g. `0.1.0`) and click **Run workflow**.
-3. Download the `release-bundle-v0.1.0` workflow artifact to inspect the packaged archives locally.
+3. Download the `release-bundle-v0.1.0` workflow artifact to inspect all 11 packaged installers/archives and `SHA256SUMS.txt` locally.

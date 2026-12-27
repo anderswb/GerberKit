@@ -48,6 +48,21 @@ impl GerberKitApp {
             session.tick_auto_blink(&ctx);
         }
 
+        // Handle positional CLI startup paths once on the first frame
+        if !self.pending_startup_paths.is_empty() {
+            let startup_paths = std::mem::take(&mut self.pending_startup_paths);
+            self.welcome_modal_open = false;
+            if startup_paths.len() == 1
+                && startup_paths[0]
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("gkproj"))
+            {
+                self.open_project_from_path(startup_paths[0].clone(), ctx.clone());
+            } else {
+                self.stage_import_paths(&startup_paths);
+            }
+        }
+
         // Handle OS drag-and-drop onto window (.gkproj opens directly; others stage via Import dialog)
         let (dropped, hovering_files): (Vec<PathBuf>, bool) = ctx.input(|i| {
             let paths = i

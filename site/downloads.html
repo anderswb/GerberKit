@@ -96,16 +96,24 @@
             <div class="platform-head">
               <div>
                 <h3>Windows</h3>
-                <div class="platform-sub">x86_64 &middot; MSVC (DirectX 12 / Vulkan)</div>
+                <div class="platform-sub">x86_64 &middot; DirectX 12 / Vulkan</div>
               </div>
               <span class="badge badge-detected os-detected-badge" hidden>Detected</span>
             </div>
 
             <div class="download-list">
-              <a class="download-btn primary-dl" data-asset="windowsDesktop" href="#">
+              <a class="download-btn primary-dl" data-asset="windowsInstaller" href="#">
                 <span class="download-btn-label">
-                  <span class="download-btn-title">gerberkit (Desktop)</span>
-                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-pc-windows-msvc.zip</span>
+                  <span class="download-btn-title">gerberkit &mdash; Installer</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-windows-setup.exe</span>
+                </span>
+                <span class="download-btn-meta">.exe</span>
+              </a>
+
+              <a class="download-btn" data-asset="windowsPortable" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; Portable</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-windows-portable.zip</span>
                 </span>
                 <span class="download-btn-meta">.zip</span>
               </a>
@@ -113,13 +121,52 @@
               <a class="download-btn" data-asset="windowsCli" href="#">
                 <span class="download-btn-label">
                   <span class="download-btn-title">pcb-cli (Headless CLI)</span>
-                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-pc-windows-msvc.zip</span>
+                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-windows.zip</span>
                 </span>
                 <span class="download-btn-meta">.zip</span>
               </a>
             </div>
 
-            <p class="platform-note">Portable archive. Extract and run <code>gerberkit.exe</code>, or add <code>pcb-cli.exe</code> to <code>PATH</code>.</p>
+            <p class="platform-note">Per-user installer (no admin required) with optional <code>pcb-cli</code> and <code>.gkproj</code> association. Portable Mode stores settings in a local <code>data/</code> folder. Unsigned binary: click <em>More info &rarr; Run anyway</em> if SmartScreen prompts.</p>
+          </article>
+
+          <!-- macOS -->
+          <article class="platform-card" data-os="macos">
+            <div class="platform-head">
+              <div>
+                <h3>macOS</h3>
+                <div class="platform-sub">Universal (Apple Silicon &amp; Intel) &middot; Metal</div>
+              </div>
+              <span class="badge badge-detected os-detected-badge" hidden>Detected</span>
+            </div>
+
+            <div class="download-list">
+              <a class="download-btn primary-dl" data-asset="macosInstaller" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; Universal Installer</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-macos-universal.dmg</span>
+                </span>
+                <span class="download-btn-meta">.dmg</span>
+              </a>
+
+              <a class="download-btn" data-asset="macosPortable" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; Portable</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-macos-universal-portable.zip</span>
+                </span>
+                <span class="download-btn-meta">.zip</span>
+              </a>
+
+              <a class="download-btn" data-asset="macosCli" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">pcb-cli (Headless CLI)</span>
+                  <span class="download-btn-file">pcb-cli-v0.1.0-macos-universal.tar.gz</span>
+                </span>
+                <span class="download-btn-meta">.tar.gz</span>
+              </a>
+            </div>
+
+            <p class="platform-note">Universal binary for macOS 12+ (Metal). Portable Mode stores settings in a local <code>data/</code> folder next to <code>GerberKit.app</code>. Unsigned app: right-click &rarr; <em>Open</em> (or allow in <em>Privacy &amp; Security</em>) on first launch.</p>
           </article>
 
           <!-- Linux -->
@@ -133,10 +180,34 @@
             </div>
 
             <div class="download-list">
-              <a class="download-btn primary-dl" data-asset="linuxDesktop" href="#">
+              <a class="download-btn primary-dl" data-asset="linuxDeb" href="#">
                 <span class="download-btn-label">
-                  <span class="download-btn-title">gerberkit (Desktop)</span>
-                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-unknown-linux-gnu.tar.gz</span>
+                  <span class="download-btn-title">gerberkit &mdash; Debian / Ubuntu</span>
+                  <span class="download-btn-file">gerberkit_0.1.0_amd64.deb</span>
+                </span>
+                <span class="download-btn-meta">.deb</span>
+              </a>
+
+              <a class="download-btn" data-asset="linuxRpm" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; Fedora / RHEL / SUSE</span>
+                  <span class="download-btn-file">gerberkit-0.1.0-1.x86_64.rpm</span>
+                </span>
+                <span class="download-btn-meta">.rpm</span>
+              </a>
+
+              <a class="download-btn" data-asset="linuxAppImage" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; AppImage (Portable)</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-linux.AppImage</span>
+                </span>
+                <span class="download-btn-meta">.AppImage</span>
+              </a>
+
+              <a class="download-btn" data-asset="linuxPortable" href="#">
+                <span class="download-btn-label">
+                  <span class="download-btn-title">gerberkit &mdash; Portable Archive</span>
+                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-linux-portable.tar.gz</span>
                 </span>
                 <span class="download-btn-meta">.tar.gz</span>
               </a>
@@ -144,60 +215,13 @@
               <a class="download-btn" data-asset="linuxCli" href="#">
                 <span class="download-btn-label">
                   <span class="download-btn-title">pcb-cli (Headless CLI)</span>
-                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-unknown-linux-gnu.tar.gz</span>
+                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-linux.tar.gz</span>
                 </span>
                 <span class="download-btn-meta">.tar.gz</span>
               </a>
             </div>
 
-            <p class="platform-note">Desktop binary requires GTK 3 and Vulkan/OpenGL drivers; <code>pcb-cli</code> runs headless without GTK.</p>
-          </article>
-
-          <!-- macOS -->
-          <article class="platform-card" data-os="macos">
-            <div class="platform-head">
-              <div>
-                <h3>macOS</h3>
-                <div class="platform-sub">Apple Silicon (aarch64) &amp; Intel (x86_64) &middot; Metal</div>
-              </div>
-              <span class="badge badge-detected os-detected-badge" hidden>Detected</span>
-            </div>
-
-            <div class="download-list">
-              <a class="download-btn primary-dl" data-asset="macosArmDesktop" href="#">
-                <span class="download-btn-label">
-                  <span class="download-btn-title">gerberkit &mdash; Apple Silicon</span>
-                  <span class="download-btn-file">gerberkit-v0.1.0-aarch64-apple-darwin.tar.gz</span>
-                </span>
-                <span class="download-btn-meta">arm64</span>
-              </a>
-
-              <a class="download-btn" data-asset="macosArmCli" href="#">
-                <span class="download-btn-label">
-                  <span class="download-btn-title">pcb-cli &mdash; Apple Silicon</span>
-                  <span class="download-btn-file">pcb-cli-v0.1.0-aarch64-apple-darwin.tar.gz</span>
-                </span>
-                <span class="download-btn-meta">arm64</span>
-              </a>
-
-              <a class="download-btn" data-asset="macosIntelDesktop" href="#">
-                <span class="download-btn-label">
-                  <span class="download-btn-title">gerberkit &mdash; Intel</span>
-                  <span class="download-btn-file">gerberkit-v0.1.0-x86_64-apple-darwin.tar.gz</span>
-                </span>
-                <span class="download-btn-meta">x86_64</span>
-              </a>
-
-              <a class="download-btn" data-asset="macosIntelCli" href="#">
-                <span class="download-btn-label">
-                  <span class="download-btn-title">pcb-cli &mdash; Intel</span>
-                  <span class="download-btn-file">pcb-cli-v0.1.0-x86_64-apple-darwin.tar.gz</span>
-                </span>
-                <span class="download-btn-meta">x86_64</span>
-              </a>
-            </div>
-
-            <p class="platform-note">Uses Metal via <code>wgpu</code> on macOS 12+.</p>
+            <p class="platform-note"><code>.deb</code> and <code>.rpm</code> install both <code>gerberkit</code> and <code>pcb-cli</code> with <code>.gkproj</code> MIME support. Portable archives store settings in a local <code>data/</code> folder; AppImage also supports <code>&lt;AppImage&gt;.config</code>.</p>
           </article>
         </div>
       </div>
@@ -220,8 +244,8 @@
               <span class="code-label">Windows (PowerShell)</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-sha-win">Copy</button>
             </div>
-            <pre><code id="cmd-sha-win">Get-FileHash .\gerberkit-v<span data-version-inline>0.1.0</span>-x86_64-pc-windows-msvc.zip -Algorithm SHA256
-Select-String -Path .\SHA256SUMS.txt -Pattern "windows-msvc.zip"</code></pre>
+            <pre><code id="cmd-sha-win">Get-FileHash .\gerberkit-v<span data-version-inline>0.1.0</span>-x86_64-windows-setup.exe -Algorithm SHA256
+Select-String -Path .\SHA256SUMS.txt -Pattern "windows-setup.exe"</code></pre>
           </div>
 
           <div class="code-block">

@@ -111,6 +111,7 @@ pub struct GerberKitApp {
     pending_import_name: Option<String>,
     pending_import_paths: Vec<PathBuf>,
     last_import_paths: Vec<PathBuf>,
+    pending_startup_paths: Vec<PathBuf>,
 
     // Camera & viewport state
     camera: Camera2D,
@@ -258,11 +259,17 @@ pub struct GerberKitApp {
 }
 
 impl GerberKitApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, initial_paths: Vec<PathBuf>) -> Self {
         let gpu_info = init_gpu_resource(cc);
         let (mut config, config_warning) = UserConfig::load();
         config.prune_recent_sessions_on_startup();
-        Self::new_with_config(&cc.egui_ctx, gpu_info, config, config_warning)
+        Self::new_with_config(
+            &cc.egui_ctx,
+            gpu_info,
+            config,
+            config_warning,
+            initial_paths,
+        )
     }
 
     pub(crate) fn new_headless(
@@ -270,7 +277,7 @@ impl GerberKitApp {
         gpu_info: Option<wgpu::AdapterInfo>,
         config: UserConfig,
     ) -> Self {
-        Self::new_with_config(ctx, gpu_info, config, None)
+        Self::new_with_config(ctx, gpu_info, config, None, Vec::new())
     }
 
     fn new_with_config(
@@ -278,6 +285,7 @@ impl GerberKitApp {
         gpu_info: Option<wgpu::AdapterInfo>,
         config: UserConfig,
         config_warning: Option<ParseWarning>,
+        initial_paths: Vec<PathBuf>,
     ) -> Self {
         egui_extras::install_image_loaders(ctx);
         ctx.all_styles_mut(|style| {
@@ -299,7 +307,7 @@ impl GerberKitApp {
         let show_board_profile = config.show_board_profile;
         let initial_render_mode = config.appearance.default_render_mode.to_render_mode();
         let initial_realistic_style = config.appearance.to_realistic_style();
-        let welcome_modal_open = config.show_welcome_on_startup;
+        let welcome_modal_open = config.show_welcome_on_startup && initial_paths.is_empty();
         let (drc_preset_id, drc_preset_name, drc_deck) =
             resolve_drc_preset_tuple(&config.drc.default_preset_id);
 
@@ -316,6 +324,7 @@ impl GerberKitApp {
             pending_import_name: None,
             pending_import_paths: Vec::new(),
             last_import_paths: Vec::new(),
+            pending_startup_paths: initial_paths,
             camera: Camera2D::default(),
             prev_camera: Camera2D::default(),
             last_camera_motion: None,
