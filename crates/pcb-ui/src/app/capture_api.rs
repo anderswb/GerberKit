@@ -18,8 +18,8 @@ use crate::config::ThemeMode;
 use crate::diff_mode::DiffSessionState;
 use crate::drc_dialog::DrcDialogCategory;
 use crate::panels::{
-    ActiveSelection, CodeReportTab, DiagnosticsTab, ExportFormat, InlineDrillFixState,
-    NetlistModalState, NetsPanelView, TwoObjectAlignState,
+    ActiveSelection, CodeReportTab, ExportFormat, InlineDrillFixState, NetlistModalState,
+    NetsPanelView, PreflightFilterState, TwoObjectAlignState,
 };
 use crate::session::PendingBoardAction;
 use crate::viewport::clear_viewport_overlay_caches;
@@ -70,7 +70,7 @@ impl GerberKitApp {
         self.preflight_report = Some(preflight_report);
         self.preflight_banner_dismissed_gen = None;
         self.preflight_banner_elapsed_secs = 0.0;
-        self.preflight_selected_row = None;
+        self.preflight_filter = PreflightFilterState::default();
         self.inline_drill_fix = None;
         self.sync_component_refdes_defaults();
         self.collapsed_layer_groups.clear();
@@ -300,14 +300,34 @@ impl GerberKitApp {
                 self.drc_stale = false;
             }
         }
-        self.diagnostics_open = true;
-        self.diagnostics_tab = DiagnosticsTab::Drc;
-        if self
-            .drc_report
-            .as_ref()
-            .is_some_and(|r| !r.violations.is_empty())
+        self.left_tab = LeftTab::Drc;
+        self.left_drawer_open = true;
+        self.diagnostics_open = false;
+        self.drc_filter.collapsed_categories.clear();
+        self.drc_filter.expanded_rules.clear();
+        if let Some(rep) = &self.drc_report
+            && !rep.violations.is_empty()
         {
-            self.active_selection = ActiveSelection::DrcViolation(0);
+            // Expand one compact rule group (<= 6 findings) if available so the capture
+            // showcases both expanded findings and collapsed violation types together.
+            let mut counts: std::collections::HashMap<pcb_drc::DrcRuleId, (usize, usize)> =
+                std::collections::HashMap::new();
+            for (idx, v) in rep.violations.iter().enumerate() {
+                counts
+                    .entry(v.rule_id)
+                    .and_modify(|(c, _)| *c += 1)
+                    .or_insert((1, idx));
+            }
+            if let Some((rule_id, (_, first_idx))) = counts
+                .into_iter()
+                .filter(|(_, (c, _))| *c <= 6)
+                .min_by_key(|(r, _)| *r)
+            {
+                self.drc_filter.expanded_rules.insert(rule_id);
+                self.active_selection = ActiveSelection::DrcViolation(first_idx);
+            } else {
+                self.active_selection = ActiveSelection::DrcViolation(0);
+            }
         }
     }
 
@@ -433,13 +453,8 @@ impl GerberKitApp {
         self.set_flipped_x(flipped);
     }
 
-    pub(crate) fn capture_open_diagnostics_tab(
-        &mut self,
-        open: bool,
-        tab: crate::panels::DiagnosticsTab,
-    ) {
+    pub(crate) fn capture_set_diagnostics_open(&mut self, open: bool) {
         self.diagnostics_open = open;
-        self.diagnostics_tab = tab;
     }
 
     pub(crate) fn capture_menu_button_center(&self, name: &str) -> Option<egui::Pos2> {
@@ -619,19 +634,25 @@ impl GerberKitApp {
         self.preflight_report = Some(report);
         self.preflight_banner_dismissed_gen = None;
         self.preflight_banner_elapsed_secs = 0.0;
-        self.preflight_severity_filter = None;
-        self.preflight_selected_row = Some(0);
+        self.preflight_filter = PreflightFilterState::default();
+        self.preflight_filter
+            .expanded_rules
+            .insert(pcb_drc::PreflightRuleId::PF003DrillRegistrationMismatch);
+        self.preflight_filter
+            .expanded_rules
+            .insert(pcb_drc::PreflightRuleId::PF024GuessedOutline);
         self.physical_nets.highlighted = None;
         self.active_selection = ActiveSelection::PreflightFinding(0);
-        self.diagnostics_open = true;
-        self.diagnostics_tab = DiagnosticsTab::PreFlight;
+        self.left_tab = LeftTab::PreFlight;
+        self.left_drawer_open = true;
+        self.diagnostics_open = false;
     }
 
     pub(crate) fn capture_restore_preflight(&mut self) {
         if let Some(board) = &self.board {
             self.preflight_report = Some(pcb_drc::run_preflight(board, &self.spatial_indices));
         }
-        self.preflight_selected_row = None;
+        self.preflight_filter = PreflightFilterState::default();
         self.diagnostics_open = false;
     }
 

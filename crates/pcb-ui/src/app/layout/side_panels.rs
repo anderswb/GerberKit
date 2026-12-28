@@ -5,10 +5,10 @@ use pcb_ir::PointNm;
 use crate::diff_mode::{DiffUiAction, show_diff_layers_panel, show_drill_diff_panel};
 use crate::icons::{Icon, icon_button};
 use crate::panels::{
-    ActiveSelection, CodeReportTab, DrillsAndAperturesStats, InlineDrillFixOutcome,
-    InspectorAction, NetsPanelAction, collect_highlighted_features, show_apertures_panel,
-    show_drills_panel, show_inline_drill_format_card, show_inspector_panel, show_layers_panel,
-    show_nets_panel,
+    ActiveSelection, CodeReportTab, DrcUiAction, DrillsAndAperturesStats, InlineDrillFixOutcome,
+    InspectorAction, NetsPanelAction, PreflightUiAction, collect_highlighted_features,
+    show_apertures_panel, show_drc_panel, show_drills_panel, show_inline_drill_format_card,
+    show_inspector_panel, show_layers_panel, show_nets_panel, show_preflight_panel,
 };
 
 use super::{GerberKitApp, LeftTab};
@@ -33,14 +33,52 @@ impl GerberKitApp {
                 ui.vertical_centered(|ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.add_enabled_ui(has_board, |ui| {
+                        let dark = ui.visuals().dark_mode;
+                        let status_dot_for_counts = |errors: usize, warnings: usize| {
+                            if errors > 0 {
+                                if dark {
+                                    egui::Color32::from_rgb(245, 105, 105)
+                                } else {
+                                    egui::Color32::from_rgb(210, 45, 45)
+                                }
+                            } else if warnings > 0 {
+                                crate::widgets::warning_amber(dark)
+                            } else if dark {
+                                egui::Color32::from_rgb(120, 225, 145)
+                            } else {
+                                egui::Color32::from_rgb(22, 125, 55)
+                            }
+                        };
+                        let preflight_status_dot = if !has_board {
+                            None
+                        } else {
+                            self.preflight_report.as_ref().map(|rep| {
+                                status_dot_for_counts(rep.error_count, rep.warning_count)
+                            })
+                        };
+                        let drc_status_dot = if !has_board {
+                            None
+                        } else {
+                            self.drc_report.as_ref().map(|rep| {
+                                status_dot_for_counts(rep.error_count, rep.warning_count)
+                            })
+                        };
                         for (tab, label, tip) in [
                             (LeftTab::Layers, "Layers", "Layers"),
                             (LeftTab::Drills, "Drills", "Drills & Spans"),
                             (LeftTab::Apertures, "Apts", "Gerber Apertures"),
                             (LeftTab::Nets, "Nets", "Nets & Test Points (IPC-D-356)"),
+                            (LeftTab::PreFlight, "Audit", "Pre-Flight Audit"),
+                            (LeftTab::Drc, "DRC", "Design Rule Check (DRC)"),
                         ] {
                             let active = has_board && self.left_drawer_open && self.left_tab == tab;
-                            if left_rail_icon_tab(ui, tab, label, tip, active).clicked() {
+                            let badge_dot = match tab {
+                                LeftTab::PreFlight => preflight_status_dot,
+                                LeftTab::Drc => drc_status_dot,
+                                _ => None,
+                            };
+                            if left_rail_icon_tab(ui, tab, label, tip, active, badge_dot).clicked()
+                            {
                                 self.left_tab = tab;
                                 self.left_drawer_open = true;
                             }
@@ -83,6 +121,8 @@ impl GerberKitApp {
             let mut layer_actions = Vec::new();
             let mut jump_to_highlight: Option<PointNm> = None;
             let mut nets_action: Option<NetsPanelAction> = None;
+            let mut preflight_action: Option<PreflightUiAction> = None;
+            let mut drc_action: Option<DrcUiAction> = None;
 
             egui::Panel::left("left_drawer")
                 .resizable(true)
@@ -202,6 +242,45 @@ impl GerberKitApp {
                             ui.weak("No board loaded.");
                         }
                     }
+                    LeftTab::PreFlight => {
+                        let selected_idx = match self.active_selection {
+                            ActiveSelection::PreflightFinding(i) => Some(i),
+                            _ => None,
+                        };
+                        preflight_action = show_preflight_panel(
+                            ui,
+                            self.board.as_deref(),
+                            self.preflight_report.as_ref(),
+                            self.preflight_run.is_some(),
+                            &mut self.preflight_filter,
+                            selected_idx,
+                            self.solo_layer,
+                            &mut self.preflight_checklist_open,
+                            &self.config.units,
+                        );
+                    }
+                    LeftTab::Drc => {
+                        let selected_idx = match self.active_selection {
+                            ActiveSelection::DrcViolation(i) => Some(i),
+                            _ => None,
+                        };
+                        let prog = self.drc_run.as_ref().map(|r| &r.progress);
+                        drc_action = show_drc_panel(
+                            ui,
+                            self.board.as_deref(),
+                            &self.drc_preset_name,
+                            self.drc_report.as_ref(),
+                            prog,
+                            self.drc_stale,
+                            self.drc_profile_stale,
+                            &mut self.drc_filter,
+                            selected_idx,
+                            self.drc_waivers.waivers.len(),
+                            self.drc_waivers_dirty,
+                            self.drc_waivers_path.as_deref(),
+                            &self.config.units,
+                        );
+                    }
                 });
 
             if !layer_actions.is_empty() {
@@ -251,6 +330,12 @@ impl GerberKitApp {
                         self.start_physical_net_extraction(ctx);
                     }
                 }
+            }
+            if let Some(act) = preflight_action {
+                self.apply_preflight_action(act, ctx);
+            }
+            if let Some(act) = drc_action {
+                self.handle_drc_panel_action(act);
             }
         }
 
@@ -352,6 +437,7 @@ fn left_rail_icon_tab(
     label: &str,
     tooltip: &str,
     active: bool,
+    badge_dot: Option<egui::Color32>,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(54.0, 42.0), egui::Sense::click());
     if ui.is_rect_visible(rect) {
@@ -440,6 +526,78 @@ fn left_rail_icon_tab(
                 ui.painter().circle_filled(p1, 2.0, tint);
                 ui.painter().circle_filled(p2, 2.0, tint);
             }
+            LeftTab::PreFlight => {
+                // Clipboard outline with checkmark inside
+                let s = egui::Stroke::new(1.3, tint);
+                let cx = icon_center.x;
+                let cy = icon_center.y;
+                ui.painter().rect_stroke(
+                    egui::Rect::from_center_size(egui::pos2(cx, cy + 0.8), egui::vec2(10.0, 12.0)),
+                    1.5,
+                    s,
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().rect_stroke(
+                    egui::Rect::from_center_size(egui::pos2(cx, cy - 5.2), egui::vec2(5.0, 2.4)),
+                    1.0,
+                    s,
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(cx - 2.3, cy + 1.0),
+                        egui::pos2(cx - 0.5, cy + 2.8),
+                    ],
+                    s,
+                );
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(cx - 0.5, cy + 2.8),
+                        egui::pos2(cx + 2.6, cy - 0.8),
+                    ],
+                    s,
+                );
+            }
+            LeftTab::Drc => {
+                // Shield outline with checkmark inside
+                let s = egui::Stroke::new(1.3, tint);
+                let cx = icon_center.x;
+                let cy = icon_center.y;
+                let pts = [
+                    egui::pos2(cx, cy - 6.5),
+                    egui::pos2(cx + 5.5, cy - 4.2),
+                    egui::pos2(cx + 4.8, cy + 1.5),
+                    egui::pos2(cx, cy + 6.2),
+                    egui::pos2(cx - 4.8, cy + 1.5),
+                    egui::pos2(cx - 5.5, cy - 4.2),
+                    egui::pos2(cx, cy - 6.5),
+                ];
+                for pair in pts.windows(2) {
+                    ui.painter().line_segment([pair[0], pair[1]], s);
+                }
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(cx - 2.3, cy + 0.2),
+                        egui::pos2(cx - 0.5, cy + 2.0),
+                    ],
+                    s,
+                );
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(cx - 0.5, cy + 2.0),
+                        egui::pos2(cx + 2.7, cy - 1.8),
+                    ],
+                    s,
+                );
+            }
+        }
+
+        if let Some(dot_col) = badge_dot {
+            ui.painter().circle_filled(
+                egui::pos2(rect.right() - 9.0, rect.top() + 8.0),
+                3.2,
+                dot_col,
+            );
         }
 
         let galley =

@@ -1,18 +1,20 @@
-//! Diagnostics `DRC` drawer tab header controls and violations table.
+//! Left sidebar `DRC` panel with collapsible violation categories and rule types.
 
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use egui::{Color32, CornerRadius, Margin, RichText, Stroke};
 use pcb_drc::{DrcCategory, DrcReport, DrcRuleId, DrcSeverity, DrcViolation};
 use pcb_ir::Board;
 
-use crate::app::DrcRunProgress;
+use crate::app::{DrcRunProgress, GerberKitApp};
 use crate::config::UnitsConfig;
+use crate::icons::{Icon, tinted_icon_button};
 use crate::widgets::{
     paint_scroll_bottom_fade, primary_button, secondary_text_color, warning_amber,
 };
 
-/// Active filter toggles for the Diagnostics `DRC` tab.
+/// Active filter and collapse state for the left `DRC` panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DrcFilterState {
     pub show_errors: bool,
@@ -20,6 +22,8 @@ pub struct DrcFilterState {
     pub show_info: bool,
     pub show_waived: bool,
     pub category: Option<DrcCategory>,
+    pub collapsed_categories: HashSet<DrcCategory>,
+    pub expanded_rules: HashSet<DrcRuleId>,
 }
 
 impl Default for DrcFilterState {
@@ -30,6 +34,8 @@ impl Default for DrcFilterState {
             show_info: true,
             show_waived: true,
             category: None,
+            collapsed_categories: HashSet::new(),
+            expanded_rules: HashSet::new(),
         }
     }
 }
@@ -49,7 +55,7 @@ impl DrcFilterState {
     }
 }
 
-/// UI actions emitted by the DRC drawer header or body.
+/// UI actions emitted by the DRC panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DrcUiAction {
     RunDrc,
@@ -57,6 +63,7 @@ pub enum DrcUiAction {
     OpenRules,
     SelectViolation(usize),
     ToggleWaiver(usize),
+    ShowLayers(usize),
     LoadWaivers,
     SaveWaivers,
 }
@@ -96,11 +103,14 @@ fn drc_severity_colors(sev: DrcSeverity, dark: bool) -> (Color32, Color32, Color
     }
 }
 
-fn drc_severity_label(sev: DrcSeverity) -> &'static str {
-    match sev {
-        DrcSeverity::Error => "ERR",
-        DrcSeverity::Warning => "WARN",
-        DrcSeverity::Info => "INFO",
+fn drc_severity_dot_color(sev: DrcSeverity, dark: bool) -> Color32 {
+    match (sev, dark) {
+        (DrcSeverity::Error, true) => Color32::from_rgb(245, 105, 105),
+        (DrcSeverity::Error, false) => Color32::from_rgb(210, 45, 45),
+        (DrcSeverity::Warning, true) => Color32::from_rgb(245, 190, 75),
+        (DrcSeverity::Warning, false) => Color32::from_rgb(190, 110, 15),
+        (DrcSeverity::Info, true) => Color32::from_rgb(115, 185, 250),
+        (DrcSeverity::Info, false) => Color32::from_rgb(37, 99, 235),
     }
 }
 
@@ -117,6 +127,16 @@ fn drc_waived_colors(dark: bool) -> (Color32, Color32, Color32) {
             Color32::from_rgb(148, 163, 184),
             Color32::from_rgb(65, 70, 80),
         )
+    }
+}
+
+fn drc_category_title(cat: DrcCategory) -> &'static str {
+    match cat {
+        DrcCategory::Copper => "COPPER",
+        DrcCategory::Drills => "DRILLS & RINGS",
+        DrcCategory::SolderMask => "SOLDER MASK",
+        DrcCategory::Silkscreen => "SILKSCREEN",
+        DrcCategory::Board => "BOARD & EDGE",
     }
 }
 
@@ -163,237 +183,144 @@ pub(crate) fn format_drc_delta(
     }
 }
 
-/// Render header controls inside the Diagnostics drawer bar when the `DRC` tab is active.
+/// Render the left-docked `DRC` sidebar panel with collapsible category and rule-type groups.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show_drc_header_controls(
-    ui: &mut egui::Ui,
-    preset_name: &str,
-    has_board: bool,
-    report: Option<&DrcReport>,
-    running: Option<&DrcRunProgress>,
-    filter: &mut DrcFilterState,
-    waiver_entry_count: usize,
-    waivers_dirty: bool,
-    waivers_path: Option<&Path>,
-) -> Option<DrcUiAction> {
-    let mut action = None;
-    let dark = ui.visuals().dark_mode;
-
-    // Active preset badge
-    egui::Frame::NONE
-        .fill(ui.visuals().widgets.inactive.weak_bg_fill)
-        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
-        .corner_radius(CornerRadius::same(4))
-        .inner_margin(Margin::symmetric(6, 2))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(format!("Preset: {preset_name}"))
-                    .size(11.0)
-                    .color(secondary_text_color(dark)),
-            );
-        });
-
-    if let Some(prog) = running {
-        if ui.small_button("Cancel").clicked() {
-            action = Some(DrcUiAction::CancelDrc);
-        }
-        let frac = if prog.total > 0 {
-            (prog.completed as f32 / prog.total as f32).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        ui.add(
-            egui::ProgressBar::new(frac)
-                .desired_width(110.0)
-                .text(format!("{}/{}", prog.completed, prog.total.max(1))),
-        );
-        ui.label(
-            RichText::new(&prog.stage)
-                .size(11.0)
-                .color(secondary_text_color(dark)),
-        );
-    } else if ui
-        .add_enabled(has_board, egui::Button::new("Run DRC").small())
-        .on_hover_text("Run geometric DRC (Ctrl+Shift+D)")
-        .clicked()
-    {
-        action = Some(DrcUiAction::RunDrc);
-    }
-
-    if ui
-        .small_button("Rules…")
-        .on_hover_text("Configure DRC rules and presets")
-        .clicked()
-    {
-        action = Some(DrcUiAction::OpenRules);
-    }
-
-    ui.separator();
-    let load_tip = match waivers_path {
-        Some(p) => format!(
-            "Load DRC waivers TOML (active: {}, {} rule(s))",
-            p.display(),
-            waiver_entry_count
-        ),
-        None => "Load pcb-drc-waivers.toml from disk".to_owned(),
-    };
-    if ui
-        .add_enabled(has_board, egui::Button::new("Load Waivers…").small())
-        .on_hover_text(load_tip)
-        .clicked()
-    {
-        action = Some(DrcUiAction::LoadWaivers);
-    }
-
-    let can_save_waivers =
-        has_board && (waivers_dirty || waiver_entry_count > 0 || waivers_path.is_some());
-    let save_label = if waivers_dirty {
-        RichText::new("Save Waivers*").color(warning_amber(dark))
-    } else {
-        RichText::new("Save Waivers")
-    };
-    let save_tip = match waivers_path {
-        Some(p) => format!("Save {waiver_entry_count} waiver(s) to {}", p.display()),
-        None => format!(
-            "Save {waiver_entry_count} waiver(s) to {}",
-            pcb_drc::DEFAULT_WAIVER_FILENAME
-        ),
-    };
-    if ui
-        .add_enabled(can_save_waivers, egui::Button::new(save_label).small())
-        .on_hover_text(save_tip)
-        .clicked()
-    {
-        action = Some(DrcUiAction::SaveWaivers);
-    }
-
-    if let Some(rep) = report {
-        ui.separator();
-        let err_resp = ui.add(egui::Button::selectable(
-            filter.show_errors,
-            RichText::new(format!("Errors ({})", rep.error_count)).size(11.0),
-        ));
-        if err_resp.clicked() {
-            filter.show_errors = !filter.show_errors;
-        }
-        let warn_resp = ui.add(egui::Button::selectable(
-            filter.show_warnings,
-            RichText::new(format!("Warnings ({})", rep.warning_count)).size(11.0),
-        ));
-        if warn_resp.clicked() {
-            filter.show_warnings = !filter.show_warnings;
-        }
-        let info_resp = ui.add(egui::Button::selectable(
-            filter.show_info,
-            RichText::new(format!("Info ({})", rep.info_count)).size(11.0),
-        ));
-        if info_resp.clicked() {
-            filter.show_info = !filter.show_info;
-        }
-        if rep.waived_count > 0 || waiver_entry_count > 0 {
-            let waived_resp = ui.add(egui::Button::selectable(
-                filter.show_waived,
-                RichText::new(format!("Waived ({})", rep.waived_count)).size(11.0),
-            ));
-            if waived_resp.clicked() {
-                filter.show_waived = !filter.show_waived;
-            }
-        }
-
-        let cat_label = filter.category.map_or("All", DrcCategory::label);
-        egui::ComboBox::from_id_salt("drc_category_filter")
-            .selected_text(cat_label)
-            .width(108.0)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut filter.category, None, "All");
-                for cat in DrcCategory::ALL {
-                    ui.selectable_value(&mut filter.category, Some(cat), cat.label());
-                }
-            });
-
-        if !rep.capped_rules.is_empty() {
-            let tip = rep
-                .capped_rules
-                .iter()
-                .map(|r| format!("{} ({})", r.code(), r.label()))
-                .collect::<Vec<_>>()
-                .join("\n");
-            ui.colored_label(warning_amber(dark), RichText::new("capped").size(11.0))
-                .on_hover_text(format!("Results capped per rule:\n{tip}"));
-        }
-    }
-
-    action
-}
-
-/// Render the Diagnostics `DRC` drawer body (empty, running, zero-violation, or violation table).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn show_drc_drawer_tab(
+pub(crate) fn show_drc_panel(
     ui: &mut egui::Ui,
     board: Option<&Board>,
+    preset_name: &str,
     report: Option<&DrcReport>,
     running: Option<&DrcRunProgress>,
     stale: bool,
     profile_stale: bool,
-    filter: &DrcFilterState,
+    filter: &mut DrcFilterState,
     selected_idx: Option<usize>,
+    waiver_entry_count: usize,
+    waivers_dirty: bool,
+    waivers_path: Option<&Path>,
     units: &UnitsConfig,
 ) -> Option<DrcUiAction> {
     let mut action = None;
     let dark = ui.visuals().dark_mode;
     let has_board = board.is_some();
+    let sec_col = secondary_text_color(dark);
 
-    let Some(rep) = report else {
-        if let Some(prog) = running {
-            ui.vertical_centered(|ui| {
-                ui.add_space(28.0);
-                ui.label(RichText::new(&prog.stage).strong());
-                ui.add_space(8.0);
-                let frac = if prog.total > 0 {
-                    (prog.completed as f32 / prog.total as f32).clamp(0.0, 1.0)
-                } else {
-                    0.0
+    // Top title row: "DRC" + compact Rules & Waivers controls
+    ui.horizontal(|ui| {
+        ui.strong("DRC");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let waivers_lbl = if waivers_dirty {
+                RichText::new("Waivers*")
+                    .size(11.5)
+                    .color(warning_amber(dark))
+            } else if waiver_entry_count > 0 {
+                RichText::new(format!("Waivers ({waiver_entry_count})")).size(11.5)
+            } else {
+                RichText::new("Waivers").size(11.5)
+            };
+            ui.menu_button(waivers_lbl, |ui| {
+                let load_tip = match waivers_path {
+                    Some(p) => format!(
+                        "Load DRC waivers TOML (active: {}, {} rule(s))",
+                        p.display(),
+                        waiver_entry_count
+                    ),
+                    None => "Load pcb-drc-waivers.toml from disk".to_owned(),
                 };
-                ui.add(
-                    egui::ProgressBar::new(frac)
-                        .desired_width(320.0)
-                        .show_percentage(),
-                );
-                ui.add_space(8.0);
-                if ui.button("Cancel").clicked() {
-                    action = Some(DrcUiAction::CancelDrc);
-                }
-            });
-            return action;
-        }
-
-        // Empty state
-        ui.vertical_centered(|ui| {
-            ui.add_space(26.0);
-            ui.label(
-                RichText::new(
-                    "Run DRC to check clearances, annular rings, mask, and silkscreen against your active preset.",
-                )
-                .color(secondary_text_color(dark)),
-            );
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                let total_w = 240.0;
-                let pad = ((ui.available_width() - total_w) * 0.5).max(0.0);
-                ui.add_space(pad);
                 if ui
-                    .add_enabled_ui(has_board, |ui| primary_button(ui, "Run DRC"))
-                    .inner
+                    .add_enabled(has_board, egui::Button::new("Load Waivers…"))
+                    .on_hover_text(load_tip)
                     .clicked()
                 {
-                    action = Some(DrcUiAction::RunDrc);
+                    action = Some(DrcUiAction::LoadWaivers);
+                    ui.close();
                 }
-                ui.add_space(8.0);
-                if ui.button("Configure Rules…").clicked() {
-                    action = Some(DrcUiAction::OpenRules);
+                let can_save = has_board
+                    && (waivers_dirty || waiver_entry_count > 0 || waivers_path.is_some());
+                let save_label = if waivers_dirty {
+                    RichText::new("Save Waivers*").color(warning_amber(dark))
+                } else {
+                    RichText::new("Save Waivers")
+                };
+                let save_tip = match waivers_path {
+                    Some(p) => format!("Save {waiver_entry_count} waiver(s) to {}", p.display()),
+                    None => format!(
+                        "Save {waiver_entry_count} waiver(s) to {}",
+                        pcb_drc::DEFAULT_WAIVER_FILENAME
+                    ),
+                };
+                if ui
+                    .add_enabled(can_save, egui::Button::new(save_label))
+                    .on_hover_text(save_tip)
+                    .clicked()
+                {
+                    action = Some(DrcUiAction::SaveWaivers);
+                    ui.close();
                 }
             });
+
+            if ui
+                .small_button("Rules…")
+                .on_hover_text("Configure DRC rules and presets")
+                .clicked()
+            {
+                action = Some(DrcUiAction::OpenRules);
+            }
         });
+    });
+
+    // Preset & Run DRC bar
+    ui.add_space(4.0);
+    if let Some(prog) = running {
+        let frac = if prog.total > 0 {
+            (prog.completed as f32 / prog.total as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Cancel").clicked() {
+                    action = Some(DrcUiAction::CancelDrc);
+                }
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_width(ui.available_width().max(40.0))
+                        .text(format!("{}/{}", prog.completed, prog.total.max(1))),
+                );
+            });
+        });
+        ui.add(egui::Label::new(RichText::new(&prog.stage).size(11.0).color(sec_col)).truncate());
+    } else {
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled_ui(has_board, |ui| primary_button(ui, "Run DRC"))
+                .inner
+                .on_hover_text("Run geometric DRC (Ctrl+Shift+D)")
+                .clicked()
+            {
+                action = Some(DrcUiAction::RunDrc);
+            }
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(RichText::new(preset_name).size(11.0).color(sec_col)).truncate(),
+            )
+            .on_hover_text(format!("Active DRC preset: {preset_name}"));
+        });
+    }
+    ui.separator();
+
+    // Empty state (no report yet)
+    let Some(rep) = report else {
+        if running.is_none() {
+            ui.add_space(16.0);
+            ui.label(
+                RichText::new(
+                    "Run DRC to check clearances, annular rings, solder mask, and silkscreen against your active preset.",
+                )
+                .size(12.0)
+                .color(sec_col),
+            );
+        }
         return action;
     };
 
@@ -401,32 +328,29 @@ pub(crate) fn show_drc_drawer_tab(
     if stale || profile_stale {
         let (fill, stroke, text) = drc_severity_colors(DrcSeverity::Warning, dark);
         let msg = if profile_stale {
-            "Outline changed —"
+            "Outline changed"
         } else {
-            "Board changed since last DRC run —"
-        };
-        let btn_label = if profile_stale {
-            "Re-run DRC"
-        } else {
-            "Re-run"
+            "Board changed"
         };
         egui::Frame::NONE
             .fill(fill)
             .stroke(Stroke::new(1.0, stroke))
             .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(8, 3))
+            .inner_margin(Margin::symmetric(7, 4))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(msg).size(11.5).color(text));
-                    if ui
-                        .add_enabled(
-                            has_board && running.is_none(),
-                            egui::Button::new(btn_label).small(),
-                        )
-                        .clicked()
-                    {
-                        action = Some(DrcUiAction::RunDrc);
-                    }
+                    ui.label(RichText::new(msg).size(11.0).color(text));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add_enabled(
+                                has_board && running.is_none(),
+                                egui::Button::new("Re-run").small(),
+                            )
+                            .clicked()
+                        {
+                            action = Some(DrcUiAction::RunDrc);
+                        }
+                    });
                 });
             });
         ui.add_space(4.0);
@@ -435,17 +359,13 @@ pub(crate) fn show_drc_drawer_tab(
     if rep.excluded_outside_profile {
         let note = if rep.excluded_outside_profile_count > 0 {
             format!(
-                "Filtered to inside board outline ({} outside-outline feature(s) excluded)",
+                "Inside board outline ({} outside excluded)",
                 rep.excluded_outside_profile_count
             )
         } else {
             "Filtered to inside board outline".to_owned()
         };
-        ui.label(
-            RichText::new(note)
-                .size(11.0)
-                .color(secondary_text_color(dark)),
-        );
+        ui.label(RichText::new(note).size(10.5).color(sec_col));
         ui.add_space(2.0);
     }
 
@@ -456,8 +376,8 @@ pub(crate) fn show_drc_drawer_tab(
         } else {
             Color32::from_rgb(22, 125, 55)
         };
+        ui.add_space(18.0);
         ui.vertical_centered(|ui| {
-            ui.add_space(28.0);
             ui.label(
                 RichText::new("No DRC violations found")
                     .strong()
@@ -466,15 +386,84 @@ pub(crate) fn show_drc_drawer_tab(
             ui.add_space(4.0);
             ui.label(
                 RichText::new(format!(
-                    "{} check(s) completed in {} ms — preset \"{}\"",
-                    rep.checks_run, rep.elapsed_ms, rep.preset_name
+                    "{} check(s) in {} ms",
+                    rep.checks_run, rep.elapsed_ms
                 ))
                 .size(11.5)
-                .color(secondary_text_color(dark)),
+                .color(sec_col),
             );
         });
         return action;
     }
+
+    // Severity filter chips (semantic pill styling in both Dark & Light themes)
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+        let draw_filter_chip = |ui: &mut egui::Ui,
+                                active: bool,
+                                label: String,
+                                colors: (Color32, Color32, Color32),
+                                tip: &str|
+         -> bool {
+            let (fill, stroke, txt_col) = if active {
+                (colors.0, Stroke::new(1.0, colors.1), colors.2)
+            } else {
+                (
+                    Color32::TRANSPARENT,
+                    ui.visuals().widgets.noninteractive.bg_stroke,
+                    sec_col,
+                )
+            };
+            ui.add(
+                egui::Button::new(RichText::new(label).size(11.0).color(txt_col))
+                    .fill(fill)
+                    .stroke(stroke)
+                    .corner_radius(CornerRadius::same(4)),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(tip)
+            .clicked()
+        };
+
+        if draw_filter_chip(
+            ui,
+            filter.show_errors,
+            format!("Err {}", rep.error_count),
+            drc_severity_colors(DrcSeverity::Error, dark),
+            "Toggle Error violations",
+        ) {
+            filter.show_errors = !filter.show_errors;
+        }
+        if draw_filter_chip(
+            ui,
+            filter.show_warnings,
+            format!("Warn {}", rep.warning_count),
+            drc_severity_colors(DrcSeverity::Warning, dark),
+            "Toggle Warning violations",
+        ) {
+            filter.show_warnings = !filter.show_warnings;
+        }
+        if draw_filter_chip(
+            ui,
+            filter.show_info,
+            format!("Info {}", rep.info_count),
+            drc_severity_colors(DrcSeverity::Info, dark),
+            "Toggle Info violations",
+        ) {
+            filter.show_info = !filter.show_info;
+        }
+        if (rep.waived_count > 0 || waiver_entry_count > 0)
+            && draw_filter_chip(
+                ui,
+                filter.show_waived,
+                format!("Waived {}", rep.waived_count),
+                drc_waived_colors(dark),
+                "Toggle waived findings",
+            )
+        {
+            filter.show_waived = !filter.show_waived;
+        }
+    });
 
     // All active violations waived banner
     if rep.error_count == 0 && rep.warning_count == 0 && rep.info_count == 0 && rep.waived_count > 0
@@ -484,263 +473,516 @@ pub(crate) fn show_drc_drawer_tab(
         } else {
             Color32::from_rgb(22, 125, 55)
         };
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(format!(
-                    "All active DRC checks passed ({} waived)",
-                    rep.waived_count
-                ))
-                .size(11.5)
-                .strong()
-                .color(ok_col),
-            );
-        });
         ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!(
+                "All active checks passed ({} waived)",
+                rep.waived_count
+            ))
+            .size(11.0)
+            .strong()
+            .color(ok_col),
+        );
     }
 
-    // Filter rows while preserving original index into `rep.violations`
-    let filtered: Vec<(usize, &DrcViolation)> = rep
-        .violations
-        .iter()
-        .enumerate()
-        .filter(|(_, v)| filter.matches(v))
-        .collect();
+    // Group filtered violations by Category -> RuleId, preserving original index
+    type RuleViolationMap<'a> = BTreeMap<DrcRuleId, Vec<(usize, &'a DrcViolation)>>;
+    let mut grouped: Vec<(DrcCategory, RuleViolationMap<'_>)> = Vec::new();
+    let mut total_visible = 0usize;
+    let mut all_present_cats: Vec<DrcCategory> = Vec::new();
+    let mut all_present_rules: Vec<DrcRuleId> = Vec::new();
 
-    if filtered.is_empty() {
+    for cat in DrcCategory::ALL {
+        let mut by_rule: RuleViolationMap<'_> = BTreeMap::new();
+        for (orig_idx, v) in rep.violations.iter().enumerate() {
+            if v.category == cat && filter.matches(v) {
+                by_rule.entry(v.rule_id).or_default().push((orig_idx, v));
+                total_visible += 1;
+            }
+        }
+        if !by_rule.is_empty() {
+            all_present_cats.push(cat);
+            all_present_rules.extend(by_rule.keys().copied());
+            grouped.push((cat, by_rule));
+        }
+    }
+
+    // Secondary utility bar: visible count + Expand/Collapse all
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!(
+                "{total_visible} finding{} in {} type{}",
+                if total_visible == 1 { "" } else { "s" },
+                all_present_rules.len(),
+                if all_present_rules.len() == 1 {
+                    ""
+                } else {
+                    "s"
+                },
+            ))
+            .size(10.5)
+            .color(sec_col),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let any_expanded = all_present_cats
+                .iter()
+                .any(|c| !filter.collapsed_categories.contains(c))
+                && all_present_rules
+                    .iter()
+                    .any(|r| filter.expanded_rules.contains(r));
+            let toggle_txt = if any_expanded {
+                "Collapse all"
+            } else {
+                "Expand all"
+            };
+            if ui
+                .add(egui::Button::new(RichText::new(toggle_txt).size(10.5)).frame(false))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+            {
+                if any_expanded {
+                    filter.expanded_rules.clear();
+                } else {
+                    filter.collapsed_categories.clear();
+                    for r in &all_present_rules {
+                        filter.expanded_rules.insert(*r);
+                    }
+                }
+            }
+        });
+    });
+    ui.separator();
+
+    if grouped.is_empty() {
+        ui.add_space(16.0);
         ui.vertical_centered(|ui| {
-            ui.add_space(24.0);
             ui.label(
                 RichText::new("No violations match the active filters.")
-                    .color(secondary_text_color(dark)),
+                    .size(11.5)
+                    .color(sec_col),
             );
         });
         return action;
     }
 
-    // Column widths
-    const W_SEV: f32 = 60.0;
-    const W_RULE: f32 = 190.0;
-    const W_LAYER: f32 = 130.0;
-    const W_MEAS: f32 = 88.0;
-    const W_REQ: f32 = 88.0;
-    const W_DELTA: f32 = 88.0;
-    const W_LOC: f32 = 165.0;
-
-    // Header row
-    ui.horizontal(|ui| {
-        let hcol = secondary_text_color(dark);
-        ui.add_sized(
-            [W_SEV, 18.0],
-            egui::Label::new(RichText::new("Severity").size(11.0).strong().color(hcol)),
-        );
-        ui.add_sized(
-            [W_RULE, 18.0],
-            egui::Label::new(RichText::new("Rule").size(11.0).strong().color(hcol)),
-        );
-        ui.add_sized(
-            [W_LAYER, 18.0],
-            egui::Label::new(RichText::new("Layer").size(11.0).strong().color(hcol)),
-        );
-        ui.add_sized(
-            [W_MEAS, 18.0],
-            egui::Label::new(RichText::new("Measured").size(11.0).strong().color(hcol)),
-        );
-        ui.add_sized(
-            [W_REQ, 18.0],
-            egui::Label::new(RichText::new("Required").size(11.0).strong().color(hcol)),
-        );
-        ui.add_sized(
-            [W_DELTA, 18.0],
-            egui::Label::new(RichText::new("Delta").size(11.0).strong().color(hcol)),
-        );
-        ui.add_sized(
-            [W_LOC, 18.0],
-            egui::Label::new(RichText::new("Location").size(11.0).strong().color(hcol)),
-        );
-        ui.label(RichText::new("Waiver").size(11.0).strong().color(hcol));
-    });
-    ui.separator();
-
     let panel_bg = ui.visuals().panel_fill;
-    let secondary_col = secondary_text_color(dark);
+    let header_col = ui.visuals().text_color().gamma_multiply(0.84);
     let scroll_out = egui::ScrollArea::vertical()
-        .id_salt(egui::IdSalt::new("drc_violations_scroll"))
+        .id_salt(egui::IdSalt::new("drc_left_panel_scroll"))
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
-            for (orig_idx, v) in filtered {
-                let is_selected = selected_idx == Some(orig_idx);
-                let (pill_fill, pill_stroke, pill_text) = if v.waived {
-                    drc_waived_colors(dark)
-                } else {
-                    drc_severity_colors(v.severity, dark)
-                };
-                let pill_label = if v.waived {
-                    "WAIVED"
-                } else {
-                    drc_severity_label(v.severity)
-                };
-                let row_text_col = if v.waived {
-                    secondary_col
-                } else {
-                    ui.visuals().strong_text_color()
-                };
-                let layer_name = v
-                    .layer_idx
-                    .and_then(|li| board.and_then(|b| b.layers.get(li)))
-                    .map(|l| l.name.as_str())
-                    .or(v.layer_name.as_deref())
-                    .unwrap_or("Board");
-                let meas_s = format_drc_measurement(v.rule_id, v.measured_nm, units);
-                let req_s = format_drc_measurement(v.rule_id, v.required_nm, units);
-                let delta_s = format_drc_delta(v.rule_id, v.measured_nm, v.required_nm, units);
-                let loc_s = units.format_xy(v.location_nm);
-
-                let row_w = ui.available_width();
-                let (row_rect, _) =
-                    ui.allocate_exact_size(egui::vec2(row_w, 22.0), egui::Sense::hover());
-                let click_w = (row_w - 76.0).max(80.0);
-                let click_rect =
-                    egui::Rect::from_min_size(row_rect.min, egui::vec2(click_w, row_rect.height()));
-                let resp = ui.interact(
-                    click_rect,
-                    ui.scope_id().with(("drc_row_click", orig_idx)),
-                    egui::Sense::click(),
-                );
-                let mut toggle_waive = false;
-
-                if ui.is_rect_visible(row_rect) {
-                    if is_selected {
-                        ui.painter().rect_filled(
-                            row_rect,
-                            CornerRadius::same(3),
-                            ui.visuals().selection.bg_fill.gamma_multiply(0.45),
-                        );
-                    } else if resp.hovered() {
-                        ui.painter().rect_filled(
-                            row_rect,
-                            CornerRadius::same(3),
-                            ui.visuals().widgets.hovered.weak_bg_fill,
-                        );
-                    }
-
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(row_rect)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    child.add_sized([W_SEV, 18.0], |ui: &mut egui::Ui| {
-                        let r = egui::Frame::NONE
-                            .fill(pill_fill)
-                            .stroke(Stroke::new(1.0, pill_stroke))
-                            .corner_radius(CornerRadius::same(3))
-                            .inner_margin(Margin::symmetric(5, 1))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new(pill_label)
-                                        .size(10.0)
-                                        .strong()
-                                        .color(pill_text),
-                                );
-                            })
-                            .response;
-                        if let Some(reason) = &v.waiver_reason {
-                            r.on_hover_text(format!("Waived: {reason}"))
-                        } else {
-                            r
-                        }
-                    });
-                    child.add_sized(
-                        [W_RULE, 18.0],
-                        egui::Label::new(
-                            RichText::new(format!("{} {}", v.rule_id.code(), v.rule_id.label()))
-                                .size(11.5)
-                                .color(row_text_col),
-                        )
-                        .truncate(),
-                    );
-                    child.add_sized(
-                        [W_LAYER, 18.0],
-                        egui::Label::new(RichText::new(layer_name).size(11.5).color(row_text_col))
-                            .truncate(),
-                    );
-                    child.add_sized(
-                        [W_MEAS, 18.0],
-                        egui::Label::new(
-                            RichText::new(meas_s)
-                                .monospace()
-                                .size(11.0)
-                                .color(row_text_col),
-                        ),
-                    );
-                    child.add_sized(
-                        [W_REQ, 18.0],
-                        egui::Label::new(
-                            RichText::new(req_s)
-                                .monospace()
-                                .size(11.0)
-                                .color(row_text_col),
-                        ),
-                    );
-                    child.add_sized(
-                        [W_DELTA, 18.0],
-                        egui::Label::new(
-                            RichText::new(delta_s)
-                                .monospace()
-                                .size(11.0)
-                                .color(pill_text),
-                        ),
-                    );
-                    child.add_sized(
-                        [W_LOC, 18.0],
-                        egui::Label::new(
-                            RichText::new(loc_s)
-                                .monospace()
-                                .size(11.0)
-                                .color(row_text_col),
-                        )
-                        .truncate(),
-                    );
-                    let btn_label = if v.waived { "Unwaive" } else { "Waive" };
-                    let btn_tip = match (&v.waiver_reason, v.waived) {
-                        (Some(reason), true) => format!("Waived ({reason}) — click to unwaive"),
-                        (None, true) => "Click to remove waiver".to_owned(),
-                        (_, false) => "Waive this DRC finding".to_owned(),
-                    };
-                    if child
-                        .add(
-                            egui::Button::new(RichText::new(btn_label).size(10.5))
-                                .min_size(egui::vec2(62.0, 18.0)),
-                        )
-                        .on_hover_text(btn_tip)
-                        .clicked()
-                    {
-                        toggle_waive = true;
-                    }
+            for (cat_idx, (cat, by_rule)) in grouped.into_iter().enumerate() {
+                if cat_idx > 0 {
+                    ui.add_space(6.0);
                 }
+                let cat_count: usize = by_rule.values().map(Vec::len).sum();
+                let cat_collapsed = filter.collapsed_categories.contains(&cat);
 
-                resp.context_menu(|ui| {
-                    if ui.button("Inspect & Jump to Finding").clicked() {
-                        action = Some(DrcUiAction::SelectViolation(orig_idx));
-                        ui.close();
-                    }
-                    let menu_lbl = if v.waived {
-                        "Remove Waiver"
+                // Category collapsible header (matches Layers panel group header style)
+                ui.horizontal(|ui| {
+                    let chev = if cat_collapsed {
+                        Icon::ChevronRight
                     } else {
-                        "Waive Finding"
+                        Icon::ChevronDown
                     };
-                    if ui.button(menu_lbl).clicked() {
-                        action = Some(DrcUiAction::ToggleWaiver(orig_idx));
-                        ui.close();
+                    let mut toggle = tinted_icon_button(ui, chev, 12.0, header_col, false)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(if cat_collapsed {
+                            "Expand category"
+                        } else {
+                            "Collapse category"
+                        })
+                        .clicked();
+                    let title_resp = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(drc_category_title(cat))
+                                    .size(11.0)
+                                    .strong()
+                                    .color(header_col),
+                            )
+                            .sense(egui::Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if title_resp.clicked() {
+                        toggle = true;
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("({cat_count})"))
+                                .size(10.5)
+                                .color(sec_col),
+                        );
+                    });
+                    if toggle {
+                        if cat_collapsed {
+                            filter.collapsed_categories.remove(&cat);
+                        } else {
+                            filter.collapsed_categories.insert(cat);
+                        }
                     }
                 });
 
-                if toggle_waive {
-                    action = Some(DrcUiAction::ToggleWaiver(orig_idx));
-                } else if resp
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    action = Some(DrcUiAction::SelectViolation(orig_idx));
+                if cat_collapsed {
+                    continue;
+                }
+
+                // Rule-type collapsible sub-groups
+                for (rule_id, items) in by_rule {
+                    let rule_expanded = filter.expanded_rules.contains(&rule_id);
+                    let is_capped = rep.capped_rules.contains(&rule_id);
+
+                    // Highest active severity in this rule group (or waived gray if all waived)
+                    let group_dot_col = items
+                        .iter()
+                        .filter(|(_, v)| !v.waived)
+                        .map(|(_, v)| v.severity)
+                        .min()
+                        .map_or_else(
+                            || drc_waived_colors(dark).1,
+                            |sev| drc_severity_dot_color(sev, dark),
+                        );
+
+                    let row_w = ui.available_width();
+                    let (hdr_rect, hdr_resp) =
+                        ui.allocate_exact_size(egui::vec2(row_w, 22.0), egui::Sense::click());
+                    if ui.is_rect_visible(hdr_rect) {
+                        if hdr_resp.hovered() {
+                            ui.painter().rect_filled(
+                                hdr_rect,
+                                CornerRadius::same(3),
+                                ui.visuals().widgets.hovered.weak_bg_fill,
+                            );
+                        }
+                        let mut child = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(hdr_rect)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        child.add_space(10.0);
+                        let r_chev = if rule_expanded {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        };
+                        let chev_rect = egui::Rect::from_center_size(
+                            egui::pos2(child.cursor().left() + 6.0, hdr_rect.center().y),
+                            egui::vec2(11.0, 11.0),
+                        );
+                        r_chev.image(11.0, sec_col).paint_at(&child, chev_rect);
+                        child.add_space(14.0);
+
+                        // Painted severity dot (avoids missing Unicode circle glyph)
+                        let dot_center =
+                            egui::pos2(child.cursor().left() + 4.0, hdr_rect.center().y);
+                        child
+                            .painter()
+                            .circle_filled(dot_center, 3.5, group_dot_col);
+                        child.add_space(10.0);
+
+                        // Left-aligned rule label + right-aligned count badge + optional capped indicator
+                        let count_str = format!("{}", items.len());
+                        let right_reserve = if is_capped { 72.0 } else { 36.0 };
+                        let label_w = (child.available_width() - right_reserve).max(40.0);
+                        child.allocate_ui_with_layout(
+                            egui::vec2(label_w, 18.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(rule_id.label())
+                                            .size(11.5)
+                                            .strong()
+                                            .color(ui.visuals().strong_text_color()),
+                                    )
+                                    .truncate(),
+                                );
+                            },
+                        );
+                        child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.add_space(4.0);
+                            ui.label(RichText::new(count_str).size(10.5).strong().color(sec_col));
+                            if is_capped {
+                                ui.label(
+                                    RichText::new("cap").size(10.0).color(warning_amber(dark)),
+                                );
+                            }
+                        });
+                    }
+                    let hdr_tip = if is_capped {
+                        format!(
+                            "{} · {} ({} shown — results capped)",
+                            rule_id.code(),
+                            rule_id.label(),
+                            items.len()
+                        )
+                    } else {
+                        format!("{} · {}", rule_id.code(), rule_id.label())
+                    };
+                    if hdr_resp
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(hdr_tip)
+                        .clicked()
+                    {
+                        if rule_expanded {
+                            filter.expanded_rules.remove(&rule_id);
+                        } else {
+                            filter.expanded_rules.insert(rule_id);
+                        }
+                    }
+
+                    if !rule_expanded {
+                        continue;
+                    }
+
+                    // Individual violations inside this rule type
+                    for (orig_idx, v) in items {
+                        let is_selected = selected_idx == Some(orig_idx);
+                        let (pill_fill, pill_stroke, pill_text) = if v.waived {
+                            drc_waived_colors(dark)
+                        } else {
+                            drc_severity_colors(v.severity, dark)
+                        };
+                        let layer_name = v
+                            .layer_idx
+                            .and_then(|li| board.and_then(|b| b.layers.get(li)))
+                            .map(|l| l.name.as_str())
+                            .or(v.layer_name.as_deref())
+                            .unwrap_or("Board");
+                        let meas_s = format_drc_measurement(v.rule_id, v.measured_nm, units);
+                        let req_s = format_drc_measurement(v.rule_id, v.required_nm, units);
+                        let delta_s =
+                            format_drc_delta(v.rule_id, v.measured_nm, v.required_nm, units);
+                        let loc_s = units.format_xy(v.location_nm);
+
+                        let indent = 22.0;
+                        let item_w = (ui.available_width() - indent).max(120.0);
+                        let (full_rect, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 36.0),
+                            egui::Sense::hover(),
+                        );
+                        let item_rect = egui::Rect::from_min_size(
+                            egui::pos2(full_rect.left() + indent, full_rect.top()),
+                            egui::vec2(item_w, full_rect.height()),
+                        );
+
+                        // Reserve bottom-right region for the inline Waive/Unwaive button
+                        let waive_btn_w = 54.0;
+                        let waive_btn_h = 16.0;
+                        let waive_rect = egui::Rect::from_min_size(
+                            egui::pos2(
+                                item_rect.right() - waive_btn_w - 4.0,
+                                item_rect.bottom() - waive_btn_h - 2.0,
+                            ),
+                            egui::vec2(waive_btn_w, waive_btn_h),
+                        );
+
+                        let row_resp = ui.interact(
+                            item_rect,
+                            ui.scope_id().with(("drc_left_row", orig_idx)),
+                            egui::Sense::click(),
+                        );
+                        let mut toggle_waive = false;
+
+                        if ui.is_rect_visible(item_rect) {
+                            if is_selected {
+                                ui.painter().rect_filled(
+                                    item_rect,
+                                    CornerRadius::same(4),
+                                    ui.visuals().selection.bg_fill.gamma_multiply(0.42),
+                                );
+                                let bar = egui::Rect::from_min_size(
+                                    egui::pos2(item_rect.left() + 1.0, item_rect.top() + 4.0),
+                                    egui::vec2(2.5, item_rect.height() - 8.0),
+                                );
+                                ui.painter().rect_filled(
+                                    bar,
+                                    CornerRadius::same(2),
+                                    ui.visuals().selection.stroke.color,
+                                );
+                            } else if row_resp.hovered() {
+                                ui.painter().rect_filled(
+                                    item_rect,
+                                    CornerRadius::same(4),
+                                    ui.visuals().widgets.hovered.weak_bg_fill,
+                                );
+                            }
+
+                            let primary_col = if v.waived {
+                                sec_col
+                            } else {
+                                ui.visuals().strong_text_color()
+                            };
+
+                            // Line 1: Layer name (left) + Delta or WAIVED badge (right)
+                            let line1_rect = egui::Rect::from_min_size(
+                                egui::pos2(item_rect.left() + 7.0, item_rect.top() + 2.0),
+                                egui::vec2((item_rect.width() - 12.0).max(40.0), 16.0),
+                            );
+                            let mut line1 = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(line1_rect)
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            );
+                            let right_w = 72.0;
+                            line1.allocate_ui_with_layout(
+                                egui::vec2((line1_rect.width() - right_w).max(40.0), 16.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(layer_name).size(11.0).color(primary_col),
+                                        )
+                                        .truncate(),
+                                    );
+                                },
+                            );
+                            line1.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if v.waived {
+                                        egui::Frame::NONE
+                                            .fill(pill_fill)
+                                            .stroke(Stroke::new(1.0, pill_stroke))
+                                            .corner_radius(CornerRadius::same(3))
+                                            .inner_margin(Margin::symmetric(4, 0))
+                                            .show(ui, |ui| {
+                                                ui.label(
+                                                    RichText::new("WAIVED")
+                                                        .size(9.5)
+                                                        .strong()
+                                                        .color(pill_text),
+                                                );
+                                            });
+                                    } else {
+                                        ui.label(
+                                            RichText::new(&delta_s)
+                                                .monospace()
+                                                .size(10.5)
+                                                .color(pill_text),
+                                        );
+                                    }
+                                },
+                            );
+
+                            // Line 2: Measured / Required (left) + Waive button (right)
+                            let line2_rect = egui::Rect::from_min_size(
+                                egui::pos2(item_rect.left() + 7.0, item_rect.top() + 18.0),
+                                egui::vec2(
+                                    (item_rect.width() - waive_btn_w - 14.0).max(40.0),
+                                    16.0,
+                                ),
+                            );
+                            let mut line2 = ui.new_child(
+                                egui::UiBuilder::new()
+                                    .max_rect(line2_rect)
+                                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            );
+                            let metric_str = if v.measured_nm.is_some() && v.required_nm.is_some() {
+                                format!("{meas_s} / {req_s}")
+                            } else {
+                                loc_s.clone()
+                            };
+                            line2.add(
+                                egui::Label::new(
+                                    RichText::new(metric_str)
+                                        .monospace()
+                                        .size(10.0)
+                                        .color(sec_col),
+                                )
+                                .truncate(),
+                            );
+
+                            let mut btn_ui =
+                                ui.new_child(egui::UiBuilder::new().max_rect(waive_rect).layout(
+                                    egui::Layout::centered_and_justified(
+                                        egui::Direction::LeftToRight,
+                                    ),
+                                ));
+                            let btn_label = if v.waived { "Unwaive" } else { "Waive" };
+                            let btn_tip = match (&v.waiver_reason, v.waived) {
+                                (Some(reason), true) => {
+                                    format!("Waived ({reason}) — click to unwaive")
+                                }
+                                (None, true) => "Click to remove waiver".to_owned(),
+                                (_, false) => "Waive this DRC finding".to_owned(),
+                            };
+                            if btn_ui
+                                .add(
+                                    egui::Button::new(RichText::new(btn_label).size(9.5))
+                                        .min_size(egui::vec2(waive_btn_w, waive_btn_h)),
+                                )
+                                .on_hover_text(btn_tip)
+                                .clicked()
+                            {
+                                toggle_waive = true;
+                            }
+                        }
+
+                        row_resp.context_menu(|ui| {
+                            if ui.button("Inspect & Jump to Finding").clicked() {
+                                action = Some(DrcUiAction::SelectViolation(orig_idx));
+                                ui.close();
+                            }
+                            let applicable = board
+                                .map(|b| GerberKitApp::applicable_layers_for_violation(b, v))
+                                .unwrap_or_default();
+                            let show_layers_tip = if let Some(b) = board
+                                && !applicable.is_empty()
+                            {
+                                let names: Vec<&str> = applicable
+                                    .iter()
+                                    .filter_map(|&li| b.layers.get(li).map(|l| l.name.as_str()))
+                                    .collect();
+                                format!("Show only {}", names.join(", "))
+                            } else {
+                                "No specific board layers are associated with this finding"
+                                    .to_owned()
+                            };
+                            if ui
+                                .add_enabled(
+                                    !applicable.is_empty(),
+                                    egui::Button::new("Show Layers"),
+                                )
+                                .on_hover_text(&show_layers_tip)
+                                .on_disabled_hover_text(&show_layers_tip)
+                                .clicked()
+                            {
+                                action = Some(DrcUiAction::ShowLayers(orig_idx));
+                                ui.close();
+                            }
+                            let menu_lbl = if v.waived {
+                                "Remove Waiver"
+                            } else {
+                                "Waive Finding"
+                            };
+                            if ui.button(menu_lbl).clicked() {
+                                action = Some(DrcUiAction::ToggleWaiver(orig_idx));
+                                ui.close();
+                            }
+                        });
+
+                        let hover_tip = format!(
+                            "{} · {}\nLayer: {}\nMeasured: {} (Req: {}, Delta: {})\nLocation: {}",
+                            v.rule_id.code(),
+                            v.rule_id.label(),
+                            layer_name,
+                            meas_s,
+                            req_s,
+                            delta_s,
+                            loc_s,
+                        );
+                        if toggle_waive {
+                            action = Some(DrcUiAction::ToggleWaiver(orig_idx));
+                        } else if row_resp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(hover_tip)
+                            .clicked()
+                        {
+                            action = Some(DrcUiAction::SelectViolation(orig_idx));
+                        }
+                    }
                 }
             }
         });
@@ -839,5 +1081,12 @@ mod tests {
         assert!(!filter.matches(&v));
         filter.show_errors = true;
         assert!(filter.matches(&v));
+    }
+
+    #[test]
+    fn filter_state_defaults_with_categories_open_and_rules_collapsed() {
+        let filter = DrcFilterState::default();
+        assert!(filter.collapsed_categories.is_empty());
+        assert!(filter.expanded_rules.is_empty());
     }
 }

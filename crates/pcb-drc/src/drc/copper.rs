@@ -29,24 +29,28 @@ pub(crate) fn check_copper_and_board(
 
     if ctx.deck.copper.min_clearance.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking copper clearance");
         results.push(check_copper_clearance(ctx)?);
         progress.complete_check("Checked copper clearance");
     }
 
     if ctx.deck.copper.to_board_edge.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking copper to board edge");
         results.push(check_copper_to_board_edge(ctx)?);
         progress.complete_check("Checked copper to board edge");
     }
 
     if ctx.deck.copper.to_cutout.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking copper to cutouts");
         results.push(check_copper_to_cutout(ctx)?);
         progress.complete_check("Checked copper to cutouts");
     }
 
     if ctx.deck.board.min_slot_width.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking minimum slot width");
         results.push(check_min_slot_width(ctx)?);
         progress.complete_check("Checked minimum slot width");
     }
@@ -59,6 +63,7 @@ pub(crate) fn check_copper_and_board(
             .any(|l| matches!(l.role, LayerRole::VScore { .. }))
     {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking copper to V-Score");
         results.push(check_copper_to_vscore(ctx)?);
         progress.complete_check("Checked copper to V-Score");
     }

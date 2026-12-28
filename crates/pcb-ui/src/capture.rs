@@ -11,7 +11,7 @@ use crate::app::{GerberKitApp, LeftTab};
 use crate::config::{ThemeMode, UserConfig};
 use crate::drc_dialog::DrcDialogCategory;
 use crate::import_dialog::FormatPopoverKind;
-use crate::panels::{CodeReportTab, DiagnosticsTab, ExportFormat, NetsPanelView};
+use crate::panels::{CodeReportTab, ExportFormat, NetsPanelView};
 use crate::settings_dialog::SettingsCategory;
 use crate::viewport::PcbGpuResource;
 
@@ -784,7 +784,7 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                 4,
             )?;
 
-            app.capture_open_diagnostics_tab(true, DiagnosticsTab::ParseWarnings);
+            app.capture_set_diagnostics_open(true);
             save(
                 &mut ctx,
                 &mut app,
@@ -792,12 +792,12 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                     filename: "29_drawer_diagnostics.png",
                     section: "Side & Bottom Panels",
                     title: "Diagnostics / Parse Log Drawer",
-                    description: "Bottom Diagnostics drawer switched to the Parse Log tab showing importer syntax and classification messages.",
+                    description: "Bottom Parse Log drawer showing importer syntax and classification messages.",
                 },
                 3,
             )?;
             app.capture_clear_drc_and_reset_selection();
-            app.capture_open_diagnostics_tab(false, DiagnosticsTab::PreFlight);
+            app.capture_set_diagnostics_open(false);
 
             // Inline Drill Format Fix Side Card
             app.capture_open_inline_drill_fix();

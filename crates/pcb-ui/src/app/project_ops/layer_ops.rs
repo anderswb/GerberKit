@@ -417,7 +417,6 @@ impl GerberKitApp {
         self.cached_stats_key = None;
         if let Some(board_ref) = self.board.as_deref() {
             self.preflight_report = Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
-            self.preflight_selected_row = None;
         }
         self.mark_drc_stale();
         self.mark_project_dirty();

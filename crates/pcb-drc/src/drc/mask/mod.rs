@@ -88,6 +88,7 @@ pub(crate) fn check_mask(
         return Ok(results);
     }
 
+    progress.set_stage("Preparing solder mask geometry");
     let drills = collect_drills(ctx)?;
     let mut sides: Vec<PreparedMaskSide<'_>> = Vec::new();
     for side in [Side::Top, Side::Bottom] {
@@ -117,18 +118,21 @@ pub(crate) fn check_mask(
 
     if min_enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking minimum solder mask expansion");
         results.push(checks::check_min_mask_expansion(ctx, &sides)?);
         progress.complete_check("Checked minimum solder mask expansion");
     }
 
     if max_enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking maximum solder mask expansion");
         results.push(checks::check_max_mask_expansion(ctx, &sides)?);
         progress.complete_check("Checked maximum solder mask expansion");
     }
 
     if exp_enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking exposed non-pad copper");
         results.push(checks::check_exposed_non_pad_copper(ctx, &sides)?);
         progress.complete_check("Checked exposed non-pad copper");
     }

@@ -357,7 +357,6 @@ impl GerberKitApp {
                     self.preflight_report = Some(done.preflight_report);
                     self.preflight_banner_dismissed_gen = None;
                     self.preflight_banner_elapsed_secs = 0.0;
-                    self.preflight_selected_row = None;
                     self.selected_net = None;
                     self.expanded_layers = vec![false; n];
                     if !done.is_edit_loaded {
@@ -458,7 +457,6 @@ impl GerberKitApp {
                         Some(pcb_drc::run_preflight(board, &self.spatial_indices));
                     self.preflight_banner_dismissed_gen = None;
                     self.preflight_banner_elapsed_secs = 0.0;
-                    self.preflight_selected_row = None;
                     if !report.overwritten_indices.is_empty() {
                         self.clear_selection_and_tools();
                     }

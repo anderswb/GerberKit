@@ -91,6 +91,7 @@ pub(crate) fn check_drills(
 
     if ctx.deck.drills.min_pth_annular_ring.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking PTH annular ring");
         let include_vias = !ctx.deck.drills.min_via_annular_ring.enabled;
         results.push(annular::check_annular_ring(
             ctx,
@@ -105,6 +106,7 @@ pub(crate) fn check_drills(
 
     if ctx.deck.drills.min_via_annular_ring.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking via annular ring");
         results.push(annular::check_annular_ring(
             ctx,
             &drills,
@@ -118,42 +120,49 @@ pub(crate) fn check_drills(
 
     if ctx.deck.drills.min_hole_size.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking minimum hole size");
         results.push(aspect::check_min_hole_size(ctx, &drills)?);
         progress.complete_check("Checked minimum hole size");
     }
 
     if ctx.deck.drills.max_aspect_ratio.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking drill aspect ratio");
         results.push(aspect::check_max_aspect_ratio(ctx, &drills)?);
         progress.complete_check("Checked drill aspect ratio");
     }
 
     if ctx.deck.drills.pth_to_copper.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking PTH to copper clearance");
         results.push(clearances::check_pth_to_copper(ctx, &drills)?);
         progress.complete_check("Checked PTH to copper clearance");
     }
 
     if ctx.deck.drills.npth_to_copper.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking NPTH to copper clearance");
         results.push(clearances::check_npth_to_copper(ctx, &drills)?);
         progress.complete_check("Checked NPTH to copper clearance");
     }
 
     if ctx.deck.drills.drill_to_drill.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking drill-to-drill clearance");
         results.push(clearances::check_drill_to_drill(ctx, &drills)?);
         progress.complete_check("Checked drill-to-drill clearance");
     }
 
     if ctx.deck.drills.drill_to_board_edge.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking drill to board edge");
         results.push(clearances::check_drill_to_board_edge(ctx, &drills)?);
         progress.complete_check("Checked drill to board edge");
     }
 
     if ctx.deck.drills.backdrill_to_copper.enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking backdrill to copper clearance");
         results.push(clearances::check_backdrill_to_copper(ctx, &drills)?);
         progress.complete_check("Checked backdrill to copper clearance");
     }

@@ -511,6 +511,54 @@ fn orchestrator_progress_is_monotonic_and_reaches_total() {
 }
 
 #[test]
+fn orchestrator_progress_emits_checking_stage_before_checked_completion() {
+    let board = Board::new("progress_stage_order_test");
+    let mut deck = empty_deck();
+    deck.copper.min_clearance.enabled = true;
+    deck.drills.min_pth_annular_ring.enabled = true;
+    deck.solder_mask.min_mask_expansion.enabled = true;
+    deck.copper.min_trace_width = Some(crate::rules::CopperDistanceRule {
+        enabled: true,
+        severity: DrcSeverity::Error,
+        value_nm: 150_000,
+        inner_value_nm: None,
+    });
+
+    let cancel = AtomicBool::new(false);
+    let events: Mutex<Vec<(usize, usize, String)>> = Mutex::new(Vec::new());
+
+    let _ = run_drc(&board, None, &deck, &cancel, |p| {
+        events
+            .lock()
+            .unwrap()
+            .push((p.completed_checks, p.total_checks, p.current_stage));
+    })
+    .expect("drc ok");
+
+    let snaps = events.into_inner().unwrap();
+    let expected = [
+        (0, 4, "Preparing copper and board geometry"),
+        (0, 4, "Checking copper clearance"),
+        (1, 4, "Checked copper clearance"),
+        (1, 4, "Checking PTH annular ring"),
+        (2, 4, "Checked PTH annular ring"),
+        (2, 4, "Preparing solder mask geometry"),
+        (2, 4, "Checking minimum solder mask expansion"),
+        (3, 4, "Checked minimum solder mask expansion"),
+        (3, 4, "Checking minimum trace width"),
+        (4, 4, "Checked minimum trace width"),
+    ];
+
+    assert_eq!(snaps.len(), expected.len());
+    for (actual, &(exp_completed, exp_total, exp_stage)) in snaps.iter().zip(expected.iter()) {
+        assert_eq!(actual.0, exp_completed);
+        assert_eq!(actual.1, exp_total);
+        assert_eq!(actual.2, exp_stage);
+    }
+    assert_eq!(snaps.last().unwrap().0, snaps.last().unwrap().1);
+}
+
+#[test]
 fn drc_rule_id_parses_codes_variants_and_snake_case() {
     for id in DrcRuleId::ALL {
         assert_eq!(DrcRuleId::parse_id(id.code()), Some(id));

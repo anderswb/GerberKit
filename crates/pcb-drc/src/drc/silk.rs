@@ -1,6 +1,9 @@
 //! Silkscreen clearance DRC checks (`DRC030`–`DRC032`).
 
-use pcb_geom::{flatten_layer, point_in_polygon, point_in_ring, polygon_bbox};
+use pcb_geom::{
+    flatten_layer, point_in_polygon, point_in_ring, polygon_bbox,
+    predicates::point_on_ring_boundary,
+};
 use pcb_ir::{BBoxNm, LayerRole, PointNm, PolygonNm, Side};
 use rayon::prelude::*;
 use rstar::RTree;
@@ -12,14 +15,39 @@ use crate::drc::mask::{
 };
 use crate::drc::{
     DrcContext, DrcError, DrcRuleId, DrcViolation, IndexedBox, ProgressTracker, RuleResult,
-    bbox_expanded, bbox_to_aabb, check_cancelled, midpoint_nm, polygon_to_polygon_witness_within,
-    polygon_to_polyline_witness_within, push_violation, ring_to_bbox, sort_violations,
+    bbox_expanded, bbox_to_aabb, bboxes_overlap, check_cancelled, compute_hole_bboxes, midpoint_nm,
+    polygon_to_polygon_witness_within, polygon_to_polyline_witness_within, push_violation,
+    ring_to_bbox, sort_violations,
 };
 use crate::rules::DrcCategory;
+
+/// Minimum boundary edge count on a silkscreen polygon to build a local edge `RTree`
+/// so large hollow silkscreen frames/logos prune distant interior pads in `O(log E)`.
+const SILK_EDGE_TREE_THRESHOLD: usize = 64;
+
+/// Candidate count threshold above which a single large silkscreen polygon evaluates
+/// pad/opening distances in parallel via `rayon`.
+const PAR_CANDIDATE_THRESHOLD: usize = 64;
+
+struct SilkPadHit {
+    tidx: usize,
+    dist_nm: i64,
+    pt_silk: PointNm,
+    pt_tgt: PointNm,
+    overlapping: bool,
+}
 
 struct SilkPoly {
     polygon: PolygonNm,
     bbox: BBoxNm,
+    hole_bboxes: Vec<BBoxNm>,
+    edge_tree: Option<RTree<IndexedBox>>,
+}
+
+enum FilteredSilkPoly {
+    Keep(SilkPoly),
+    ExcludedOutside,
+    Degenerate,
 }
 
 struct PreparedSilkLayer {
@@ -34,6 +62,55 @@ struct PadTarget {
     polygon: PolygonNm,
     bbox: BBoxNm,
     affected: Option<(usize, usize)>,
+}
+
+enum SideTargets<'a> {
+    Mask(&'a SideMaskOpenings),
+    CopperPads {
+        pads: Vec<PadTarget>,
+        tree: RTree<IndexedBox>,
+    },
+    Empty,
+}
+
+impl SideTargets<'_> {
+    #[inline]
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::Mask(ms) => ms.openings.is_empty(),
+            Self::CopperPads { pads, .. } => pads.is_empty(),
+            Self::Empty => true,
+        }
+    }
+
+    #[inline]
+    fn using_mask(&self) -> bool {
+        matches!(self, Self::Mask(_))
+    }
+
+    #[inline]
+    fn tree(&self) -> Option<&RTree<IndexedBox>> {
+        match self {
+            Self::Mask(ms) => Some(&ms.tree),
+            Self::CopperPads { tree, .. } => Some(tree),
+            Self::Empty => None,
+        }
+    }
+
+    #[inline]
+    fn get(&self, idx: usize) -> (&PolygonNm, BBoxNm, Option<(usize, usize)>) {
+        match self {
+            Self::Mask(ms) => {
+                let o = &ms.openings[idx];
+                (&o.polygon, o.bbox, None)
+            }
+            Self::CopperPads { pads, .. } => {
+                let p = &pads[idx];
+                (&p.polygon, p.bbox, p.affected)
+            }
+            Self::Empty => unreachable!("SideTargets::Empty has no targets"),
+        }
+    }
 }
 
 struct SideMaskCache {
@@ -64,6 +141,8 @@ pub(crate) fn check_silk(
         return Ok(results);
     }
 
+    check_cancelled(ctx.cancel)?;
+    progress.set_stage("Preparing silkscreen geometry");
     let silk_layers = prepare_silk_layers(ctx)?;
     let has_top = silk_layers
         .iter()
@@ -73,20 +152,31 @@ pub(crate) fn check_silk(
         .any(|l| l.side == Side::Bottom && !l.polys.is_empty());
 
     let need_masks = (to_pad_enabled || to_drill_enabled) && (has_top || has_bottom);
+    let (top_mask_res, bottom_mask_res) = rayon::join(
+        || {
+            if need_masks && has_top {
+                collect_side_mask_openings(ctx, Side::Top)
+            } else {
+                Ok(None)
+            }
+        },
+        || {
+            if need_masks && has_bottom {
+                collect_side_mask_openings(ctx, Side::Bottom)
+            } else {
+                Ok(None)
+            }
+        },
+    );
     let mask_cache = SideMaskCache {
-        top: if need_masks && has_top {
-            collect_side_mask_openings(ctx, Side::Top)?
-        } else {
-            None
-        },
-        bottom: if need_masks && has_bottom {
-            collect_side_mask_openings(ctx, Side::Bottom)?
-        } else {
-            None
-        },
+        top: top_mask_res?,
+        bottom: bottom_mask_res?,
     };
 
-    let drills = if (to_pad_enabled || to_drill_enabled) && (has_top || has_bottom) {
+    let need_copper_pad_fallback = to_pad_enabled
+        && ((has_top && mask_cache.top.is_none()) || (has_bottom && mask_cache.bottom.is_none()));
+    let need_drills = (to_drill_enabled || need_copper_pad_fallback) && (has_top || has_bottom);
+    let drills = if need_drills {
         collect_drills(ctx)?
     } else {
         Vec::new()
@@ -94,12 +184,14 @@ pub(crate) fn check_silk(
 
     if to_pad_enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking silkscreen to pad clearance");
         results.push(check_silk_to_pad(ctx, &silk_layers, &mask_cache, &drills)?);
         progress.complete_check("Checked silkscreen to pad clearance");
     }
 
     if to_drill_enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking silkscreen to drill clearance");
         results.push(check_silk_to_drill(
             ctx,
             &silk_layers,
@@ -111,6 +203,7 @@ pub(crate) fn check_silk(
 
     if to_edge_enabled {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking silkscreen to board edge");
         results.push(check_silk_to_board_edge(ctx, &silk_layers)?);
         progress.complete_check("Checked silkscreen to board edge");
     }
@@ -118,8 +211,59 @@ pub(crate) fn check_silk(
     Ok(results)
 }
 
+fn classify_silk_polygon(
+    ctx: &DrcContext<'_>,
+    polygon: PolygonNm,
+    filter_outside: bool,
+) -> FilteredSilkPoly {
+    if polygon.outer.len() < 3 {
+        return FilteredSilkPoly::Degenerate;
+    }
+    let Some(bbox) = polygon_bbox(&polygon) else {
+        return FilteredSilkPoly::Degenerate;
+    };
+    if filter_outside && ctx.is_poly_completely_outside_outer(bbox, &polygon) {
+        return FilteredSilkPoly::ExcludedOutside;
+    }
+    let hole_bboxes = compute_hole_bboxes(&polygon.holes);
+    let edge_tree = build_silk_edge_tree(&polygon);
+    FilteredSilkPoly::Keep(SilkPoly {
+        polygon,
+        bbox,
+        hole_bboxes,
+        edge_tree,
+    })
+}
+
+fn build_silk_edge_tree(poly: &PolygonNm) -> Option<RTree<IndexedBox>> {
+    let total_edges: usize = std::iter::once(&poly.outer)
+        .chain(poly.holes.iter())
+        .filter(|r| r.len() >= 2)
+        .map(Vec::len)
+        .sum();
+    if total_edges < SILK_EDGE_TREE_THRESHOLD {
+        return None;
+    }
+    let mut boxes = Vec::with_capacity(total_edges);
+    for ring in std::iter::once(&poly.outer).chain(poly.holes.iter()) {
+        let n = ring.len();
+        if n < 2 {
+            continue;
+        }
+        for i in 0..n {
+            let a = ring[i];
+            let b = ring[(i + 1) % n];
+            let eb = BBoxNm::from_point(a).expand_point(b);
+            let idx = boxes.len();
+            boxes.push(IndexedBox::new(eb, idx));
+        }
+    }
+    Some(RTree::bulk_load(boxes))
+}
+
 fn prepare_silk_layers(ctx: &DrcContext<'_>) -> Result<Vec<PreparedSilkLayer>, DrcError> {
     let arc_tol = ctx.arc_tol_nm();
+    let filter_outside = ctx.filter_outside_profile();
     let meta: Vec<(usize, Side, String)> = ctx
         .board
         .layers
@@ -142,25 +286,30 @@ fn prepare_silk_layers(ctx: &DrcContext<'_>) -> Result<Vec<PreparedSilkLayer>, D
                 arc_tol,
                 ctx.cancel,
             )?;
-            let mut polys = Vec::with_capacity(flattened.len());
-            let mut boxes = Vec::with_capacity(flattened.len());
+            let classified: Vec<FilteredSilkPoly> = if flattened.len() >= 64 {
+                flattened
+                    .into_par_iter()
+                    .map(|polygon| classify_silk_polygon(ctx, polygon, filter_outside))
+                    .collect()
+            } else {
+                flattened
+                    .into_iter()
+                    .map(|polygon| classify_silk_polygon(ctx, polygon, filter_outside))
+                    .collect()
+            };
+            let mut polys = Vec::with_capacity(classified.len());
+            let mut boxes = Vec::with_capacity(classified.len());
             let mut skipped = 0usize;
-            for polygon in flattened {
-                if polygon.outer.len() < 3 {
-                    continue;
+            for item in classified {
+                match item {
+                    FilteredSilkPoly::Keep(sp) => {
+                        let idx = polys.len();
+                        boxes.push(IndexedBox::new(sp.bbox, idx));
+                        polys.push(sp);
+                    }
+                    FilteredSilkPoly::ExcludedOutside => skipped += 1,
+                    FilteredSilkPoly::Degenerate => {}
                 }
-                let Some(bbox) = polygon_bbox(&polygon) else {
-                    continue;
-                };
-                if ctx.filter_outside_profile()
-                    && ctx.is_poly_completely_outside_outer(bbox, &polygon)
-                {
-                    skipped += 1;
-                    continue;
-                }
-                let idx = polys.len();
-                boxes.push(IndexedBox::new(bbox, idx));
-                polys.push(SilkPoly { polygon, bbox });
             }
             ctx.record_excluded_outside_profile(skipped);
             let tree = RTree::bulk_load(boxes);
@@ -202,6 +351,36 @@ fn finalize_rule_result(
 // DRC030: Silkscreen to exposed pad / solder mask opening
 // ---------------------------------------------------------------------------
 
+fn build_side_targets<'a>(
+    ctx: &DrcContext<'_>,
+    side: Side,
+    mask_cache: &'a SideMaskCache,
+    drills: &[DrillFeature],
+) -> Result<SideTargets<'a>, DrcError> {
+    if let Some(mask_side) = mask_cache.get(side) {
+        return Ok(SideTargets::Mask(mask_side));
+    }
+    if let Some(cu_layer) = outer_copper_for_side(ctx, side) {
+        let pads = collect_outer_copper_pads(ctx, cu_layer, drills)?;
+        let pads: Vec<PadTarget> = pads
+            .into_iter()
+            .map(|p| PadTarget {
+                polygon: p.polygon,
+                bbox: p.bbox,
+                affected: Some((p.layer_idx, p.prim_idx)),
+            })
+            .collect();
+        let tree = RTree::bulk_load(
+            pads.iter()
+                .enumerate()
+                .map(|(i, t)| IndexedBox::new(t.bbox, i))
+                .collect(),
+        );
+        return Ok(SideTargets::CopperPads { pads, tree });
+    }
+    Ok(SideTargets::Empty)
+}
+
 fn check_silk_to_pad(
     ctx: &DrcContext<'_>,
     silk_layers: &[PreparedSilkLayer],
@@ -220,146 +399,129 @@ fn check_silk_to_pad(
         });
     }
 
-    // Build target sets per side: prefer solder mask openings when present, else outer copper pads.
-    let build_targets =
-        |side: Side| -> Result<(Vec<PadTarget>, RTree<IndexedBox>, bool), DrcError> {
-            if let Some(mask_side) = mask_cache.get(side) {
-                let targets: Vec<PadTarget> = mask_side
-                    .openings
-                    .iter()
-                    .map(|o| PadTarget {
-                        polygon: o.polygon.clone(),
-                        bbox: o.bbox,
-                        affected: None,
-                    })
-                    .collect();
-                let tree = RTree::bulk_load(
-                    targets
-                        .iter()
-                        .enumerate()
-                        .map(|(i, t)| IndexedBox::new(t.bbox, i))
-                        .collect(),
-                );
-                return Ok((targets, tree, true));
-            }
-            if let Some(cu_layer) = outer_copper_for_side(ctx, side) {
-                let pads = collect_outer_copper_pads(ctx, cu_layer, drills)?;
-                let targets: Vec<PadTarget> = pads
-                    .into_iter()
-                    .map(|p| PadTarget {
-                        polygon: p.polygon,
-                        bbox: p.bbox,
-                        affected: Some((p.layer_idx, p.prim_idx)),
-                    })
-                    .collect();
-                let tree = RTree::bulk_load(
-                    targets
-                        .iter()
-                        .enumerate()
-                        .map(|(i, t)| IndexedBox::new(t.bbox, i))
-                        .collect(),
-                );
-                return Ok((targets, tree, false));
-            }
-            Ok((Vec::new(), RTree::new(), false))
-        };
+    let want_top = silk_layers
+        .iter()
+        .any(|l| l.side == Side::Top && !l.polys.is_empty());
+    let want_bot = silk_layers
+        .iter()
+        .any(|l| l.side == Side::Bottom && !l.polys.is_empty());
 
-    let top_targets = if silk_layers
-        .iter()
-        .any(|l| l.side == Side::Top && !l.polys.is_empty())
-    {
-        build_targets(Side::Top)?
-    } else {
-        (Vec::new(), RTree::new(), false)
-    };
-    let bot_targets = if silk_layers
-        .iter()
-        .any(|l| l.side == Side::Bottom && !l.polys.is_empty())
-    {
-        build_targets(Side::Bottom)?
-    } else {
-        (Vec::new(), RTree::new(), false)
-    };
+    let (top_res, bot_res) = rayon::join(
+        || {
+            if want_top {
+                build_side_targets(ctx, Side::Top, mask_cache, drills)
+            } else {
+                Ok(SideTargets::Empty)
+            }
+        },
+        || {
+            if want_bot {
+                build_side_targets(ctx, Side::Bottom, mask_cache, drills)
+            } else {
+                Ok(SideTargets::Empty)
+            }
+        },
+    );
+    let top_targets = top_res?;
+    let bot_targets = bot_res?;
 
     let per_layer: Vec<(Vec<DrcViolation>, bool)> = silk_layers
         .par_iter()
         .map(|silk| {
             check_cancelled(ctx.cancel)?;
-            let (targets, target_tree, using_mask) = match silk.side {
-                Side::Top => (&top_targets.0, &top_targets.1, top_targets.2),
-                Side::Bottom => (&bot_targets.0, &bot_targets.1, bot_targets.2),
+            let side_targets = match silk.side {
+                Side::Top => &top_targets,
+                Side::Bottom => &bot_targets,
             };
-            if silk.polys.is_empty() || targets.is_empty() {
+            if silk.polys.is_empty() || side_targets.is_empty() {
                 return Ok((Vec::new(), false));
             }
+            let Some(target_tree) = side_targets.tree() else {
+                return Ok((Vec::new(), false));
+            };
 
-            let target_label = if using_mask {
+            let per_silk_poly: Vec<Vec<SilkPadHit>> = silk
+                .polys
+                .par_iter()
+                .enumerate()
+                .map(|(i, sp)| {
+                    if i & 31 == 0 {
+                        check_cancelled(ctx.cancel)?;
+                    }
+                    let query = bbox_to_aabb(bbox_expanded(sp.bbox, req_nm));
+                    let mut candidates: Vec<usize> = target_tree
+                        .locate_in_envelope_intersecting(&query)
+                        .map(|hit| hit.idx)
+                        .collect();
+                    if candidates.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    candidates.sort_unstable();
+
+                    if candidates.len() >= PAR_CANDIDATE_THRESHOLD {
+                        let items: Vec<Option<SilkPadHit>> = candidates
+                            .par_iter()
+                            .enumerate()
+                            .map(|(k, &tidx)| {
+                                if k & 63 == 0 {
+                                    check_cancelled(ctx.cancel)?;
+                                }
+                                Ok(eval_silk_pad_pair(sp, side_targets, tidx, req_nm))
+                            })
+                            .collect::<Result<Vec<_>, DrcError>>()?;
+                        Ok(items.into_iter().flatten().collect())
+                    } else {
+                        let mut hits = Vec::new();
+                        for tidx in candidates {
+                            if let Some(hit) = eval_silk_pad_pair(sp, side_targets, tidx, req_nm) {
+                                hits.push(hit);
+                            }
+                        }
+                        Ok(hits)
+                    }
+                })
+                .collect::<Result<Vec<_>, DrcError>>()?;
+
+            let target_label = if side_targets.using_mask() {
                 "solder mask opening"
             } else {
                 "copper pad"
             };
             let mut out = Vec::new();
             let mut capped = false;
-            let mut candidates: Vec<usize> = Vec::new();
 
-            'silk_loop: for (i, sp) in silk.polys.iter().enumerate() {
-                if i & 63 == 0 {
-                    check_cancelled(ctx.cancel)?;
-                }
-                let query = bbox_to_aabb(bbox_expanded(sp.bbox, req_nm));
-                candidates.clear();
-                for hit in target_tree.locate_in_envelope_intersecting(&query) {
-                    candidates.push(hit.idx);
-                }
-                if candidates.is_empty() {
-                    continue;
-                }
-                candidates.sort_unstable();
-
-                for &tidx in &candidates {
-                    let tgt = &targets[tidx];
-                    let Some((dist_nm, pt_silk, pt_tgt, overlapping)) =
-                        polygon_to_polygon_witness_within(
-                            &sp.polygon,
-                            sp.bbox,
-                            &tgt.polygon,
-                            tgt.bbox,
-                            req_nm,
+            'silk_loop: for hits in per_silk_poly {
+                for hit in hits {
+                    let (_, _, affected) = side_targets.get(hit.tidx);
+                    let detail = if hit.overlapping {
+                        format!("Silkscreen overlaps {} on {}", target_label, silk.name)
+                    } else {
+                        format!(
+                            "Silkscreen clearance to {} is below minimum on {}",
+                            target_label, silk.name
                         )
-                    else {
-                        continue;
                     };
-                    if dist_nm < req_nm {
-                        let detail = if overlapping {
-                            format!("Silkscreen overlaps {} on {}", target_label, silk.name)
-                        } else {
-                            format!(
-                                "Silkscreen clearance to {} is below minimum on {}",
-                                target_label, silk.name
-                            )
-                        };
-                        let affected_features = tgt.affected.map_or_else(Vec::new, |af| vec![af]);
-                        let pushed = push_violation(
-                            &mut out,
-                            &mut capped,
-                            cap,
-                            DrcViolation::new(
-                                DrcRuleId::Drc030SilkToPad,
-                                DrcCategory::Silkscreen,
-                                rule.severity,
-                                format!("Silkscreen to pad on {}", silk.name),
-                                detail,
-                                Some(dist_nm),
-                                Some(req_nm),
-                                Some(silk.layer_idx),
-                                midpoint_nm(pt_silk, pt_tgt),
-                                Some((pt_silk, pt_tgt)),
-                                affected_features,
-                            ),
-                        );
-                        if !pushed {
-                            break 'silk_loop;
-                        }
+                    let affected_features = affected.map_or_else(Vec::new, |af| vec![af]);
+                    let pushed = push_violation(
+                        &mut out,
+                        &mut capped,
+                        cap,
+                        DrcViolation::new(
+                            DrcRuleId::Drc030SilkToPad,
+                            DrcCategory::Silkscreen,
+                            rule.severity,
+                            format!("Silkscreen to pad on {}", silk.name),
+                            detail,
+                            Some(hit.dist_nm),
+                            Some(req_nm),
+                            Some(silk.layer_idx),
+                            midpoint_nm(hit.pt_silk, hit.pt_tgt),
+                            Some((hit.pt_silk, hit.pt_tgt)),
+                            affected_features,
+                        ),
+                    );
+                    if !pushed {
+                        break 'silk_loop;
                     }
                 }
             }
@@ -372,6 +534,118 @@ fn check_silk_to_pad(
         per_layer,
         cap,
     ))
+}
+
+#[inline]
+fn eval_silk_pad_pair(
+    sp: &SilkPoly,
+    side_targets: &SideTargets<'_>,
+    tidx: usize,
+    req_nm: i64,
+) -> Option<SilkPadHit> {
+    let (tgt_poly, tgt_bbox, _) = side_targets.get(tidx);
+    if bbox_min_dist_gt_nm(sp.bbox, tgt_bbox, req_nm) {
+        return None;
+    }
+
+    // For large silkscreen frames/logos (`sp.edge_tree.is_some()`), quickly check whether any
+    // silk boundary edge lies within `req_nm` of `tgt_bbox`. When none does, `edges_a` in
+    // `polygon_to_polygon_witness_within` is guaranteed empty, so only strict interior
+    // containment can produce a hit.
+    if let Some(ref edge_tree) = sp.edge_tree {
+        let window_a = bbox_to_aabb(bbox_expanded(tgt_bbox, req_nm));
+        if edge_tree
+            .locate_in_envelope_intersecting(&window_a)
+            .next()
+            .is_none()
+        {
+            if bboxes_overlap(sp.bbox, tgt_bbox)
+                && sp.polygon.outer.len() >= 3
+                && tgt_poly.outer.len() >= 3
+            {
+                let p_a = sp.polygon.outer[0];
+                if tgt_bbox.contains_point(p_a) && point_in_polygon(p_a, tgt_poly) {
+                    return Some(SilkPadHit {
+                        tidx,
+                        dist_nm: 0,
+                        pt_silk: p_a,
+                        pt_tgt: p_a,
+                        overlapping: true,
+                    });
+                }
+                let p_b = tgt_poly.outer[0];
+                if sp.bbox.contains_point(p_b) && point_in_silk_poly(p_b, sp) {
+                    return Some(SilkPadHit {
+                        tidx,
+                        dist_nm: 0,
+                        pt_silk: p_b,
+                        pt_tgt: p_b,
+                        overlapping: true,
+                    });
+                }
+            }
+            return None;
+        }
+    }
+
+    let (dist_nm, pt_silk, pt_tgt, overlapping) =
+        polygon_to_polygon_witness_within(&sp.polygon, sp.bbox, tgt_poly, tgt_bbox, req_nm)?;
+    (dist_nm < req_nm).then_some(SilkPadHit {
+        tidx,
+        dist_nm,
+        pt_silk,
+        pt_tgt,
+        overlapping,
+    })
+}
+
+/// Bit-for-bit equivalent to `pcb_geom::point_in_polygon(p, &sp.polygon)`, pruning holes
+/// via precomputed `sp.hole_bboxes`.
+#[inline]
+fn point_in_silk_poly(p: PointNm, sp: &SilkPoly) -> bool {
+    if !sp.bbox.contains_point(p) || !point_in_ring(p, &sp.polygon.outer) {
+        return false;
+    }
+    for (hole, &hbb) in sp.polygon.holes.iter().zip(&sp.hole_bboxes) {
+        if hole.len() < 3 || !hbb.contains_point(p) {
+            continue;
+        }
+        if point_in_ring(p, hole) && !point_on_ring_boundary(p, hole) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Overflow-proof check for whether the minimum Euclidean distance between two bounding
+/// boxes strictly exceeds `threshold_nm`.
+#[inline]
+fn bbox_min_dist_gt_nm(a: BBoxNm, b: BBoxNm, threshold_nm: i64) -> bool {
+    if threshold_nm < 0 {
+        return true;
+    }
+    let req = threshold_nm as u128;
+    let dx = if a.max.x < b.min.x {
+        (i128::from(b.min.x) - i128::from(a.max.x)) as u128
+    } else if b.max.x < a.min.x {
+        (i128::from(a.min.x) - i128::from(b.max.x)) as u128
+    } else {
+        0
+    };
+    if dx > req {
+        return true;
+    }
+    let dy = if a.max.y < b.min.y {
+        (i128::from(b.min.y) - i128::from(a.max.y)) as u128
+    } else if b.max.y < a.min.y {
+        (i128::from(a.min.y) - i128::from(b.max.y)) as u128
+    } else {
+        0
+    };
+    if dy > req {
+        return true;
+    }
+    dx * dx + dy * dy > req * req
 }
 
 // ---------------------------------------------------------------------------

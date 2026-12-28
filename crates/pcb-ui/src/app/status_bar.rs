@@ -7,7 +7,7 @@ use pcb_render::RenderMode;
 
 use crate::config::{DisplayUnit, InputDeviceMode};
 use crate::icons::{Icon, icon_text_button};
-use crate::panels::{DiagnosticsTab, show_preflight_status_pill};
+use crate::panels::show_preflight_status_pill;
 use crate::project::ProjectOriginMode;
 
 use super::{GerberKitApp, RulerMode};
@@ -192,20 +192,12 @@ impl GerberKitApp {
                         Icon::TriangleAlert,
                         13.0,
                         format!("Parse Log ({count})"),
-                        self.diagnostics_open
-                            && self.diagnostics_tab == DiagnosticsTab::ParseWarnings,
+                        self.diagnostics_open,
                     )
-                    .on_hover_text("Toggle Diagnostics drawer (Parse Log)")
+                    .on_hover_text("Toggle Parse Log drawer (Ctrl+J)")
                     .clicked()
                     {
-                        if self.diagnostics_open
-                            && self.diagnostics_tab == DiagnosticsTab::ParseWarnings
-                        {
-                            self.diagnostics_open = false;
-                        } else {
-                            self.diagnostics_open = true;
-                            self.diagnostics_tab = DiagnosticsTab::ParseWarnings;
-                        }
+                        self.diagnostics_open = !self.diagnostics_open;
                     }
                     let export_progress = self.export_status_pill();
                     if let Some(label) = &export_progress {
@@ -220,8 +212,8 @@ impl GerberKitApp {
                     let dark = ui.visuals().dark_mode;
                     if let Some(run) = &self.drc_run {
                         ui.separator();
-                        let drc_active = self.diagnostics_open
-                            && self.diagnostics_tab == DiagnosticsTab::Drc;
+                        let drc_active =
+                            self.left_drawer_open && self.left_tab == super::LeftTab::Drc;
                         let run_label = if run.progress.total > 0 {
                             format!(
                                 "DRC: Running ({}/{})",
@@ -236,12 +228,9 @@ impl GerberKitApp {
                             Color32::from_rgb(18, 95, 175)
                         };
                         let tooltip = if run.progress.stage.is_empty() {
-                            "Toggle Diagnostics drawer (Geometric DRC)".to_owned()
+                            "Toggle DRC panel".to_owned()
                         } else {
-                            format!(
-                                "{}\nToggle Diagnostics drawer (Geometric DRC)",
-                                run.progress.stage
-                            )
+                            format!("{}\nToggle DRC panel", run.progress.stage)
                         };
                         let btn_resp = ui
                             .add(egui::Button::selectable(
@@ -255,16 +244,16 @@ impl GerberKitApp {
                         let spin_resp = ui.spinner().on_hover_text(&tooltip);
                         if btn_resp.clicked() || spin_resp.clicked() {
                             if drc_active {
-                                self.diagnostics_open = false;
+                                self.left_drawer_open = false;
                             } else {
-                                self.diagnostics_open = true;
-                                self.diagnostics_tab = DiagnosticsTab::Drc;
+                                self.left_tab = super::LeftTab::Drc;
+                                self.left_drawer_open = true;
                             }
                         }
                     } else if let Some(report) = &self.drc_report {
                         ui.separator();
-                        let drc_active = self.diagnostics_open
-                            && self.diagnostics_tab == DiagnosticsTab::Drc;
+                        let drc_active =
+                            self.left_drawer_open && self.left_tab == super::LeftTab::Drc;
                         let err_n = report.error_count;
                         let warn_n = report.warning_count;
                         let pill_text = if err_n == 0 && warn_n == 0 {
@@ -292,20 +281,20 @@ impl GerberKitApp {
                                 drc_active,
                                 egui::RichText::new(pill_text).color(pill_col).size(11.5),
                             ))
-                            .on_hover_text("Toggle Diagnostics drawer (Geometric DRC)")
+                            .on_hover_text("Toggle DRC panel")
                             .clicked()
                         {
                             if drc_active {
-                                self.diagnostics_open = false;
+                                self.left_drawer_open = false;
                             } else {
-                                self.diagnostics_open = true;
-                                self.diagnostics_tab = DiagnosticsTab::Drc;
+                                self.left_tab = super::LeftTab::Drc;
+                                self.left_drawer_open = true;
                             }
                         }
                     } else if self.board.is_some() && self.diff_session.is_none() {
                         ui.separator();
-                        let drc_active = self.diagnostics_open
-                            && self.diagnostics_tab == DiagnosticsTab::Drc;
+                        let drc_active =
+                            self.left_drawer_open && self.left_tab == super::LeftTab::Drc;
                         let idle_col = crate::widgets::secondary_text_color(dark);
                         if ui
                             .add(egui::Button::selectable(
@@ -314,21 +303,21 @@ impl GerberKitApp {
                                     .color(idle_col)
                                     .size(11.5),
                             ))
-                            .on_hover_text("Toggle Diagnostics drawer (Geometric DRC)")
+                            .on_hover_text("Toggle DRC panel")
                             .clicked()
                         {
                             if drc_active {
-                                self.diagnostics_open = false;
+                                self.left_drawer_open = false;
                             } else {
-                                self.diagnostics_open = true;
-                                self.diagnostics_tab = DiagnosticsTab::Drc;
+                                self.left_tab = super::LeftTab::Drc;
+                                self.left_drawer_open = true;
                             }
                         }
                     }
                     if self.preflight_run.is_some() {
                         ui.separator();
-                        let pf_active = self.diagnostics_open
-                            && self.diagnostics_tab == DiagnosticsTab::PreFlight;
+                        let pf_active =
+                            self.left_drawer_open && self.left_tab == super::LeftTab::PreFlight;
                         let pf_col = if dark {
                             Color32::from_rgb(125, 200, 255)
                         } else {
@@ -338,7 +327,7 @@ impl GerberKitApp {
                             Some(np) => format!("Pre-Flight: Running… · {np}"),
                             None => "Pre-Flight: Running…".to_owned(),
                         };
-                        let tooltip = "Toggle Diagnostics drawer (Pre-Flight Audit)";
+                        let tooltip = "Toggle Pre-Flight Audit panel";
                         let btn_resp = ui
                             .add(egui::Button::selectable(
                                 pf_active,
@@ -351,16 +340,16 @@ impl GerberKitApp {
                         let spin_resp = ui.spinner().on_hover_text(tooltip);
                         if btn_resp.clicked() || spin_resp.clicked() {
                             if pf_active {
-                                self.diagnostics_open = false;
+                                self.left_drawer_open = false;
                             } else {
-                                self.diagnostics_open = true;
-                                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                                self.left_tab = super::LeftTab::PreFlight;
+                                self.left_drawer_open = true;
                             }
                         }
                     } else if let Some(report) = &self.preflight_report {
                         ui.separator();
-                        let pf_active = self.diagnostics_open
-                            && self.diagnostics_tab == DiagnosticsTab::PreFlight;
+                        let pf_active =
+                            self.left_drawer_open && self.left_tab == super::LeftTab::PreFlight;
                         if show_preflight_status_pill(
                             ui,
                             report,
@@ -370,10 +359,10 @@ impl GerberKitApp {
                         .clicked()
                         {
                             if pf_active {
-                                self.diagnostics_open = false;
+                                self.left_drawer_open = false;
                             } else {
-                                self.diagnostics_open = true;
-                                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                                self.left_tab = super::LeftTab::PreFlight;
+                                self.left_drawer_open = true;
                             }
                         }
                         if netlist_progress.is_some() {

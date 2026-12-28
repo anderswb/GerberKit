@@ -23,7 +23,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use egui::{Pos2, Rect};
-use pcb_drc::{DrcReport, DrcRuleDeck, DrcWaiverFile, PreflightReport, PreflightSeverity};
+use pcb_drc::{DrcReport, DrcRuleDeck, DrcWaiverFile, PreflightReport};
 use pcb_geom::{EdgeGapResult, LayerSpatialIndex, NetlistSpatialIndex, SnapTarget};
 use pcb_import::{ImportMode, ImportPlan};
 use pcb_ir::{Board, Layer, LayerDisplay, LayerId, LayerRole, ParseWarning, PointNm};
@@ -34,9 +34,9 @@ use crate::diff_mode::DiffSessionState;
 use crate::drc_dialog::DrcRulesDialog;
 use crate::import_dialog::ImportDialogState;
 use crate::panels::{
-    ActiveSelection, ApertureSortColumn, CodeReportState, DiagnosticsTab, DrcFilterState,
-    DrillsAndAperturesStats, ExportDialogState, InlineDrillFixState, LayerGroup,
-    LayerTransformDialogState, NetsPanelFilter, ToolHighlight, TwoObjectAlignState,
+    ActiveSelection, ApertureSortColumn, CodeReportState, DrcFilterState, DrillsAndAperturesStats,
+    ExportDialogState, InlineDrillFixState, LayerGroup, LayerTransformDialogState, NetsPanelFilter,
+    PreflightFilterState, ToolHighlight, TwoObjectAlignState,
 };
 use crate::project::{MissingProjectFile, ProjectOriginMode};
 use crate::settings_dialog::SettingsDialogState;
@@ -53,6 +53,8 @@ pub(crate) enum LeftTab {
     Drills,
     Apertures,
     Nets,
+    PreFlight,
+    Drc,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -130,14 +132,12 @@ pub struct GerberKitApp {
     left_drawer_open: bool,
     inspector_open: bool,
     diagnostics_open: bool,
-    diagnostics_tab: DiagnosticsTab,
     diagnostics_file_filter: String,
     preflight_report: Option<PreflightReport>,
     preflight_run: Option<PreflightRunState>,
     preflight_banner_dismissed_gen: Option<u64>,
     preflight_banner_elapsed_secs: f32,
-    preflight_severity_filter: Option<PreflightSeverity>,
-    preflight_selected_row: Option<usize>,
+    preflight_filter: PreflightFilterState,
     preflight_checklist_open: bool,
     inline_drill_fix: Option<InlineDrillFixState>,
     expanded_layers: Vec<bool>,
@@ -339,14 +339,12 @@ impl GerberKitApp {
             left_drawer_open: true,
             inspector_open: true,
             diagnostics_open: false,
-            diagnostics_tab: DiagnosticsTab::PreFlight,
             diagnostics_file_filter: String::new(),
             preflight_report: None,
             preflight_run: None,
             preflight_banner_dismissed_gen: None,
             preflight_banner_elapsed_secs: 0.0,
-            preflight_severity_filter: None,
-            preflight_selected_row: None,
+            preflight_filter: PreflightFilterState::default(),
             preflight_checklist_open: false,
             inline_drill_fix: None,
             expanded_layers: Vec::new(),

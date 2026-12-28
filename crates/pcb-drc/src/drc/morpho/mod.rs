@@ -36,6 +36,7 @@ pub(crate) fn check_morpho(
         && rule.enabled
     {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking minimum trace width");
         results.push(copper_width::check_min_trace_width(ctx, rule)?);
         progress.complete_check("Checked minimum trace width");
     }
@@ -44,6 +45,7 @@ pub(crate) fn check_morpho(
         && rule.enabled
     {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking minimum copper sliver");
         results.push(copper_width::check_min_copper_sliver(ctx, rule)?);
         progress.complete_check("Checked minimum copper sliver");
     }
@@ -54,6 +56,7 @@ pub(crate) fn check_morpho(
         && deg < 180.0
     {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking acid trap angles");
         results.push(acid_trap::check_acid_trap(ctx, deg)?);
         progress.complete_check("Checked acid trap angles");
     }
@@ -62,6 +65,7 @@ pub(crate) fn check_morpho(
         && rule.enabled
     {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking minimum solder mask bridge");
         results.push(mask_silk::check_min_mask_bridge(ctx, rule)?);
         progress.complete_check("Checked minimum solder mask bridge");
     }
@@ -70,6 +74,7 @@ pub(crate) fn check_morpho(
         && rule.enabled
     {
         check_cancelled(ctx.cancel)?;
+        progress.set_stage("Checking minimum silkscreen line width");
         results.push(mask_silk::check_min_silk_line_width(ctx, rule)?);
         progress.complete_check("Checked minimum silkscreen line width");
     }

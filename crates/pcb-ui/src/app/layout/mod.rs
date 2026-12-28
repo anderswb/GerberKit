@@ -166,7 +166,7 @@ impl GerberKitApp {
             }
         }
         if let Some(act) = preflight_action.take() {
-            self.apply_preflight_action(act);
+            self.apply_preflight_action(act, &ctx);
         }
 
         // Bottom status bar

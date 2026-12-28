@@ -1,36 +1,121 @@
 //! Copper conductor width (`DRC050`) and copper sliver (`DRC051`) morphological DRC checks.
 
-use pcb_geom::{flatten_primitive, point_in_polygon, polygon_bbox};
+use pcb_geom::{
+    boolean_diff_polygons, flatten_primitive, morph_open_polygons, point_in_polygon, polygon_bbox,
+};
 use pcb_ir::{
     AperFunction, ApertureTransform, BBoxNm, FeatureKind, FilePolarity, Layer, PointNm, Polarity,
     PolygonNm, Primitive, PrimitiveKind,
 };
 use rayon::prelude::*;
+use rstar::RTree;
 
 use crate::drc::morpho::{
     MAX_BLOCK_DEPTH, arc_width_witness, finalize_rule_result, measure_residual_thickness_in_parent,
     morpho_residuals, stroke_width_witness,
 };
 use crate::drc::{
-    DrcContext, DrcError, DrcRuleId, DrcViolation, PreparedCopperLayer, RuleResult, bbox_to_aabb,
-    check_cancelled, midpoint_nm, point_in_poly_entry, push_violation,
+    DrcContext, DrcError, DrcRuleId, DrcViolation, IndexedBox, PreparedCopperLayer, RuleResult,
+    bbox_to_aabb, check_cancelled, midpoint_nm, point_in_poly_entry, push_violation,
 };
 use crate::rules::{CopperDistanceRule, DistanceRule, DrcCategory};
 
+/// Maximum `i_overlay` local `i32` half-span (`2^30 - 1` nm) from `pcb_geom::offset`.
+const MAX_I32_OVERLAY_HALF_SPAN: i128 = (1_i128 << 30) - 1;
+
+/// Threshold above which polygon/bbox masking sets build an `RTree` for `O(log N)` lookups.
+const MASK_RTREE_THRESHOLD: usize = 32;
+
+/// Threshold above which residual lists inside a single copper pour evaluate thickness in parallel.
+const PAR_RESIDUAL_THRESHOLD: usize = 8;
+
+struct CopperResidualHit {
+    measured_nm: i64,
+    loc: PointNm,
+    pt_a: PointNm,
+    pt_b: PointNm,
+}
+
+struct SliverResidualHit {
+    is_whole_island: bool,
+    measured_nm: i64,
+    pt_a: PointNm,
+    pt_b: PointNm,
+}
+
+/// Lightweight reference to a world-placed primitive whose flattening is deferred until needed.
+#[derive(Clone, Copy)]
+struct DeferredPrim<'a> {
+    prim: &'a Primitive,
+    offset: PointNm,
+    transform: ApertureTransform,
+    depth: usize,
+}
+
 /// Extracted dark copper trace candidate from raw primitives.
-struct ExplicitTrace {
+struct ExplicitTrace<'a> {
     prim_idx: usize,
     width_nm: i64,
     midpoint: PointNm,
     witness: Option<(PointNm, PointNm)>,
-    polys: Vec<(PolygonNm, BBoxNm)>,
+    deferred: DeferredPrim<'a>,
 }
 
-/// Flattened region/flash polygon used for excluding copper text and intact pad flashes
-/// from `DRC050` morphological neck analysis.
+/// Flattened region/flash polygon used for excluding copper text, intact pad flashes,
+/// and Phase-1-flagged traces from `DRC050` morphological neck analysis.
 struct MaskingPoly {
     poly: PolygonNm,
     bbox: BBoxNm,
+}
+
+struct MaskingPolySet {
+    polys: Vec<MaskingPoly>,
+    tree: Option<RTree<IndexedBox>>,
+}
+
+impl MaskingPolySet {
+    fn build(polys: Vec<MaskingPoly>) -> Self {
+        let tree = (polys.len() >= MASK_RTREE_THRESHOLD).then(|| {
+            let boxes = polys
+                .iter()
+                .enumerate()
+                .map(|(idx, m)| IndexedBox::new(m.bbox, idx))
+                .collect();
+            RTree::bulk_load(boxes)
+        });
+        Self { polys, tree }
+    }
+
+    #[inline]
+    fn contains(&self, p: PointNm) -> bool {
+        if self.polys.is_empty() {
+            return false;
+        }
+        if let Some(ref tree) = self.tree {
+            let query = bbox_to_aabb(BBoxNm::from_point(p));
+            for hit in tree.locate_in_envelope_intersecting(&query) {
+                let m = &self.polys[hit.idx];
+                if m.bbox.contains_point(p) && point_in_polygon(p, &m.poly) {
+                    return true;
+                }
+            }
+            false
+        } else {
+            self.polys
+                .iter()
+                .any(|m| m.bbox.contains_point(p) && point_in_polygon(p, &m.poly))
+        }
+    }
+}
+
+enum CachedOpened {
+    /// Wide axis-aligned rectangle where `open(poly, r) == poly` and `residuals == []`.
+    WholeParent,
+    /// Explicitly computed morphological opening polygons and their precomputed bboxes.
+    Polys {
+        polys: Vec<PolygonNm>,
+        bboxes: Vec<Option<BBoxNm>>,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -76,10 +161,10 @@ fn check_layer_min_trace_width(
     let is_negative_copper = raw_layer.image_polarity == Polarity::Clear
         || raw_layer.file_polarity == FilePolarity::Negative;
 
-    let mut narrow_traces: Vec<ExplicitTrace> = Vec::new();
-    let mut text_polys: Vec<MaskingPoly> = Vec::new();
-    let mut intact_pad_polys: Vec<MaskingPoly> = Vec::new();
-    let mut clear_bboxes: Vec<BBoxNm> = Vec::new();
+    let mut narrow_traces: Vec<ExplicitTrace<'_>> = Vec::new();
+    let mut text_refs: Vec<DeferredPrim<'_>> = Vec::new();
+    let mut pad_refs: Vec<DeferredPrim<'_>> = Vec::new();
+    let mut clear_refs: Vec<DeferredPrim<'_>> = Vec::new();
 
     // On negative copper planes (`%IPNEG%` / `FilePolarity::Negative`), `Dark` primitives are
     // voids/antipads/split lines rather than positive copper traces or pads. Skip Phase 1 raw
@@ -95,119 +180,192 @@ fn check_layer_min_trace_width(
             0,
             None,
             req_nm,
-            arc_tol,
             &mut narrow_traces,
-            &mut text_polys,
-            &mut intact_pad_polys,
-            &mut clear_bboxes,
+            &mut text_refs,
+            &mut pad_refs,
+            &mut clear_refs,
         )?;
     }
 
-    // Keep only pad flashes that are NOT touched by any Clear cutout so notched pads are still caught.
-    if !clear_bboxes.is_empty() {
-        intact_pad_polys.retain(|p| {
-            !clear_bboxes
-                .iter()
-                .any(|&cb| bboxes_overlap_local(p.bbox, cb))
-        });
-    }
-
-    // Precompute morphological opening & residuals once per flattened copper island.
-    let mut island_morph: Vec<(Vec<PolygonNm>, Vec<PolygonNm>)> =
-        Vec::with_capacity(cu_layer.polys.len());
-    for (i, entry) in cu_layer.polys.iter().enumerate() {
-        if i & 31 == 0 {
-            check_cancelled(ctx.cancel)?;
-        }
-        island_morph.push(morpho_residuals(
-            &entry.polygon,
-            entry.bbox,
-            req_nm,
-            arc_tol,
-        )?);
-    }
-
+    let mut opened_cache: Vec<Option<CachedOpened>> = Vec::with_capacity(cu_layer.polys.len());
+    opened_cache.resize_with(cu_layer.polys.len(), || None);
     let mut out = Vec::new();
     let mut capped = false;
-    let mut flagged_trace_polys: Vec<(PolygonNm, BBoxNm)> = Vec::new();
+    let mut flagged_trace_indices: Vec<usize> = Vec::new();
 
     // Phase 1: Explicit dark copper TraceSegment / TraceArc primitives below threshold.
-    for trace in &narrow_traces {
-        check_cancelled(ctx.cancel)?;
-        let Some(island_idx) = find_containing_island(cu_layer, trace.midpoint) else {
-            // Completely erased by a Clear cutout — no physical copper exists here.
-            continue;
+    // Evaluated lazily in deterministic batches so hitting `cap` returns immediately without
+    // flattening pad/text/clear primitives or running Phase 2 on untouched islands.
+    if !narrow_traces.is_empty() {
+        let trace_islands: Vec<Option<usize>> = if narrow_traces.len() >= 128 {
+            narrow_traces
+                .par_iter()
+                .map(|tr| find_containing_island(cu_layer, tr.midpoint))
+                .collect()
+        } else {
+            narrow_traces
+                .iter()
+                .map(|tr| find_containing_island(cu_layer, tr.midpoint))
+                .collect()
         };
-        let (ref opened, _) = island_morph[island_idx];
-        // If buried inside a wider surviving copper pour/pad core, it is not a narrow conductor.
-        if point_in_any_poly(trace.midpoint, opened) {
-            continue;
-        }
 
-        let entry = &cu_layer.polys[island_idx];
-        let pushed = push_violation(
-            &mut out,
-            &mut capped,
-            cap,
-            DrcViolation::new(
-                DrcRuleId::Drc050MinTraceWidth,
-                DrcCategory::Copper,
-                rule.severity,
-                format!("Minimum trace width on {}", cu_layer.name),
-                format!(
-                    "Copper trace width is below the {} minimum on {}",
-                    if cu_layer.is_inner { "inner" } else { "outer" },
-                    cu_layer.name
-                ),
-                Some(trace.width_nm),
-                Some(req_nm),
-                Some(cu_layer.layer_idx),
-                trace.midpoint,
-                trace.witness,
-                vec![(cu_layer.layer_idx, trace.prim_idx)],
-            )
-            .with_nets(ctx.net_label(entry.net_id), None),
-        );
-        flagged_trace_polys.extend(trace.polys.iter().cloned());
-        if !pushed {
-            return Ok((out, capped));
+        let chunk_len = if cap > 0 {
+            cap.saturating_add(128)
+        } else {
+            narrow_traces.len()
+        };
+
+        let mut start = 0usize;
+        while start < narrow_traces.len() {
+            check_cancelled(ctx.cancel)?;
+            let end = (start + chunk_len).min(narrow_traces.len());
+
+            let mut needed: Vec<usize> = trace_islands[start..end]
+                .iter()
+                .filter_map(|&opt| opt.filter(|&idx| opened_cache[idx].is_none()))
+                .collect();
+            needed.sort_unstable();
+            needed.dedup();
+
+            if !needed.is_empty() {
+                let computed: Vec<(usize, CachedOpened)> = needed
+                    .into_par_iter()
+                    .map(|island_idx| {
+                        check_cancelled(ctx.cancel)?;
+                        let entry = &cu_layer.polys[island_idx];
+                        let co =
+                            compute_cached_opened(&entry.polygon, entry.bbox, req_nm, arc_tol)?;
+                        Ok((island_idx, co))
+                    })
+                    .collect::<Result<Vec<_>, DrcError>>()?;
+                for (island_idx, co) in computed {
+                    opened_cache[island_idx] = Some(co);
+                }
+            }
+
+            for trace_idx in start..end {
+                if trace_idx & 63 == 0 {
+                    check_cancelled(ctx.cancel)?;
+                }
+                let Some(island_idx) = trace_islands[trace_idx] else {
+                    // Completely erased by a Clear cutout — no physical copper exists here.
+                    continue;
+                };
+                let trace = &narrow_traces[trace_idx];
+                let entry = &cu_layer.polys[island_idx];
+                let co = opened_cache[island_idx]
+                    .as_ref()
+                    .expect("opened_cache populated for batch");
+                // If buried inside a wider surviving copper pour/pad core, it is not a narrow conductor.
+                if point_in_cached_opened(trace.midpoint, entry.bbox, co) {
+                    continue;
+                }
+
+                let pushed = push_violation(
+                    &mut out,
+                    &mut capped,
+                    cap,
+                    DrcViolation::new(
+                        DrcRuleId::Drc050MinTraceWidth,
+                        DrcCategory::Copper,
+                        rule.severity,
+                        format!("Minimum trace width on {}", cu_layer.name),
+                        format!(
+                            "Copper trace width is below the {} minimum on {}",
+                            if cu_layer.is_inner { "inner" } else { "outer" },
+                            cu_layer.name
+                        ),
+                        Some(trace.width_nm),
+                        Some(req_nm),
+                        Some(cu_layer.layer_idx),
+                        trace.midpoint,
+                        trace.witness,
+                        vec![(cu_layer.layer_idx, trace.prim_idx)],
+                    )
+                    .with_nets(ctx.net_label(entry.net_id), None),
+                );
+                if !pushed {
+                    return Ok((out, capped));
+                }
+                flagged_trace_indices.push(trace_idx);
+            }
+
+            start = end;
         }
     }
 
-    // Phase 2: Flattened positive copper necks / narrowed conductors after clear/negative cutouts.
-    'islands: for (island_idx, entry) in cu_layer.polys.iter().enumerate() {
-        if island_idx & 31 == 0 {
-            check_cancelled(ctx.cancel)?;
-        }
-        let (ref opened, ref residuals) = island_morph[island_idx];
-        let is_whole_island = opened.is_empty();
+    // Build Phase 2 masking sets in parallel (only reached when Phase 1 did not saturate `cap`).
+    let clear_bboxes: Vec<BBoxNm> = flatten_deferred_bboxes(raw_layer, &clear_refs, arc_tol);
+    let text_polys: Vec<MaskingPoly> = flatten_deferred_masking(raw_layer, &text_refs, arc_tol);
+    let mut intact_pad_polys: Vec<MaskingPoly> =
+        flatten_deferred_masking(raw_layer, &pad_refs, arc_tol);
 
-        for residual in residuals {
-            let Some((measured_nm, pt_a, pt_b)) = measure_residual_thickness_in_parent(
-                residual,
+    // Keep only pad flashes that are NOT touched by any Clear cutout so notched pads are still caught.
+    if !clear_bboxes.is_empty() {
+        if clear_bboxes.len() >= MASK_RTREE_THRESHOLD {
+            let clear_tree = RTree::bulk_load(
+                clear_bboxes
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, &cb)| IndexedBox::new(cb, idx))
+                    .collect(),
+            );
+            intact_pad_polys.retain(|p| {
+                let query = bbox_to_aabb(p.bbox);
+                clear_tree
+                    .locate_in_envelope_intersecting(&query)
+                    .next()
+                    .is_none()
+            });
+        } else {
+            intact_pad_polys.retain(|p| {
+                !clear_bboxes
+                    .iter()
+                    .any(|&cb| bboxes_overlap_local(p.bbox, cb))
+            });
+        }
+    }
+
+    let flagged_refs: Vec<DeferredPrim<'_>> = flagged_trace_indices
+        .iter()
+        .map(|&idx| narrow_traces[idx].deferred)
+        .collect();
+    let flagged_trace_set =
+        MaskingPolySet::build(flatten_deferred_masking(raw_layer, &flagged_refs, arc_tol));
+    let text_set = MaskingPolySet::build(text_polys);
+    let intact_pad_set = MaskingPolySet::build(intact_pad_polys);
+
+    // Phase 2: Flattened positive copper necks / narrowed conductors after clear/negative cutouts,
+    // parallelized across islands and large pour residual lists.
+    let per_island: Vec<Vec<CopperResidualHit>> = cu_layer
+        .polys
+        .par_iter()
+        .zip(opened_cache.par_iter())
+        .enumerate()
+        .map(|(island_idx, (entry, cached_opt))| {
+            if island_idx & 15 == 0 {
+                check_cancelled(ctx.cancel)?;
+            }
+            evaluate_drc050_island_phase2(
+                ctx,
                 &entry.polygon,
+                entry.bbox,
+                cached_opt.as_ref(),
                 req_nm,
                 arc_tol,
-                is_whole_island,
-            ) else {
-                continue;
-            };
-            if measured_nm >= req_nm {
-                continue;
-            }
-            let loc = midpoint_nm(pt_a, pt_b);
+                &flagged_trace_set,
+                &text_set,
+                &intact_pad_set,
+            )
+        })
+        .collect::<Result<Vec<_>, DrcError>>()?;
 
-            // Deduplicate against Phase 1 explicit traces.
-            if point_in_any_bbox_poly(loc, &flagged_trace_polys) {
-                continue;
-            }
-            // Exclude copper legend text and intact un-notched pad flashes.
-            if point_in_masking_polys(loc, &text_polys)
-                || point_in_masking_polys(loc, &intact_pad_polys)
-            {
-                continue;
-            }
-
+    'islands: for (island_idx, island_hits) in per_island.into_iter().enumerate() {
+        if island_hits.is_empty() {
+            continue;
+        }
+        let entry = &cu_layer.polys[island_idx];
+        for hit in island_hits {
             let affected = entry
                 .source_prim
                 .map_or_else(Vec::new, |p| vec![(cu_layer.layer_idx, p)]);
@@ -225,11 +383,11 @@ fn check_layer_min_trace_width(
                         if cu_layer.is_inner { "inner" } else { "outer" },
                         cu_layer.name
                     ),
-                    Some(measured_nm),
+                    Some(hit.measured_nm),
                     Some(req_nm),
                     Some(cu_layer.layer_idx),
-                    loc,
-                    Some((pt_a, pt_b)),
+                    hit.loc,
+                    Some((hit.pt_a, hit.pt_b)),
                     affected,
                 )
                 .with_nets(ctx.net_label(entry.net_id), None),
@@ -271,34 +429,32 @@ pub(super) fn check_min_copper_sliver(
             if cu_layer.polys.is_empty() {
                 return Ok((Vec::new(), false));
             }
+
+            let per_island: Vec<Vec<SliverResidualHit>> = cu_layer
+                .polys
+                .par_iter()
+                .enumerate()
+                .map(|(i, entry)| {
+                    if i & 15 == 0 {
+                        check_cancelled(ctx.cancel)?;
+                    }
+                    evaluate_drc051_island(ctx, &entry.polygon, entry.bbox, req_nm, arc_tol)
+                })
+                .collect::<Result<Vec<_>, DrcError>>()?;
+
             let mut out = Vec::new();
             let mut capped = false;
 
-            'islands: for (i, entry) in cu_layer.polys.iter().enumerate() {
-                if i & 31 == 0 {
-                    check_cancelled(ctx.cancel)?;
+            'islands: for (island_idx, island_hits) in per_island.into_iter().enumerate() {
+                if island_hits.is_empty() {
+                    continue;
                 }
-                let (opened, residuals) =
-                    morpho_residuals(&entry.polygon, entry.bbox, req_nm, arc_tol)?;
-                let is_whole_island = opened.is_empty();
-
-                for residual in &residuals {
-                    let Some((measured_nm, pt_a, pt_b)) = measure_residual_thickness_in_parent(
-                        residual,
-                        &entry.polygon,
-                        req_nm,
-                        arc_tol,
-                        is_whole_island,
-                    ) else {
-                        continue;
-                    };
-                    if measured_nm >= req_nm {
-                        continue;
-                    }
+                let entry = &cu_layer.polys[island_idx];
+                for hit in island_hits {
                     let affected = entry
                         .source_prim
                         .map_or_else(Vec::new, |p| vec![(cu_layer.layer_idx, p)]);
-                    let detail = if is_whole_island {
+                    let detail = if hit.is_whole_island {
                         format!(
                             "Isolated copper sliver/island width is below minimum on {}",
                             cu_layer.name
@@ -319,11 +475,11 @@ pub(super) fn check_min_copper_sliver(
                             rule.severity,
                             format!("Copper sliver on {}", cu_layer.name),
                             detail,
-                            Some(measured_nm),
+                            Some(hit.measured_nm),
                             Some(req_nm),
                             Some(cu_layer.layer_idx),
-                            midpoint_nm(pt_a, pt_b),
-                            Some((pt_a, pt_b)),
+                            midpoint_nm(hit.pt_a, hit.pt_b),
+                            Some((hit.pt_a, hit.pt_b)),
                             affected,
                         )
                         .with_nets(ctx.net_label(entry.net_id), None),
@@ -345,25 +501,383 @@ pub(super) fn check_min_copper_sliver(
 }
 
 // ---------------------------------------------------------------------------
+// Island-level morphological evaluation helpers
+// ---------------------------------------------------------------------------
+
+fn compute_cached_opened(
+    poly: &PolygonNm,
+    bbox: BBoxNm,
+    req_nm: i64,
+    arc_tol: i64,
+) -> Result<CachedOpened, DrcError> {
+    if bbox.width() < i128::from(req_nm) || bbox.height() < i128::from(req_nm) {
+        return Ok(CachedOpened::Polys {
+            polys: Vec::new(),
+            bboxes: Vec::new(),
+        });
+    }
+    if is_wide_axis_aligned_rect(poly, bbox, req_nm) {
+        return Ok(CachedOpened::WholeParent);
+    }
+    let erode_r = (req_nm.saturating_add(1) / 2).max(1);
+    let polys = morph_open_polygons(std::slice::from_ref(poly), erode_r, arc_tol)
+        .map_err(|e| DrcError::Geometry(e.to_string()))?;
+    let bboxes = polys.iter().map(polygon_bbox).collect();
+    Ok(CachedOpened::Polys { polys, bboxes })
+}
+
+#[inline]
+fn point_in_cached_opened(pt: PointNm, parent_bbox: BBoxNm, co: &CachedOpened) -> bool {
+    match co {
+        CachedOpened::WholeParent => parent_bbox.contains_point(pt),
+        CachedOpened::Polys { polys, bboxes } => polys.iter().zip(bboxes).any(|(poly, bb)| {
+            bb.is_some_and(|b| b.contains_point(pt)) && point_in_polygon(pt, poly)
+        }),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_drc050_island_phase2(
+    ctx: &DrcContext<'_>,
+    poly: &PolygonNm,
+    bbox: BBoxNm,
+    cached_opt: Option<&CachedOpened>,
+    req_nm: i64,
+    arc_tol: i64,
+    flagged_trace_set: &MaskingPolySet,
+    text_set: &MaskingPolySet,
+    intact_pad_set: &MaskingPolySet,
+) -> Result<Vec<CopperResidualHit>, DrcError> {
+    if bbox.width() < i128::from(req_nm) || bbox.height() < i128::from(req_nm) {
+        return Ok(eval_single_drc050_residual(
+            poly,
+            poly,
+            req_nm,
+            arc_tol,
+            true,
+            flagged_trace_set,
+            text_set,
+            intact_pad_set,
+        )
+        .into_iter()
+        .collect());
+    }
+
+    match cached_opt {
+        Some(CachedOpened::WholeParent) => Ok(Vec::new()),
+        Some(CachedOpened::Polys { polys: opened, .. }) => {
+            if opened.is_empty() {
+                return Ok(eval_single_drc050_residual(
+                    poly,
+                    poly,
+                    req_nm,
+                    arc_tol,
+                    true,
+                    flagged_trace_set,
+                    text_set,
+                    intact_pad_set,
+                )
+                .into_iter()
+                .collect());
+            }
+            if poly.holes.is_empty()
+                && opened.len() == 1
+                && opened[0].holes.is_empty()
+                && rings_equal_cyclic(&poly.outer, &opened[0].outer)
+            {
+                return Ok(Vec::new());
+            }
+            let residuals = boolean_diff_polygons(std::slice::from_ref(poly), opened)
+                .map_err(|e| DrcError::Geometry(e.to_string()))?;
+            eval_drc050_residuals_slice(
+                ctx,
+                &residuals,
+                poly,
+                req_nm,
+                arc_tol,
+                false,
+                flagged_trace_set,
+                text_set,
+                intact_pad_set,
+            )
+        }
+        None => {
+            if is_wide_axis_aligned_rect(poly, bbox, req_nm) {
+                return Ok(Vec::new());
+            }
+            if !poly.holes.is_empty() {
+                let (opened, residuals) = morpho_residuals(poly, bbox, req_nm, arc_tol)?;
+                let is_whole_island = opened.is_empty();
+                return eval_drc050_residuals_slice(
+                    ctx,
+                    &residuals,
+                    poly,
+                    req_nm,
+                    arc_tol,
+                    is_whole_island,
+                    flagged_trace_set,
+                    text_set,
+                    intact_pad_set,
+                );
+            }
+            let erode_r = (req_nm.saturating_add(1) / 2).max(1);
+            let opened = morph_open_polygons(std::slice::from_ref(poly), erode_r, arc_tol)
+                .map_err(|e| DrcError::Geometry(e.to_string()))?;
+            if opened.is_empty() {
+                return Ok(eval_single_drc050_residual(
+                    poly,
+                    poly,
+                    req_nm,
+                    arc_tol,
+                    true,
+                    flagged_trace_set,
+                    text_set,
+                    intact_pad_set,
+                )
+                .into_iter()
+                .collect());
+            }
+            if opened.len() == 1
+                && opened[0].holes.is_empty()
+                && rings_equal_cyclic(&poly.outer, &opened[0].outer)
+            {
+                return Ok(Vec::new());
+            }
+            let residuals = boolean_diff_polygons(std::slice::from_ref(poly), &opened)
+                .map_err(|e| DrcError::Geometry(e.to_string()))?;
+            eval_drc050_residuals_slice(
+                ctx,
+                &residuals,
+                poly,
+                req_nm,
+                arc_tol,
+                false,
+                flagged_trace_set,
+                text_set,
+                intact_pad_set,
+            )
+        }
+    }
+}
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn eval_single_drc050_residual(
+    residual: &PolygonNm,
+    parent: &PolygonNm,
+    req_nm: i64,
+    arc_tol: i64,
+    is_whole_island: bool,
+    flagged_trace_set: &MaskingPolySet,
+    text_set: &MaskingPolySet,
+    intact_pad_set: &MaskingPolySet,
+) -> Option<CopperResidualHit> {
+    let (measured_nm, pt_a, pt_b) =
+        measure_residual_thickness_in_parent(residual, parent, req_nm, arc_tol, is_whole_island)?;
+    if measured_nm >= req_nm {
+        return None;
+    }
+    let loc = midpoint_nm(pt_a, pt_b);
+    if flagged_trace_set.contains(loc) || text_set.contains(loc) || intact_pad_set.contains(loc) {
+        return None;
+    }
+    Some(CopperResidualHit {
+        measured_nm,
+        loc,
+        pt_a,
+        pt_b,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_drc050_residuals_slice(
+    ctx: &DrcContext<'_>,
+    residuals: &[PolygonNm],
+    parent: &PolygonNm,
+    req_nm: i64,
+    arc_tol: i64,
+    is_whole_island: bool,
+    flagged_trace_set: &MaskingPolySet,
+    text_set: &MaskingPolySet,
+    intact_pad_set: &MaskingPolySet,
+) -> Result<Vec<CopperResidualHit>, DrcError> {
+    if residuals.is_empty() {
+        return Ok(Vec::new());
+    }
+    if residuals.len() >= PAR_RESIDUAL_THRESHOLD {
+        let items: Vec<Option<CopperResidualHit>> = residuals
+            .par_iter()
+            .enumerate()
+            .map(|(idx, residual)| {
+                if idx & 31 == 0 {
+                    check_cancelled(ctx.cancel)?;
+                }
+                Ok(eval_single_drc050_residual(
+                    residual,
+                    parent,
+                    req_nm,
+                    arc_tol,
+                    is_whole_island,
+                    flagged_trace_set,
+                    text_set,
+                    intact_pad_set,
+                ))
+            })
+            .collect::<Result<Vec<_>, DrcError>>()?;
+        Ok(items.into_iter().flatten().collect())
+    } else {
+        let mut out = Vec::new();
+        for residual in residuals {
+            if let Some(hit) = eval_single_drc050_residual(
+                residual,
+                parent,
+                req_nm,
+                arc_tol,
+                is_whole_island,
+                flagged_trace_set,
+                text_set,
+                intact_pad_set,
+            ) {
+                out.push(hit);
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn evaluate_drc051_island(
+    ctx: &DrcContext<'_>,
+    poly: &PolygonNm,
+    bbox: BBoxNm,
+    req_nm: i64,
+    arc_tol: i64,
+) -> Result<Vec<SliverResidualHit>, DrcError> {
+    if bbox.width() < i128::from(req_nm) || bbox.height() < i128::from(req_nm) {
+        return Ok(
+            eval_single_drc051_residual(poly, poly, req_nm, arc_tol, true)
+                .into_iter()
+                .collect(),
+        );
+    }
+    if is_wide_axis_aligned_rect(poly, bbox, req_nm) {
+        return Ok(Vec::new());
+    }
+    if !poly.holes.is_empty() {
+        let (opened, residuals) = morpho_residuals(poly, bbox, req_nm, arc_tol)?;
+        let is_whole_island = opened.is_empty();
+        return eval_drc051_residuals_slice(
+            ctx,
+            &residuals,
+            poly,
+            req_nm,
+            arc_tol,
+            is_whole_island,
+        );
+    }
+
+    let erode_r = (req_nm.saturating_add(1) / 2).max(1);
+    let opened = morph_open_polygons(std::slice::from_ref(poly), erode_r, arc_tol)
+        .map_err(|e| DrcError::Geometry(e.to_string()))?;
+    if opened.is_empty() {
+        return Ok(
+            eval_single_drc051_residual(poly, poly, req_nm, arc_tol, true)
+                .into_iter()
+                .collect(),
+        );
+    }
+    if opened.len() == 1
+        && opened[0].holes.is_empty()
+        && rings_equal_cyclic(&poly.outer, &opened[0].outer)
+    {
+        return Ok(Vec::new());
+    }
+    let residuals = boolean_diff_polygons(std::slice::from_ref(poly), &opened)
+        .map_err(|e| DrcError::Geometry(e.to_string()))?;
+    eval_drc051_residuals_slice(ctx, &residuals, poly, req_nm, arc_tol, false)
+}
+
+#[inline]
+fn eval_single_drc051_residual(
+    residual: &PolygonNm,
+    parent: &PolygonNm,
+    req_nm: i64,
+    arc_tol: i64,
+    is_whole_island: bool,
+) -> Option<SliverResidualHit> {
+    let (measured_nm, pt_a, pt_b) =
+        measure_residual_thickness_in_parent(residual, parent, req_nm, arc_tol, is_whole_island)?;
+    if measured_nm >= req_nm {
+        return None;
+    }
+    Some(SliverResidualHit {
+        is_whole_island,
+        measured_nm,
+        pt_a,
+        pt_b,
+    })
+}
+
+fn eval_drc051_residuals_slice(
+    ctx: &DrcContext<'_>,
+    residuals: &[PolygonNm],
+    parent: &PolygonNm,
+    req_nm: i64,
+    arc_tol: i64,
+    is_whole_island: bool,
+) -> Result<Vec<SliverResidualHit>, DrcError> {
+    if residuals.is_empty() {
+        return Ok(Vec::new());
+    }
+    if residuals.len() >= PAR_RESIDUAL_THRESHOLD {
+        let items: Vec<Option<SliverResidualHit>> = residuals
+            .par_iter()
+            .enumerate()
+            .map(|(idx, residual)| {
+                if idx & 31 == 0 {
+                    check_cancelled(ctx.cancel)?;
+                }
+                Ok(eval_single_drc051_residual(
+                    residual,
+                    parent,
+                    req_nm,
+                    arc_tol,
+                    is_whole_island,
+                ))
+            })
+            .collect::<Result<Vec<_>, DrcError>>()?;
+        Ok(items.into_iter().flatten().collect())
+    } else {
+        let mut out = Vec::new();
+        for residual in residuals {
+            if let Some(hit) =
+                eval_single_drc051_residual(residual, parent, req_nm, arc_tol, is_whole_island)
+            {
+                out.push(hit);
+            }
+        }
+        Ok(out)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Raw primitive extraction & spatial helpers
 // ---------------------------------------------------------------------------
 
 #[allow(clippy::too_many_arguments)]
-fn collect_copper_primitives(
+fn collect_copper_primitives<'a>(
     ctx: &DrcContext<'_>,
-    layer: &Layer,
-    primitives: &[Primitive],
+    layer: &'a Layer,
+    primitives: &'a [Primitive],
     offset: PointNm,
     transform: ApertureTransform,
     invert_polarity: bool,
     depth: usize,
     parent_prim_idx: Option<usize>,
     req_nm: i64,
-    arc_tol: i64,
-    narrow_traces: &mut Vec<ExplicitTrace>,
-    text_polys: &mut Vec<MaskingPoly>,
-    intact_pad_polys: &mut Vec<MaskingPoly>,
-    clear_bboxes: &mut Vec<BBoxNm>,
+    narrow_traces: &mut Vec<ExplicitTrace<'a>>,
+    text_refs: &mut Vec<DeferredPrim<'a>>,
+    pad_refs: &mut Vec<DeferredPrim<'a>>,
+    clear_refs: &mut Vec<DeferredPrim<'a>>,
 ) -> Result<(), DrcError> {
     if depth > MAX_BLOCK_DEPTH {
         return Ok(());
@@ -404,23 +918,24 @@ fn collect_copper_primitives(
                     depth + 1,
                     Some(prim_idx),
                     req_nm,
-                    arc_tol,
                     narrow_traces,
-                    text_polys,
-                    intact_pad_polys,
-                    clear_bboxes,
+                    text_refs,
+                    pad_refs,
+                    clear_refs,
                 )?;
             }
             continue;
         }
 
+        let deferred = DeferredPrim {
+            prim,
+            offset,
+            transform,
+            depth,
+        };
+
         if eff_pol == Polarity::Clear {
-            let polys = flatten_world_prim(layer, prim, offset, transform, depth, arc_tol);
-            for poly in polys {
-                if let Some(bb) = polygon_bbox(&poly) {
-                    clear_bboxes.push(bb);
-                }
-            }
+            clear_refs.push(deferred);
             continue;
         }
 
@@ -439,12 +954,7 @@ fn collect_copper_primitives(
         );
 
         if is_text {
-            let polys = flatten_world_prim(layer, prim, offset, transform, depth, arc_tol);
-            for poly in polys {
-                if let Some(bbox) = polygon_bbox(&poly) {
-                    text_polys.push(MaskingPoly { poly, bbox });
-                }
-            }
+            text_refs.push(deferred);
             continue;
         }
         if is_cosmetic_meta {
@@ -465,16 +975,12 @@ fn collect_copper_primitives(
                 let ws = xform_pt(*start);
                 let we = xform_pt(*end);
                 let (mid, witness) = stroke_width_witness(ws, we, eff_w);
-                let polys = flatten_world_prim(layer, prim, offset, transform, depth, arc_tol)
-                    .into_iter()
-                    .filter_map(|p| polygon_bbox(&p).map(|b| (p, b)))
-                    .collect();
                 narrow_traces.push(ExplicitTrace {
                     prim_idx,
                     width_nm: eff_w,
                     midpoint: mid,
                     witness,
-                    polys,
+                    deferred,
                 });
             }
             PrimitiveKind::TraceArc {
@@ -494,16 +1000,12 @@ fn collect_copper_primitives(
                 let wc = xform_pt(*center);
                 let cw = *clockwise ^ transform.is_odd_mirror();
                 let (mid, witness) = arc_width_witness(ws, we, wc, cw, *full_circle, eff_w);
-                let polys = flatten_world_prim(layer, prim, offset, transform, depth, arc_tol)
-                    .into_iter()
-                    .filter_map(|p| polygon_bbox(&p).map(|b| (p, b)))
-                    .collect();
                 narrow_traces.push(ExplicitTrace {
                     prim_idx,
                     width_nm: eff_w,
                     midpoint: mid,
                     witness,
-                    polys,
+                    deferred,
                 });
             }
             PrimitiveKind::Flash { aperture_id, .. } => {
@@ -515,18 +1017,10 @@ fn collect_copper_primitives(
                 }
                 let ap_meta = ctx.board.meta.get(ap.meta_id);
                 if matches!(ap_meta.aper_function, Some(AperFunction::NonConductor)) {
-                    for poly in flatten_world_prim(layer, prim, offset, transform, depth, arc_tol) {
-                        if let Some(bbox) = polygon_bbox(&poly) {
-                            text_polys.push(MaskingPoly { poly, bbox });
-                        }
-                    }
+                    text_refs.push(deferred);
                     continue;
                 }
-                for poly in flatten_world_prim(layer, prim, offset, transform, depth, arc_tol) {
-                    if let Some(bbox) = polygon_bbox(&poly) {
-                        intact_pad_polys.push(MaskingPoly { poly, bbox });
-                    }
-                }
+                pad_refs.push(deferred);
             }
             PrimitiveKind::Region { .. }
             | PrimitiveKind::DrillHit { .. }
@@ -536,6 +1030,50 @@ fn collect_copper_primitives(
     }
 
     Ok(())
+}
+
+fn flatten_deferred_bboxes(layer: &Layer, refs: &[DeferredPrim<'_>], arc_tol: i64) -> Vec<BBoxNm> {
+    if refs.len() >= 32 {
+        refs.par_iter()
+            .flat_map_iter(|d| {
+                flatten_world_prim(layer, d.prim, d.offset, d.transform, d.depth, arc_tol)
+                    .into_iter()
+                    .filter_map(|p| polygon_bbox(&p))
+            })
+            .collect()
+    } else {
+        refs.iter()
+            .flat_map(|d| {
+                flatten_world_prim(layer, d.prim, d.offset, d.transform, d.depth, arc_tol)
+                    .into_iter()
+                    .filter_map(|p| polygon_bbox(&p))
+            })
+            .collect()
+    }
+}
+
+fn flatten_deferred_masking(
+    layer: &Layer,
+    refs: &[DeferredPrim<'_>],
+    arc_tol: i64,
+) -> Vec<MaskingPoly> {
+    if refs.len() >= 32 {
+        refs.par_iter()
+            .flat_map_iter(|d| {
+                flatten_world_prim(layer, d.prim, d.offset, d.transform, d.depth, arc_tol)
+                    .into_iter()
+                    .filter_map(|poly| polygon_bbox(&poly).map(|bbox| MaskingPoly { poly, bbox }))
+            })
+            .collect()
+    } else {
+        refs.iter()
+            .flat_map(|d| {
+                flatten_world_prim(layer, d.prim, d.offset, d.transform, d.depth, arc_tol)
+                    .into_iter()
+                    .filter_map(|poly| polygon_bbox(&poly).map(|bbox| MaskingPoly { poly, bbox }))
+            })
+            .collect()
+    }
 }
 
 fn flatten_world_prim(
@@ -577,22 +1115,74 @@ fn find_containing_island(cu_layer: &PreparedCopperLayer, pt: PointNm) -> Option
     None
 }
 
-fn point_in_any_poly(p: PointNm, polys: &[PolygonNm]) -> bool {
-    polys.iter().any(|poly| {
-        polygon_bbox(poly).is_some_and(|bb| bb.contains_point(p)) && point_in_polygon(p, poly)
-    })
+/// Returns `true` iff `poly` is an exact hole-free axis-aligned rectangle strictly wider
+/// and taller than `2 * erode_r + 2` (and within `i_overlay`'s `i32` rebasing span),
+/// guaranteeing `morph_open(poly, erode_r) == [poly]` and zero opening residuals.
+#[inline]
+fn is_wide_axis_aligned_rect(poly: &PolygonNm, bbox: BBoxNm, req_nm: i64) -> bool {
+    if !poly.holes.is_empty() || poly.outer.len() != 4 {
+        return false;
+    }
+    if bbox.min.x >= bbox.max.x || bbox.min.y >= bbox.max.y {
+        return false;
+    }
+    let erode_r = i128::from((req_nm.saturating_add(1) / 2).max(1));
+    let w = bbox.width();
+    let h = bbox.height();
+    if w <= erode_r * 2 + 2 || h <= erode_r * 2 + 2 {
+        return false;
+    }
+    let max_half = (w / 2 + 1).max(h / 2 + 1).saturating_add(erode_r * 2 + 4);
+    if max_half > MAX_I32_OVERLAY_HALF_SPAN {
+        return false;
+    }
+
+    let mut corner_mask = 0u8;
+    for i in 0..4 {
+        let p = poly.outer[i];
+        let q = poly.outer[(i + 1) % 4];
+        if (p.x == q.x) == (p.y == q.y) {
+            return false;
+        }
+        let bx = if p.x == bbox.min.x {
+            0
+        } else if p.x == bbox.max.x {
+            1
+        } else {
+            return false;
+        };
+        let by = if p.y == bbox.min.y {
+            0
+        } else if p.y == bbox.max.y {
+            2
+        } else {
+            return false;
+        };
+        corner_mask |= 1u8 << (bx | by);
+    }
+    corner_mask == 0b1111
 }
 
-fn point_in_any_bbox_poly(p: PointNm, polys: &[(PolygonNm, BBoxNm)]) -> bool {
-    polys
-        .iter()
-        .any(|(poly, bb)| bb.contains_point(p) && point_in_polygon(p, poly))
-}
-
-fn point_in_masking_polys(p: PointNm, polys: &[MaskingPoly]) -> bool {
-    polys
-        .iter()
-        .any(|m| m.bbox.contains_point(p) && point_in_polygon(p, &m.poly))
+/// Returns `true` iff simple rings `a` and `b` have identical vertices up to cyclic shift
+/// and orientation (`a == b` as closed polygon boundaries).
+fn rings_equal_cyclic(a: &[PointNm], b: &[PointNm]) -> bool {
+    let n = a.len();
+    if n < 3 || n != b.len() {
+        return false;
+    }
+    let a0 = a[0];
+    for (start, &pt) in b.iter().enumerate() {
+        if pt != a0 {
+            continue;
+        }
+        if (1..n).all(|k| a[k] == b[(start + k) % n]) {
+            return true;
+        }
+        if (1..n).all(|k| a[k] == b[(start + n - k) % n]) {
+            return true;
+        }
+    }
+    false
 }
 
 #[inline]

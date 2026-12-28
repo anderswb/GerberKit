@@ -11,7 +11,7 @@ use crate::component::expand_selection_group;
 use crate::diff_mode::DiffUiAction;
 use crate::icons::app_logo;
 use crate::outline_tool::OutlineSubMode;
-use crate::panels::{ActiveSelection, DiagnosticsTab};
+use crate::panels::ActiveSelection;
 use crate::viewport::{
     BoardViewportCallback, DiffViewportPayload, canvas_bg_is_dark, draw_drc_violations_overlay,
     paint_board_profile_overlay, paint_canvas_background, paint_component_refdes_overlay,
@@ -20,7 +20,7 @@ use crate::viewport::{
     paint_snap_indicator,
 };
 
-use super::{GerberKitApp, RulerMode};
+use super::{GerberKitApp, LeftTab, RulerMode};
 use crate::app::InputMode;
 
 impl GerberKitApp {
@@ -350,9 +350,9 @@ impl GerberKitApp {
                     }
 
                     // 4.2. Selected Pre-Flight finding canvas markers (CAM-03)
-                    if self.diagnostics_open
-                        && self.diagnostics_tab == DiagnosticsTab::PreFlight
-                        && let Some(sel_row) = self.preflight_selected_row
+                    if self.left_drawer_open
+                        && self.left_tab == LeftTab::PreFlight
+                        && let ActiveSelection::PreflightFinding(sel_row) = self.active_selection
                         && let Some(finding) = self
                             .preflight_report
                             .as_ref()
@@ -413,7 +413,7 @@ impl GerberKitApp {
                     // 4.3. Geometric DRC violation markers & selected witness segment
                     if let Some(drc_report) = &self.drc_report {
                         let drc_tab_active =
-                            self.diagnostics_open && self.diagnostics_tab == DiagnosticsTab::Drc;
+                            self.left_drawer_open && self.left_tab == super::LeftTab::Drc;
                         let selected_drc = match self.active_selection {
                             ActiveSelection::DrcViolation(i) => Some(i),
                             _ => None,

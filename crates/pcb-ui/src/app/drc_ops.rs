@@ -7,17 +7,18 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use pcb_drc::{
-    DEFAULT_WAIVER_FILENAME, DrcError, DrcReport, DrcRuleDeck, DrcWaiverEntry, DrcWaiverFile,
-    ExtractionConfig, apply_waivers, builtin_presets, discover_presets, extract_physical_netlist,
-    load_waiver_file, run_drc, save_waiver_file,
+    DEFAULT_WAIVER_FILENAME, DrcError, DrcReport, DrcRuleDeck, DrcViolation, DrcWaiverEntry,
+    DrcWaiverFile, ExtractionConfig, apply_waivers, builtin_presets, discover_presets,
+    extract_physical_netlist, load_waiver_file, run_drc, save_waiver_file,
 };
-use pcb_ir::{BBoxNm, PhysicalNetlist};
+use pcb_ir::{BBoxNm, Board, LayerDisplay, PhysicalNetlist};
+use pcb_render::RenderMode;
 
 use crate::config::UserConfig;
-use crate::panels::{ActiveSelection, DiagnosticsTab};
+use crate::panels::{ActiveSelection, DrcUiAction, LayerGroup};
 use crate::project::GkProject;
 
-use super::GerberKitApp;
+use super::{GerberKitApp, LeftTab};
 
 /// Live progress snapshot reported by the background DRC thread.
 #[derive(Debug, Clone, Default)]
@@ -148,6 +149,50 @@ pub(crate) fn default_waiver_save_path(
         }
     }
     None
+}
+
+/// Collect distinct valid layer indices (`< board.layers.len()`) referenced by a [`DrcViolation`]
+/// (`v.layer_idx` plus `v.affected_features`) in deterministic ascending order.
+#[must_use]
+pub(crate) fn applicable_layers_for_violation(board: &Board, v: &DrcViolation) -> Vec<usize> {
+    let layer_count = board.layers.len();
+    let mut layers = Vec::with_capacity(1 + v.affected_features.len());
+    if let Some(li) = v.layer_idx
+        && li < layer_count
+    {
+        layers.push(li);
+    }
+    for &(li, _) in &v.affected_features {
+        if li < layer_count {
+            layers.push(li);
+        }
+    }
+    layers.sort_unstable();
+    layers.dedup();
+    layers
+}
+
+/// Isolate per-layer display visibility to only the valid indices in `applicable`, clearing any
+/// active single-layer solo state (`solo_layer` and `pre_solo_visibility`).
+///
+/// Returns `true` if at least one valid layer index in `0..layer_displays.len()` matched; returns
+/// `false` without mutating visibility or solo state when no valid indices apply.
+pub(crate) fn isolate_layer_visibility(
+    layer_displays: &mut [LayerDisplay],
+    solo_layer: &mut Option<usize>,
+    pre_solo_visibility: &mut Vec<bool>,
+    applicable: &[usize],
+) -> bool {
+    let has_valid = applicable.iter().any(|&idx| idx < layer_displays.len());
+    if !has_valid {
+        return false;
+    }
+    for (idx, disp) in layer_displays.iter_mut().enumerate() {
+        disp.visible = applicable.contains(&idx);
+    }
+    *solo_layer = None;
+    pre_solo_visibility.clear();
+    true
 }
 
 /// Toggle waiver state for `report.violations[violation_idx]` inside `waivers` and re-apply
@@ -344,8 +389,8 @@ impl GerberKitApp {
                     {
                         self.active_selection = ActiveSelection::None;
                     }
-                    self.diagnostics_open = true;
-                    self.diagnostics_tab = DiagnosticsTab::Drc;
+                    self.left_tab = LeftTab::Drc;
+                    self.left_drawer_open = true;
                     let waived_suffix = if waived_n > 0 {
                         format!(" ({waived_n} waived)")
                     } else {
@@ -582,13 +627,94 @@ impl GerberKitApp {
             self.jump_camera_to(violation.location_nm);
         }
     }
+
+    /// Collect distinct valid layer indices (`< board.layers.len()`) for a [`DrcViolation`].
+    #[inline]
+    #[must_use]
+    pub(crate) fn applicable_layers_for_violation(board: &Board, v: &DrcViolation) -> Vec<usize> {
+        applicable_layers_for_violation(board, v)
+    }
+
+    /// Isolate board layer visibility to only the applicable layers for `drc_report.violations[idx]`,
+    /// clearing any active solo state and marking the project dirty.
+    pub(super) fn show_layers_for_drc_violation(&mut self, idx: usize) {
+        let (applicable, names) = {
+            let (Some(board), Some(report)) = (self.board.as_deref(), self.drc_report.as_ref())
+            else {
+                return;
+            };
+            let Some(violation) = report.violations.get(idx) else {
+                return;
+            };
+            let indices = applicable_layers_for_violation(board, violation);
+            let layer_names: Vec<String> = indices
+                .iter()
+                .filter_map(|&li| board.layers.get(li).map(|l| l.name.clone()))
+                .collect();
+            (indices, layer_names)
+        };
+
+        if !applicable.iter().any(|&li| li < self.layer_displays.len()) {
+            return;
+        }
+
+        self.exit_diff_mode();
+        if self.render_mode == RenderMode::Realistic2D {
+            self.set_render_mode(RenderMode::CamXRay);
+        }
+        if !isolate_layer_visibility(
+            &mut self.layer_displays,
+            &mut self.solo_layer,
+            &mut self.pre_solo_visibility,
+            &applicable,
+        ) {
+            return;
+        }
+
+        if let Some(board) = self.board.as_deref() {
+            for &li in &applicable {
+                if let Some(layer) = board.layers.get(li) {
+                    self.collapsed_layer_groups
+                        .remove(&LayerGroup::from_role(layer.role));
+                }
+            }
+        }
+        if !self
+            .active_layer_idx
+            .is_some_and(|active| applicable.contains(&active))
+        {
+            self.active_layer_idx = applicable.first().copied();
+        }
+
+        self.mark_project_dirty();
+        let toast = if names.len() == 1 {
+            format!("Showing layer: {}", names[0])
+        } else {
+            format!("Showing {} layers: {}", names.len(), names.join(", "))
+        };
+        self.show_toast(toast);
+    }
+
+    /// Dispatch a [`DrcUiAction`] emitted by the left `DRC` panel.
+    pub(super) fn handle_drc_panel_action(&mut self, action: DrcUiAction) {
+        match action {
+            DrcUiAction::RunDrc => self.start_drc_run(),
+            DrcUiAction::CancelDrc => self.cancel_drc_run(),
+            DrcUiAction::OpenRules => self.open_drc_dialog(),
+            DrcUiAction::SelectViolation(idx) => self.jump_to_drc_violation(idx),
+            DrcUiAction::ToggleWaiver(idx) => self.toggle_drc_violation_waiver(idx),
+            DrcUiAction::ShowLayers(idx) => self.show_layers_for_drc_violation(idx),
+            DrcUiAction::LoadWaivers => self.load_drc_waivers_dialog(),
+            DrcUiAction::SaveWaivers => self.save_drc_waivers_dialog(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use pcb_drc::{DrcCategory, DrcRuleId, DrcSeverity, DrcViolation, violation_fingerprint};
-    use pcb_ir::PointNm;
+    use pcb_ir::{CopperSide, DrillLayerKind, Layer, LayerId, LayerRole, LayerSpan, PointNm, Side};
 
     fn unique_test_dir(tag: &str) -> PathBuf {
         let mut dir = std::env::temp_dir();
@@ -722,5 +848,150 @@ mod tests {
         assert_eq!(fresh_report.waived_count, 0);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn make_four_layer_test_board() -> Board {
+        let mut board = Board::new("show_layers_test");
+        board.layers = vec![
+            Layer::new(
+                LayerId(0),
+                "F.Cu".into(),
+                "F_Cu.gtl".into(),
+                LayerRole::Copper {
+                    index: 1,
+                    side: CopperSide::Top,
+                    kind: None,
+                },
+            ),
+            Layer::new(
+                LayerId(1),
+                "B.Cu".into(),
+                "B_Cu.gbl".into(),
+                LayerRole::Copper {
+                    index: 2,
+                    side: CopperSide::Bottom,
+                    kind: None,
+                },
+            ),
+            Layer::new(
+                LayerId(2),
+                "F.Mask".into(),
+                "F_Mask.gts".into(),
+                LayerRole::SolderMask {
+                    side: Side::Top,
+                    index: 0,
+                },
+            ),
+            Layer::new(
+                LayerId(3),
+                "PTH.drl".into(),
+                "PTH.drl".into(),
+                LayerRole::Drill {
+                    plated: true,
+                    mixed_plating: false,
+                    span: LayerSpan::ThroughHole,
+                    kind: DrillLayerKind::Drill,
+                },
+            ),
+        ];
+        board
+    }
+
+    #[test]
+    fn applicable_layers_collects_deduplicates_sorts_and_filters_bounds() {
+        let board = make_four_layer_test_board();
+        let base = make_synthetic_report().violations[0].clone();
+
+        // Single layer with duplicate affected_features on the same layer -> deduplicated
+        let mut single_cu = base.clone();
+        single_cu.layer_idx = Some(0);
+        single_cu.affected_features = vec![(0, 2), (0, 9)];
+        assert_eq!(applicable_layers_for_violation(&board, &single_cu), vec![0]);
+
+        // Drill + copper (layer_idx = 3 drill, affected_features on drill + top/bottom copper) -> sorted
+        let mut drill_plus_cu = base.clone();
+        drill_plus_cu.rule_id = DrcRuleId::Drc010PthAnnularRing;
+        drill_plus_cu.category = DrcCategory::Drills;
+        drill_plus_cu.layer_idx = Some(3);
+        drill_plus_cu.affected_features = vec![(3, 5), (1, 12), (0, 4), (3, 5)];
+        assert_eq!(
+            applicable_layers_for_violation(&board, &drill_plus_cu),
+            vec![0, 1, 3]
+        );
+
+        // Solder mask + copper (layer_idx = 2 mask, affected_features on copper + mask)
+        let mut mask_plus_cu = base.clone();
+        mask_plus_cu.rule_id = DrcRuleId::Drc020MinMaskExpansion;
+        mask_plus_cu.category = DrcCategory::SolderMask;
+        mask_plus_cu.layer_idx = Some(2);
+        mask_plus_cu.affected_features = vec![(0, 7), (2, 3)];
+        assert_eq!(
+            applicable_layers_for_violation(&board, &mask_plus_cu),
+            vec![0, 2]
+        );
+
+        // Out-of-bounds indices in both layer_idx and affected_features are ignored
+        let mut oob = base.clone();
+        oob.layer_idx = Some(99);
+        oob.affected_features = vec![(4, 0), (1, 8), (42, 3)];
+        assert_eq!(applicable_layers_for_violation(&board, &oob), vec![1]);
+
+        // Empty case (no layer_idx and no valid affected_features)
+        let mut empty = base;
+        empty.layer_idx = None;
+        empty.affected_features.clear();
+        assert!(applicable_layers_for_violation(&board, &empty).is_empty());
+    }
+
+    #[test]
+    fn show_layers_isolates_visibility_and_clears_solo_state() {
+        let mut app =
+            GerberKitApp::new_headless(&egui::Context::default(), None, UserConfig::default());
+        let board = make_four_layer_test_board();
+        app.layer_displays = board.layers.iter().map(|l| l.display).collect();
+        app.board = Some(Arc::new(board));
+
+        // Simulate an active single-layer Solo on B.Cu (layer 1) with collapsed Drill group
+        app.pre_solo_visibility = vec![true, true, true, true];
+        for (i, d) in app.layer_displays.iter_mut().enumerate() {
+            d.visible = i == 1;
+        }
+        app.solo_layer = Some(1);
+        app.active_layer_idx = Some(1);
+        app.collapsed_layer_groups.insert(LayerGroup::DrillsProfile);
+        app.project_dirty = false;
+
+        let mut report = make_synthetic_report();
+        // Finding #0: PTH drill (3) + Top Copper (0)
+        report.violations[0].layer_idx = Some(3);
+        report.violations[0].affected_features = vec![(3, 1), (0, 2)];
+        // Finding #1: Board-level finding with no applicable layers
+        report.violations[1].layer_idx = None;
+        report.violations[1].affected_features.clear();
+        app.drc_report = Some(report);
+
+        app.handle_drc_panel_action(DrcUiAction::ShowLayers(0));
+
+        let vis: Vec<bool> = app.layer_displays.iter().map(|d| d.visible).collect();
+        assert_eq!(vis, vec![true, false, false, true]);
+        assert_eq!(app.solo_layer, None);
+        assert!(app.pre_solo_visibility.is_empty());
+        assert_eq!(app.active_layer_idx, Some(0));
+        assert!(
+            !app.collapsed_layer_groups
+                .contains(&LayerGroup::DrillsProfile)
+        );
+        assert!(app.project_dirty);
+
+        // Empty-applicable finding is a no-op and preserves current visibility & solo state
+        app.solo_layer = Some(0);
+        app.pre_solo_visibility = vec![true, false, false, true];
+        app.project_dirty = false;
+        app.handle_drc_panel_action(DrcUiAction::ShowLayers(1));
+        let vis_after: Vec<bool> = app.layer_displays.iter().map(|d| d.visible).collect();
+        assert_eq!(vis_after, vec![true, false, false, true]);
+        assert_eq!(app.solo_layer, Some(0));
+        assert_eq!(app.pre_solo_visibility, vec![true, false, false, true]);
+        assert!(!app.project_dirty);
     }
 }

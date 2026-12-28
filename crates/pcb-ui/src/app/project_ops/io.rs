@@ -170,7 +170,6 @@ impl GerberKitApp {
                 self.preflight_report = Some(done.preflight_report);
                 self.preflight_banner_dismissed_gen = None;
                 self.preflight_banner_elapsed_secs = 0.0;
-                self.preflight_selected_row = None;
                 if !done.project.source_roots.is_empty() {
                     let mut roots = Vec::new();
                     for sr in &done.project.source_roots {
@@ -253,7 +252,6 @@ impl GerberKitApp {
                 let changed_n = done.changed_files.len();
                 if missing_n > 0 || changed_n > 0 {
                     self.diagnostics_open = true;
-                    self.diagnostics_tab = crate::panels::DiagnosticsTab::ParseWarnings;
                     let kind = if is_autosave { "session" } else { "project" };
                     let msg = match (changed_n, missing_n) {
                         (c, m) if c > 0 && m > 0 => {

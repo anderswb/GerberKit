@@ -12,8 +12,9 @@ use pcb_render::RenderMode;
 
 use crate::config::{FitMode, LoadLayerPreset};
 use crate::panels::{
-    ActiveSelection, DiagnosticsTab, DrillsAndAperturesStats, InlineDrillFixState, LayerGroup,
-    LayerPreset, PreflightUiAction, ToolHighlight, TwoObjectAlignState, apply_layer_preset,
+    ActiveSelection, DrillsAndAperturesStats, InlineDrillFixState, LayerGroup, LayerPreset,
+    PreflightFilterState, PreflightUiAction, ToolHighlight, TwoObjectAlignState,
+    apply_layer_preset,
 };
 use crate::project::ProjectOriginMode;
 use crate::viewport::clear_viewport_overlay_caches;
@@ -165,6 +166,11 @@ impl GerberKitApp {
     }
 
     pub(super) fn run_preflight_audit(&mut self, ctx: &egui::Context) {
+        if self.board.is_none() {
+            return;
+        }
+        self.left_tab = LeftTab::PreFlight;
+        self.left_drawer_open = true;
         if self.preflight_run.is_some() {
             return;
         }
@@ -222,9 +228,8 @@ impl GerberKitApp {
                 self.preflight_report = Some(report);
                 self.preflight_banner_dismissed_gen = None;
                 self.preflight_banner_elapsed_secs = 0.0;
-                self.preflight_selected_row = None;
-                self.diagnostics_open = true;
-                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                self.left_tab = LeftTab::PreFlight;
+                self.left_drawer_open = true;
                 self.show_toast(toast);
             }
         } else if disconnected {
@@ -233,8 +238,34 @@ impl GerberKitApp {
         }
     }
 
-    pub(super) fn apply_preflight_action(&mut self, action: PreflightUiAction) {
+    pub(super) fn apply_preflight_action(
+        &mut self,
+        action: PreflightUiAction,
+        ctx: &egui::Context,
+    ) {
         match action {
+            PreflightUiAction::RunAudit => {
+                self.run_preflight_audit(ctx);
+            }
+            PreflightUiAction::SelectFinding(idx) => {
+                self.overlap_stack.clear();
+                self.multi_selection.clear();
+                self.active_selection = ActiveSelection::PreflightFinding(idx);
+                if let Some(finding) = self
+                    .preflight_report
+                    .as_ref()
+                    .and_then(|r| r.findings.get(idx))
+                    .cloned()
+                {
+                    if let Some(loc) = finding.location_nm {
+                        self.jump_camera_to(loc);
+                    }
+                    if !finding.affected_features.is_empty() {
+                        self.tool_highlight = ToolHighlight::None;
+                        self.highlighted_features = finding.affected_features;
+                    }
+                }
+            }
             PreflightUiAction::Jump {
                 location_nm,
                 affected_features,
@@ -331,8 +362,8 @@ impl GerberKitApp {
                 self.confirm_guessed_outline();
             }
             PreflightUiAction::OpenDrawerOnPreFlight => {
-                self.diagnostics_open = true;
-                self.diagnostics_tab = DiagnosticsTab::PreFlight;
+                self.left_tab = LeftTab::PreFlight;
+                self.left_drawer_open = true;
             }
             PreflightUiAction::DismissBanner => {
                 self.preflight_banner_dismissed_gen = Some(self.board_gen);
@@ -642,7 +673,7 @@ impl GerberKitApp {
         self.preflight_run = None;
         self.preflight_banner_dismissed_gen = None;
         self.preflight_banner_elapsed_secs = 0.0;
-        self.preflight_selected_row = None;
+        self.preflight_filter = PreflightFilterState::default();
         self.preflight_checklist_open = false;
         self.inline_drill_fix = None;
         self.clear_drc_state();
