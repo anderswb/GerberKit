@@ -15,9 +15,9 @@ Authoritative UI & UX conventions for `pcb-ui` (`egui 0.37` + `wgpu`). Follow th
 ## 2. Themes, Contrast & Color Discipline
 Every UI change must be verified in **both Dark and Light themes**.
 
-- **Do not use `ui.weak(...)` for readable text:** `egui`'s default `weak_text_color()` is too dim for labels, metadata, and descriptions. Use primary `ui.label(...)`, `ui.visuals().strong_text_color()`, or an explicit high-contrast secondary color:
-  - Dark theme: `Color32::from_rgb(195, 200, 210)`
-  - Light theme: `Color32::from_rgb(65, 70, 80)`
+- **Do not use `ui.weak(...)` for readable text:** `egui`'s default `weak_text_color()` is too dim for labels, metadata, and descriptions. Use primary `ui.label(...)`, `ui.visuals().strong_text_color()`, or explicit shared colors from `widgets.rs`:
+  - **Secondary (`secondary_text_color`):** `Color32::from_rgb(195, 200, 210)` Dark / `Color32::from_rgb(65, 70, 80)` Light — readable metadata, secondary prose, and labels.
+  - **Tertiary (`tertiary_text_color`):** `Color32::from_rgb(142, 150, 162)` Dark / `Color32::from_rgb(108, 114, 124)` Light — structural chrome (`—`, `·`, `|` dividers, inactive filter segments, muted `500+` cap markers, shortcut hints). Softer than secondary while remaining WCAG-legible.
 - **Never hardcode single-theme colors:** Always branch semantic colors on `ui.visuals().dark_mode` (or `canvas_bg_is_dark` for canvas overlays).
 - **Keep data tables monochrome:** Dense table columns (`Format`, `Format Source`, `Role Source`, `Type`, etc.) must use clean default text without rainbow color-coding.
 - **Reserve accent color for actionable states:** Use theme-aware amber (`rgb(255, 195, 80)` Dark / `rgb(146, 64, 14)` Light, ≥ 4.5:1 WCAG AA contrast) sparingly for genuine attention items (e.g. Advisor `[Check]` tags, `Auto-fit*` warnings, overridden format indicators in toolbars).
@@ -28,12 +28,11 @@ Every UI change must be verified in **both Dark and Light themes**.
 ---
 
 ## 3. Typography, Icons & Vector Primitives
-- **3-tier proportional scale (`widgets.rs`):** Avoid ad-hoc micro-sizes (`9.5`, `10.0`, `11.0`, `12.0`). Use the shared constants in `crates/pcb-ui/src/widgets.rs`:
-  - `FONT_SIZE_HERO` (`15.0`) — Inspector hero card titles and tool window headings.
-  - `FONT_SIZE_HEADER` (`12.5`, matches `egui` default `Body`) — Panel headers, primary prose, and Inspector key-value rows.
-  - `FONT_SIZE_BODY` (`11.5`) — Compact sidebar rows, rule-group headers, filter chips, status-bar pills, and secondary dialog prose.
+- **3-tier proportional scale (`widgets.rs`):** Avoid ad-hoc micro-sizes (`9.5`, `10.0`, `11.0`, `11.5`, `12.5`). Use the 3-size scale exported from `crates/pcb-ui/src/widgets.rs` (`14.5` / `12.0` / `10.5`):
+  - `FONT_SIZE_HERO` (`14.5`) — Inspector hero card titles and tool window headings.
+  - `FONT_SIZE_HEADER` / `FONT_SIZE_BODY` (`12.0`) — Panel headers, primary prose, Inspector key-value rows, compact sidebar rows, rule-group headers, filter segments, and status-bar controls.
   - `FONT_SIZE_META` (`10.5`) — Uppercase section eyebrows (`COPPER`, `GEOMETRY`, `TOP SIDE`), secondary row metadata/measurements, counts, inline badges/pills, and activity-rail labels.
-- **Disciplined `.monospace()` usage:** Keep narrow sidebar rows (DRC, Pre-Flight, Layers) and Inspector key-value rows in the proportional font — do not mix `.monospace()` inline inside narrow list rows. Reserve `.monospace()` strictly where tabular column alignment or code/coordinate clarity genuinely benefits: live status-bar coordinate/zoom readouts, tabular numeric tables (`Drills`, `Apertures`, `Code Report`, `Diff` changes), unambiguous coordinate format strings (`MM 3:5 (omit leading 0s)` — never bare `LZ`/`TZ` since Gerber `%FSLA` and Excellon `LZ` have opposite meanings), file paths in import/diagnostic tables, keyboard shortcuts, and raw vertex/macro lists.
+- **Disciplined `.monospace()` usage & compact format labels:** Use the proportional font across sidebars (Layers, Nets, DRC, Pre-Flight, Drills, Apertures), the Inspector, and the bottom status bar. Reserve `.monospace()` strictly where raw code, hex IDs, or keybindings genuinely require fixed-width glyphs (`Code Report` G/D/M histograms, keyboard shortcuts, raw vertex/macro lists, and technical hex fingerprints inside collapsed `Advanced` disclosures). In dense tables (`Import` `Format` column), use compact proportional format labels (`MM 5:5`) and place the full unambiguous explanation (`MM 3:5 (omit leading 0s)` — never bare `LZ`/`TZ` since Gerber `%FSLA` and Excellon `LZ` have opposite meanings) in hover tooltips and the Format side pane.
 - **No missing Unicode glyphs:** Avoid symbols absent from `egui`'s default font (`◀`, `▶`, `↔`, `●` render as `□`). Use ASCII, Lucide SVGs, or `ui.painter()` vector primitives.
 - **Disabled icons stay visible:** Render disabled vector icons/chevrons at ~25–40% opacity (e.g. `text_color().gamma_multiply(0.55)` inside `add_enabled_ui`) rather than hiding them completely, avoiding awkward blank gaps on first/last rows.
 

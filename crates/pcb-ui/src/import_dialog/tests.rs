@@ -114,6 +114,65 @@ fn smart_mode_matching_single_layer_defaults_to_overwrite() {
 }
 
 #[test]
+fn compact_format_label_is_concise_and_clear() {
+    use pcb_import::ZeroSuppression;
+    let mm = CoordinateFormat {
+        units: Units::Millimeters,
+        integer_digits: 5,
+        decimal_digits: 5,
+        zero_suppression: ZeroSuppression::Leading,
+    };
+    let inch = CoordinateFormat {
+        units: Units::Inches,
+        integer_digits: 2,
+        decimal_digits: 4,
+        zero_suppression: ZeroSuppression::Trailing,
+    };
+    assert_eq!(helpers::compact_format_label(mm), "MM 5:5");
+    assert_eq!(helpers::compact_format_label(inch), "IN 2:4");
+}
+
+#[test]
+fn review_counts_unify_attention_and_autofit() {
+    use pcb_import::{AdvisorLevel, FormatSource, ImportAdvisorNote};
+    let mut file = dummy_staged("drill.drl", DetectedFileKind::NcDrill, LayerRole::Unknown);
+    file.detected_format_source = Some(FormatSource::AutoBBox);
+    let mut plan = dummy_plan(vec![file]);
+    plan.advisor_notes = vec![
+        ImportAdvisorNote {
+            level: AdvisorLevel::Attention,
+            title: "Auto-fit drill".into(),
+            detail: "Check alignment".into(),
+            file: Some("drill.drl".into()),
+            affected_file_indices: vec![0],
+        },
+        ImportAdvisorNote {
+            level: AdvisorLevel::Attention,
+            title: "Second check".into(),
+            detail: "Check polarity".into(),
+            file: None,
+            affected_file_indices: vec![],
+        },
+        ImportAdvisorNote {
+            level: AdvisorLevel::Info,
+            title: "Detected KiCad".into(),
+            detail: "Metadata found".into(),
+            file: None,
+            affected_file_indices: vec![],
+        },
+    ];
+    let confirmed = HashSet::new();
+    let counts = helpers::compute_review_counts(&plan, &confirmed, false);
+    assert_eq!(counts.attention_notes, 2);
+    assert_eq!(counts.total_notes, 3);
+    assert_eq!(counts.review_items, 2);
+
+    let edit_counts = helpers::compute_review_counts(&plan, &confirmed, true);
+    assert_eq!(edit_counts.review_items, 0);
+    assert_eq!(edit_counts.attention_notes, 2);
+}
+
+#[test]
 fn smart_mode_multi_copper_loose_files_defaults_to_replace() {
     let board = dummy_board_with_files(&["old_top.gtl"]);
     let plan = dummy_plan(vec![

@@ -22,6 +22,7 @@ use crate::widgets::{
 };
 
 use super::format_popover::{FormatPopoverKind, FormatPopoverState, file_matches_popover_kind};
+use super::helpers::ReviewCounts;
 use super::table::role_short_label;
 use super::{file_kind_label, secondary_label, source_badge};
 
@@ -235,31 +236,63 @@ pub(super) fn show_side_pane(
     focused_file: &mut Option<String>,
     format_popover: &mut Option<FormatPopoverState>,
     copied_flag: &mut bool,
+    review_counts: ReviewCounts,
 ) -> SidePaneActions {
     let mut actions = SidePaneActions::default();
     let dark = ui.visuals().dark_mode;
-    let attention_count = plan
-        .advisor_notes
-        .iter()
-        .filter(|n| n.level == AdvisorLevel::Attention)
-        .count();
 
     // Compact tab strip at the top of the side pane
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         ui.selectable_value(active_tab, SidePaneTab::Preview, "Preview");
 
-        let adv_label = if attention_count > 0 {
-            RichText::new(format!("Advisor ({attention_count}!)"))
-                .color(warning_amber(dark))
-                .strong()
-        } else if !plan.advisor_notes.is_empty() {
-            RichText::new(format!("Advisor ({})", plan.advisor_notes.len()))
+        let (adv_label, adv_tip) = if review_counts.review_items > 0 {
+            let tip = if review_counts.total_notes > review_counts.review_items {
+                format!(
+                    "{} item(s) to review ({} total advisor notes)",
+                    review_counts.review_items, review_counts.total_notes
+                )
+            } else {
+                format!("{} item(s) to review", review_counts.review_items)
+            };
+            (
+                RichText::new(format!("Advisor ({})", review_counts.review_items))
+                    .color(warning_amber(dark))
+                    .strong(),
+                tip,
+            )
+        } else if review_counts.attention_notes > 0 {
+            let tip = if review_counts.total_notes > review_counts.attention_notes {
+                format!(
+                    "{} attention item(s) ({} total advisor notes)",
+                    review_counts.attention_notes, review_counts.total_notes
+                )
+            } else {
+                format!("{} attention item(s)", review_counts.attention_notes)
+            };
+            (
+                RichText::new(format!("Advisor ({})", review_counts.attention_notes))
+                    .color(warning_amber(dark))
+                    .strong(),
+                tip,
+            )
+        } else if review_counts.total_notes > 0 {
+            (
+                RichText::new(format!("Advisor ({})", review_counts.total_notes)),
+                format!(
+                    "{} informational advisor note(s)",
+                    review_counts.total_notes
+                ),
+            )
         } else {
-            RichText::new("Advisor")
+            (
+                RichText::new("Advisor"),
+                "No import quirks or warnings".to_owned(),
+            )
         };
         if ui
             .selectable_label(*active_tab == SidePaneTab::Advisor, adv_label)
+            .on_hover_text(adv_tip)
             .clicked()
         {
             *active_tab = SidePaneTab::Advisor;
@@ -275,7 +308,7 @@ pub(super) fn show_side_pane(
             show_mini_preview_tab(ui, plan, preview_cache);
         }
         SidePaneTab::Advisor => {
-            show_advisor_tab(ui, plan, copied_flag, &mut actions);
+            show_advisor_tab(ui, plan, copied_flag, review_counts, &mut actions);
         }
         SidePaneTab::LayerInfo => {
             show_layer_info_tab(ui, plan, focused_file, copied_flag);
@@ -453,14 +486,30 @@ fn show_advisor_tab(
     ui: &mut egui::Ui,
     plan: &ImportPlan,
     copied_flag: &mut bool,
+    review_counts: ReviewCounts,
     actions: &mut SidePaneActions,
 ) {
     let dark = ui.visuals().dark_mode;
     let check_col = warning_amber(dark);
     let panel_bg = ui.visuals().panel_fill;
 
+    let heading = if review_counts.review_items > 0 {
+        if review_counts.total_notes > review_counts.review_items {
+            format!(
+                "Import Advisor ({} to review · {} total)",
+                review_counts.review_items, review_counts.total_notes
+            )
+        } else {
+            format!("Import Advisor ({} to review)", review_counts.review_items)
+        }
+    } else if review_counts.total_notes > 0 {
+        format!("Import Advisor ({})", review_counts.total_notes)
+    } else {
+        "Import Advisor".to_owned()
+    };
+
     ui.horizontal(|ui| {
-        ui.strong(format!("Import Advisor ({})", plan.advisor_notes.len()));
+        ui.strong(heading);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let copy_label = if *copied_flag {
                 "Copied!"

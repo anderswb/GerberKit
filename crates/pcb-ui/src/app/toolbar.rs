@@ -3,7 +3,10 @@
 use pcb_render::{RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 
 use crate::icons::{Icon, icon_text_button};
-use crate::widgets::{secondary_text_color, toolbar_toggle_button};
+use crate::widgets::{
+    FONT_SIZE_BODY, FONT_SIZE_META, secondary_text_color, tertiary_text_color,
+    toolbar_toggle_button,
+};
 
 use super::{GerberKitApp, RulerMode};
 
@@ -59,13 +62,16 @@ impl GerberKitApp {
                 let has_board = self.board.is_some();
                 let in_diff_mode = self.diff_session.is_some();
                 if has_board {
-                    if icon_text_button(ui, Icon::Maximize2, 14.0, "Fit (F)", false).clicked() {
+                    if icon_text_button(ui, Icon::Maximize2, 14.0, "Fit", false)
+                        .on_hover_text("Fit board to view (F)")
+                        .clicked()
+                    {
                         self.fit_board_to_view();
                     }
                     let ruler_label = match self.ruler_mode {
-                        RulerMode::Off => "Ruler (M)",
-                        RulerMode::PointToPoint => "Ruler: P2P (Shift+M)",
-                        RulerMode::MinEdgeGap => "Ruler: Edge Gap (Shift+M)",
+                        RulerMode::Off => "Ruler",
+                        RulerMode::PointToPoint => "Ruler: P2P",
+                        RulerMode::MinEdgeGap => "Ruler: Edge Gap",
                     };
                     if toolbar_toggle_button(
                         ui,
@@ -74,6 +80,7 @@ impl GerberKitApp {
                         ruler_label,
                         self.ruler_mode != RulerMode::Off,
                     )
+                    .on_hover_text("Toggle Ruler (M) · Shift+M cycles Point-to-Point / Edge Gap")
                     .clicked()
                     {
                         let next = match self.ruler_mode {
@@ -87,9 +94,10 @@ impl GerberKitApp {
                         ui,
                         Icon::FlipHorizontal2,
                         14.0,
-                        "Flip (V)",
+                        "Flip",
                         self.camera.flipped_x,
                     )
+                    .on_hover_text("Flip board horizontally / view bottom side (V)")
                     .clicked()
                     {
                         self.toggle_flip_view();
@@ -99,9 +107,10 @@ impl GerberKitApp {
                     ui,
                     Icon::Grid3x3,
                     14.0,
-                    "Grid (G)",
+                    "Grid",
                     self.config.viewport.show_grid,
                 )
+                .on_hover_text("Toggle background grid (G)")
                 .clicked()
                 {
                     self.config.viewport.show_grid = !self.config.viewport.show_grid;
@@ -115,7 +124,7 @@ impl GerberKitApp {
                             ui,
                             Icon::CircuitBoard,
                             14.0,
-                            "Realistic (R)",
+                            "Realistic",
                             !in_diff_mode && is_realistic,
                         )
                         .on_hover_text("Toggle Realistic 2D PCB Preview / CAM X-Ray (R)")
@@ -188,7 +197,42 @@ impl GerberKitApp {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if icon_text_button(ui, Icon::Search, 14.0, "Command Palette (Ctrl+K)", false)
+                    let dark = ui.visuals().dark_mode;
+                    let mut job = egui::text::LayoutJob::default();
+                    job.append(
+                        "Command Palette",
+                        0.0,
+                        egui::text::TextFormat {
+                            font_id: egui::FontId::proportional(FONT_SIZE_BODY),
+                            color: ui.visuals().text_color(),
+                            ..Default::default()
+                        },
+                    );
+                    job.append(
+                        "Ctrl+K",
+                        8.0,
+                        egui::text::TextFormat {
+                            font_id: egui::FontId::monospace(FONT_SIZE_META),
+                            color: tertiary_text_color(dark),
+                            ..Default::default()
+                        },
+                    );
+                    let resp = ui.scope(|ui| {
+                        let w = &mut ui.style_mut().visuals.widgets;
+                        w.hovered.expansion = 0.0;
+                        w.active.expansion = 0.0;
+                        ui.add(
+                            egui::Button::image_and_text(
+                                Icon::Search.image(14.0, ui.visuals().text_color()),
+                                job,
+                            )
+                            .frame_when_inactive(false),
+                        )
+                    });
+                    if resp
+                        .inner
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Open Command Palette (Ctrl+K)")
                         .clicked()
                     {
                         self.palette_open = true;

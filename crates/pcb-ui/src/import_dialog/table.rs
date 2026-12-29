@@ -11,10 +11,12 @@ use pcb_ir::{
 };
 
 use crate::widgets::{
-    paint_scroll_bottom_fade, warning_amber, wheel_cycle_index, wheel_cycle_slice,
+    FONT_SIZE_BODY, paint_scroll_bottom_fade, secondary_text_color, warning_amber,
+    wheel_cycle_index, wheel_cycle_slice,
 };
 
 use super::format_popover::{FormatPopoverKind, default_format_for_kind};
+use super::helpers::compact_format_label;
 use super::{file_kind_label, secondary_label, source_badge};
 
 pub(super) struct TableActions {
@@ -95,6 +97,7 @@ pub(super) fn show_review_table(
             });
             ui.add_space(3.0);
 
+            let grid_clip = ui.clip_rect();
             egui::Grid::new("import_review_fab_grid")
                 .striped(true)
                 .spacing([8.0, 4.0])
@@ -144,19 +147,27 @@ pub(super) fn show_review_table(
                             info_panel_open && focused_file == Some(file.relative_path.as_str());
                         let is_advisor_hl = highlighted_rows.contains(&row_idx);
 
-                        // Order up/down chevrons within fabrication stackup
+                        // Order up/down chevrons within fabrication stackup (revealed on row hover or focus)
+                        let row_top = ui.cursor().top();
+                        let row_h_id = ui.scope_id().with(("fab_row_h", row_idx));
+                        let prev_row_h = ui.data(|d| d.get_temp::<f32>(row_h_id)).unwrap_or(22.0);
+                        let row_hovered = ui.ctx().pointer_hover_pos().is_some_and(|p| {
+                            grid_clip.contains(p)
+                                && p.y >= row_top - 2.0
+                                && p.y < row_top + prev_row_h + 2.0
+                        });
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             let can_up = pos_in_fab > 0;
                             let can_down = pos_in_fab + 1 < fab_indices.len();
-                            if order_arrow_button(ui, true, can_up)
+                            if order_arrow_button(ui, true, can_up, row_hovered)
                                 .on_hover_text("Move layer up in stackup")
                                 .clicked()
                                 && can_up
                             {
                                 pending_swap = Some((row_idx, fab_indices[pos_in_fab - 1]));
                             }
-                            if order_arrow_button(ui, false, can_down)
+                            if order_arrow_button(ui, false, can_down, row_hovered)
                                 .on_hover_text("Move layer down in stackup")
                                 .clicked()
                                 && can_down
@@ -175,7 +186,8 @@ pub(super) fn show_review_table(
                                 )
                                 .on_hover_text("Flagged by Import Advisor");
                             }
-                            let mut file_text = egui::RichText::new(&file.relative_path).monospace();
+                            let mut file_text =
+                                egui::RichText::new(&file.relative_path).size(FONT_SIZE_BODY);
                             if is_selected_in_info || is_advisor_hl {
                                 file_text = file_text.strong();
                             }
@@ -290,10 +302,6 @@ pub(super) fn show_review_table(
 
                         // Editable Polarity toggle with explicit File Polarity vs. Canvas Display tooltip (CAM-09)
                         let prev_pol = file.polarity;
-                        let label = match file.polarity {
-                            FilePolarity::Positive => "Positive",
-                            FilePolarity::Negative => "Negative",
-                        };
                         let display_mode = if matches!(file.role, LayerRole::SolderMask { .. })
                             || file.polarity == FilePolarity::Negative
                         {
@@ -309,11 +317,7 @@ pub(super) fn show_review_table(
                                 "File Polarity: Negative (material cleared)\nCanvas Display: {display_mode}\nClick to toggle."
                             ),
                         };
-                        if ui
-                            .add(egui::Button::new(label).min_size(egui::vec2(66.0, 20.0)))
-                            .on_hover_text(pol_tip)
-                            .clicked()
-                        {
+                        if polarity_toggle_button(ui, file.polarity, &pol_tip).clicked() {
                             file.polarity = match file.polarity {
                                 FilePolarity::Positive => FilePolarity::Negative,
                                 FilePolarity::Negative => FilePolarity::Positive,
@@ -323,7 +327,7 @@ pub(super) fn show_review_table(
                             file.detection_source = DetectionSource::UserOverride;
                         }
 
-                        // Unambiguous clickable Format cell (CAM-01)
+                        // Compact clickable Format cell (CAM-01); full zero-suppression prose in tooltip & side pane
                         let kind = if is_gerber {
                             FormatPopoverKind::Gerber
                         } else {
@@ -338,31 +342,36 @@ pub(super) fn show_review_table(
                             .effective_format()
                             .unwrap_or_else(|| default_format_for_kind(kind));
                         let is_ovr = file.format_override.is_some();
-                        let fmt_label = eff.unambiguous_label(dialect);
+                        let compact = compact_format_label(eff);
                         let text = if is_ovr {
-                            egui::RichText::new(format!("{fmt_label}*"))
-                                .monospace()
+                            egui::RichText::new(format!("{compact}*"))
+                                .size(FONT_SIZE_BODY)
                                 .strong()
                         } else {
-                            egui::RichText::new(fmt_label).monospace()
+                            egui::RichText::new(compact).size(FONT_SIZE_BODY)
                         };
+                        let full_label = eff.unambiguous_label(dialect);
                         let tip = if is_ovr {
                             let det = file
                                 .detected_format
                                 .map(|f| f.unambiguous_label(dialect))
                                 .unwrap_or_else(|| "Auto".into());
                             format!(
-                                "Override (detected: {det})\n{}\nClick to edit format in side pane.",
+                                "{full_label} (Override; detected: {det})\n{}\nClick to edit format in side pane.",
                                 eff.verbose_zero_mode(dialect)
                             )
                         } else {
                             format!(
-                                "{}\nClick to override coordinate format in side pane.",
+                                "{full_label}\n{}\nClick to override coordinate format in side pane.",
                                 eff.verbose_zero_mode(dialect)
                             )
                         };
                         if ui
-                            .add(egui::Label::new(text).sense(egui::Sense::click()))
+                            .add(
+                                egui::Label::new(text)
+                                    .wrap_mode(egui::TextWrapMode::Extend)
+                                    .sense(egui::Sense::click()),
+                            )
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(tip)
                             .clicked()
@@ -419,6 +428,8 @@ pub(super) fn show_review_table(
                         if let Some(detail) = &file.role_detail {
                             role_src_resp.on_hover_text(detail);
                         }
+                        let actual_row_h = (ui.min_rect().bottom() - row_top).max(18.0);
+                        ui.data_mut(|d| d.insert_temp(row_h_id, actual_row_h));
                         ui.end_row();
                     }
                 });
@@ -474,9 +485,12 @@ pub(super) fn show_review_table(
                                         .on_hover_text("Flagged by Import Advisor");
                                 }
                                 let mut file_text =
-                                    egui::RichText::new(&file.relative_path).monospace();
+                                    egui::RichText::new(&file.relative_path).size(FONT_SIZE_BODY);
                                 if is_selected_in_info || is_advisor_hl {
                                     file_text = file_text.strong();
+                                }
+                                if is_advisor_hl && !is_selected_in_info {
+                                    file_text = file_text.color(amber);
                                 }
                                 if ui
                                     .add(egui::Button::selectable(is_selected_in_info, file_text))
@@ -546,13 +560,17 @@ pub(super) fn show_review_table(
                                 let label = format!("{rev_label} · {u_str}");
                                 let text = if file.ipc356_units_override.is_some() {
                                     egui::RichText::new(format!("{label}*"))
-                                        .monospace()
+                                        .size(FONT_SIZE_BODY)
                                         .strong()
                                 } else {
-                                    egui::RichText::new(label).monospace()
+                                    egui::RichText::new(label).size(FONT_SIZE_BODY)
                                 };
                                 if ui
-                                    .add(egui::Label::new(text).sense(egui::Sense::click()))
+                                    .add(
+                                        egui::Label::new(text)
+                                            .wrap_mode(egui::TextWrapMode::Extend)
+                                            .sense(egui::Sense::click()),
+                                    )
                                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                                     .on_hover_text(
                                         "Click to toggle IPC-D-356 coordinate units (IN / MM)",
@@ -839,14 +857,137 @@ fn old_layer_dropdown_label(layer: &pcb_ir::Layer) -> String {
     format!("{} — {}", role_short_label(layer.role), base)
 }
 
+/// Lightweight polarity toggle: borderless text by default (`Positive`), subtle tint & border
+/// on hover or when `Negative`. Keeps fixed `min_size` so table columns stay aligned without a
+/// wall of stacked bordered buttons, with zero hover expansion.
+fn polarity_toggle_button(
+    ui: &mut egui::Ui,
+    polarity: FilePolarity,
+    tooltip: &str,
+) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
+    let is_negative = polarity == FilePolarity::Negative;
+    let label = match polarity {
+        FilePolarity::Positive => "Positive",
+        FilePolarity::Negative => "Negative",
+    };
+
+    let (base_fill, hover_fill, active_fill, base_stroke, hover_stroke, txt_col) = if is_negative {
+        let fill = if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+        };
+        let h_fill = if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 22)
+        };
+        let a_fill = if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 38)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 32)
+        };
+        let stroke = if dark {
+            egui::Stroke::new(
+                1.0,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 48),
+            )
+        } else {
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 48))
+        };
+        let h_stroke = if dark {
+            egui::Stroke::new(
+                1.0,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 84),
+            )
+        } else {
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 84))
+        };
+        (
+            fill,
+            h_fill,
+            a_fill,
+            stroke,
+            h_stroke,
+            ui.visuals().strong_text_color(),
+        )
+    } else {
+        let h_fill = if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 14)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 10)
+        };
+        let a_fill = if dark {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 24)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 18)
+        };
+        let h_stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+        (
+            egui::Color32::TRANSPARENT,
+            h_fill,
+            a_fill,
+            egui::Stroke::NONE,
+            h_stroke,
+            secondary_text_color(dark),
+        )
+    };
+
+    ui.scope(|ui| {
+        let hover_txt = ui.visuals().text_color();
+        let active_txt = ui.visuals().strong_text_color();
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.weak_bg_fill = base_fill;
+        w.inactive.bg_fill = base_fill;
+        w.inactive.bg_stroke = base_stroke;
+        w.inactive.fg_stroke = egui::Stroke::new(1.0, txt_col);
+        w.hovered.weak_bg_fill = hover_fill;
+        w.hovered.bg_fill = hover_fill;
+        w.hovered.bg_stroke = hover_stroke;
+        w.hovered.fg_stroke = egui::Stroke::new(1.0, hover_txt);
+        w.hovered.expansion = 0.0;
+        w.active.weak_bg_fill = active_fill;
+        w.active.bg_fill = active_fill;
+        w.active.bg_stroke = hover_stroke;
+        w.active.fg_stroke = egui::Stroke::new(1.0, active_txt);
+        w.active.expansion = 0.0;
+
+        let mut rt = egui::RichText::new(label).size(FONT_SIZE_BODY);
+        if is_negative {
+            rt = rt.strong();
+        }
+        ui.add(
+            egui::Button::new(rt)
+                .min_size(egui::vec2(66.0, 20.0))
+                .corner_radius(egui::CornerRadius::same(4)),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
+    })
+    .inner
+}
+
 /// Compact vector up/down chevron button (avoids Unicode arrows missing from egui's default font).
-fn order_arrow_button(ui: &mut egui::Ui, up: bool, enabled: bool) -> egui::Response {
+/// Always reserves its fixed `18×18` footprint so rows never jitter; paints chevrons only when
+/// the row is hovered or the button itself is hovered/focused/pressed.
+fn order_arrow_button(
+    ui: &mut egui::Ui,
+    up: bool,
+    enabled: bool,
+    row_hovered: bool,
+) -> egui::Response {
     ui.add_enabled_ui(enabled, |ui| {
         let size = egui::vec2(18.0, 18.0);
-        let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
-        if ui.is_rect_visible(rect) {
+        let (rect, mut resp) = ui.allocate_exact_size(size, egui::Sense::click());
+        if enabled {
+            resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        }
+        let show_visuals =
+            row_hovered || resp.hovered() || resp.has_focus() || resp.is_pointer_button_down_on();
+        if ui.is_rect_visible(rect) && show_visuals {
             let visuals = ui.style().interact(&resp);
-            if resp.hovered() || resp.is_pointer_button_down_on() {
+            if resp.hovered() || resp.has_focus() || resp.is_pointer_button_down_on() {
                 ui.painter().rect(
                     rect,
                     egui::CornerRadius::same(3),

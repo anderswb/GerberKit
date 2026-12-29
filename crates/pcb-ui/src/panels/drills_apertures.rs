@@ -564,7 +564,7 @@ pub fn show_drills_panel(
                             .add(
                                 egui::Button::selectable(
                                     selected,
-                                    RichText::new(tool_lbl).monospace(),
+                                    RichText::new(tool_lbl).size(crate::widgets::FONT_SIZE_BODY),
                                 )
                                 .wrap_mode(egui::TextWrapMode::Extend),
                             )
@@ -575,7 +575,8 @@ pub fn show_drills_panel(
                             .add(
                                 egui::Button::selectable(
                                     selected,
-                                    RichText::new(units.format_len(row.diameter_nm)).monospace(),
+                                    RichText::new(units.format_len(row.diameter_nm))
+                                        .size(crate::widgets::FONT_SIZE_BODY),
                                 )
                                 .wrap_mode(egui::TextWrapMode::Extend),
                             )
@@ -593,24 +594,42 @@ pub fn show_drills_panel(
 
                         if has_tol {
                             if let Some((pos, neg)) = row.tolerance {
-                                ui.monospace(format!(
-                                    "+{}/-{}",
-                                    units.format_val(pos),
-                                    units.format_val(neg.abs())
-                                ));
+                                ui.label(
+                                    RichText::new(format!(
+                                        "+{}/-{}",
+                                        units.format_val(pos),
+                                        units.format_val(neg.abs())
+                                    ))
+                                    .size(crate::widgets::FONT_SIZE_BODY),
+                                );
                             } else {
                                 ui.colored_label(sec_col, "—");
                             }
                         }
 
-                        ui.label(if row.plated { "PTH" } else { "NPTH" });
-                        ui.label(format_drill_span_label(row.span, stats.copper_count));
-                        ui.monospace(row.hits.to_string());
+                        ui.label(
+                            RichText::new(if row.plated { "PTH" } else { "NPTH" })
+                                .size(crate::widgets::FONT_SIZE_BODY),
+                        );
+                        ui.label(
+                            RichText::new(format_drill_span_label(row.span, stats.copper_count))
+                                .size(crate::widgets::FONT_SIZE_BODY),
+                        );
+                        ui.label(
+                            RichText::new(row.hits.to_string())
+                                .size(crate::widgets::FONT_SIZE_BODY),
+                        );
 
                         if has_slots {
-                            ui.monospace(row.slots.to_string());
+                            ui.label(
+                                RichText::new(row.slots.to_string())
+                                    .size(crate::widgets::FONT_SIZE_BODY),
+                            );
                             if row.slots > 0 {
-                                ui.monospace(units.format_len(row.total_slot_len_nm));
+                                ui.label(
+                                    RichText::new(units.format_len(row.total_slot_len_nm))
+                                        .size(crate::widgets::FONT_SIZE_BODY),
+                                );
                             } else {
                                 ui.colored_label(sec_col, "—");
                             }
@@ -621,10 +640,17 @@ pub fn show_drills_panel(
                                 let ratio = thick_nm as f64 / row.diameter_nm as f64;
                                 let txt = format!("{ratio:.1}:1");
                                 if ratio > 10.0 {
-                                    ui.colored_label(amber, RichText::new(txt).strong())
-                                        .on_hover_text("High drill aspect ratio (> 10:1)");
+                                    ui.colored_label(
+                                        amber,
+                                        RichText::new(txt)
+                                            .size(crate::widgets::FONT_SIZE_BODY)
+                                            .strong(),
+                                    )
+                                    .on_hover_text("High drill aspect ratio (> 10:1)");
                                 } else {
-                                    ui.monospace(txt);
+                                    ui.label(
+                                        RichText::new(txt).size(crate::widgets::FONT_SIZE_BODY),
+                                    );
                                 }
                             } else {
                                 ui.colored_label(sec_col, "—");
@@ -841,7 +867,8 @@ pub fn show_apertures_panel(
                                 .add(
                                     egui::Button::selectable(
                                         selected,
-                                        RichText::new(format!("D{}", row.d_code)).monospace(),
+                                        RichText::new(format!("D{}", row.d_code))
+                                            .size(crate::widgets::FONT_SIZE_BODY),
                                     )
                                     .wrap_mode(egui::TextWrapMode::Extend),
                                 )
@@ -857,11 +884,21 @@ pub fn show_apertures_panel(
                                 };
                                 *zoom_cursor = 0;
                             }
-                            ui.label(row.shape_kind);
-                            ui.monospace(size_desc);
-                            ui.label(&row.layer_name);
-                            ui.monospace(row.flashes.to_string());
-                            ui.monospace(row.draws.to_string());
+                            ui.label(
+                                RichText::new(row.shape_kind).size(crate::widgets::FONT_SIZE_BODY),
+                            );
+                            ui.label(RichText::new(size_desc).size(crate::widgets::FONT_SIZE_BODY));
+                            ui.label(
+                                RichText::new(&row.layer_name).size(crate::widgets::FONT_SIZE_BODY),
+                            );
+                            ui.label(
+                                RichText::new(row.flashes.to_string())
+                                    .size(crate::widgets::FONT_SIZE_BODY),
+                            );
+                            ui.label(
+                                RichText::new(row.draws.to_string())
+                                    .size(crate::widgets::FONT_SIZE_BODY),
+                            );
                             ui.end_row();
                         }
                     });

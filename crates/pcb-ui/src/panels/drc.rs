@@ -11,8 +11,8 @@ use crate::app::{DrcRunProgress, GerberKitApp};
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, tinted_icon_button};
 use crate::widgets::{
-    FONT_SIZE_BODY, FONT_SIZE_HEADER, FONT_SIZE_META, filter_chip, paint_scroll_bottom_fade,
-    primary_button, secondary_text_color, text_eyebrow, warning_amber,
+    FONT_SIZE_BODY, FONT_SIZE_HEADER, FONT_SIZE_META, paint_scroll_bottom_fade, primary_button,
+    secondary_text_color, tertiary_text_color, text_eyebrow, warning_amber,
 };
 
 /// Active filter and collapse state for the left `DRC` panel.
@@ -113,6 +113,82 @@ fn drc_severity_dot_color(sev: DrcSeverity, dark: bool) -> Color32 {
         (DrcSeverity::Info, true) => Color32::from_rgb(115, 185, 250),
         (DrcSeverity::Info, false) => Color32::from_rgb(37, 99, 235),
     }
+}
+
+/// Single calm segment inside the DRC severity filter bar: small painted status dot + neutral text,
+/// with a soft neutral highlight when active and zero hover/active size jump.
+fn drc_filter_segment(
+    ui: &mut egui::Ui,
+    active: bool,
+    dot_color: Color32,
+    label: &str,
+    tooltip: &str,
+) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
+    let text_col = if active {
+        ui.visuals().strong_text_color()
+    } else {
+        tertiary_text_color(dark)
+    };
+    let dot_col = if active {
+        dot_color
+    } else {
+        dot_color.gamma_multiply(0.45)
+    };
+    let font_id = egui::FontId::proportional(FONT_SIZE_BODY);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font_id, text_col);
+    let dot_r = 3.0;
+    let pad_x = 6.0;
+    let gap = 5.0;
+    let w = pad_x + dot_r * 2.0 + gap + galley.size().x + pad_x;
+    let h = 22.0_f32.max(galley.size().y + 4.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let (fill, stroke) = if active {
+            if dark {
+                let bg = if resp.hovered() {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 34)
+                } else {
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 22)
+                };
+                (bg, Stroke::NONE)
+            } else {
+                let bg = if resp.hovered() {
+                    Color32::from_rgb(248, 250, 252)
+                } else {
+                    Color32::WHITE
+                };
+                (
+                    bg,
+                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 26)),
+                )
+            }
+        } else if resp.hovered() {
+            (ui.visuals().widgets.hovered.weak_bg_fill, Stroke::NONE)
+        } else {
+            (Color32::TRANSPARENT, Stroke::NONE)
+        };
+        if fill != Color32::TRANSPARENT || stroke != Stroke::NONE {
+            ui.painter().rect(
+                rect,
+                CornerRadius::same(3),
+                fill,
+                stroke,
+                egui::StrokeKind::Inside,
+            );
+        }
+        let dot_center = egui::pos2(rect.left() + pad_x + dot_r, rect.center().y);
+        ui.painter().circle_filled(dot_center, dot_r, dot_col);
+        let text_pos = egui::pos2(
+            rect.left() + pad_x + dot_r * 2.0 + gap,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter().galley(text_pos, galley, text_col);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
 }
 
 fn drc_waived_colors(dark: bool) -> (Color32, Color32, Color32) {
@@ -298,7 +374,9 @@ pub(crate) fn show_drc_panel(
             });
 
             if ui
-                .small_button("Rules…")
+                .add(egui::Button::new(
+                    RichText::new("Rules…").size(FONT_SIZE_BODY),
+                ))
                 .on_hover_text("Configure DRC rules and presets")
                 .clicked()
             {
@@ -446,53 +524,77 @@ pub(crate) fn show_drc_panel(
         return action;
     }
 
-    // Severity filter chips (shared zero-jump chip widget)
+    // Calm segmented severity filter bar (painted colored dots + neutral highlight, zero size jump)
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-        if filter_chip(
-            ui,
-            filter.show_errors,
-            format!("Err {}", rep.error_count),
-            drc_severity_colors(DrcSeverity::Error, dark),
-            "Toggle Error violations",
-        )
-        .clicked()
-        {
-            filter.show_errors = !filter.show_errors;
-        }
-        if filter_chip(
-            ui,
-            filter.show_warnings,
-            format!("Warn {}", rep.warning_count),
-            drc_severity_colors(DrcSeverity::Warning, dark),
-            "Toggle Warning violations",
-        )
-        .clicked()
-        {
-            filter.show_warnings = !filter.show_warnings;
-        }
-        if filter_chip(
-            ui,
-            filter.show_info,
-            format!("Info {}", rep.info_count),
-            drc_severity_colors(DrcSeverity::Info, dark),
-            "Toggle Info violations",
-        )
-        .clicked()
-        {
-            filter.show_info = !filter.show_info;
-        }
-        if (rep.waived_count > 0 || waiver_entry_count > 0)
-            && filter_chip(
-                ui,
-                filter.show_waived,
-                format!("Waived {}", rep.waived_count),
-                drc_waived_colors(dark),
-                "Toggle waived findings",
-            )
-            .clicked()
-        {
-            filter.show_waived = !filter.show_waived;
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+        let seg_bar_fill = if dark {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 8)
+        } else {
+            Color32::from_rgba_unmultiplied(0, 0, 0, 6)
+        };
+        egui::Frame::NONE
+            .fill(seg_bar_fill)
+            .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+            .corner_radius(CornerRadius::same(5))
+            .inner_margin(Margin::same(2))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if drc_filter_segment(
+                        ui,
+                        filter.show_errors,
+                        drc_severity_dot_color(DrcSeverity::Error, dark),
+                        &format!("Err {}", rep.error_count),
+                        "Toggle Error violations",
+                    )
+                    .clicked()
+                    {
+                        filter.show_errors = !filter.show_errors;
+                    }
+                    if drc_filter_segment(
+                        ui,
+                        filter.show_warnings,
+                        drc_severity_dot_color(DrcSeverity::Warning, dark),
+                        &format!("Warn {}", rep.warning_count),
+                        "Toggle Warning violations",
+                    )
+                    .clicked()
+                    {
+                        filter.show_warnings = !filter.show_warnings;
+                    }
+                    if drc_filter_segment(
+                        ui,
+                        filter.show_info,
+                        drc_severity_dot_color(DrcSeverity::Info, dark),
+                        &format!("Info {}", rep.info_count),
+                        "Toggle Info violations",
+                    )
+                    .clicked()
+                    {
+                        filter.show_info = !filter.show_info;
+                    }
+                });
+            });
+
+        if rep.waived_count > 0 || waiver_entry_count > 0 {
+            egui::Frame::NONE
+                .fill(seg_bar_fill)
+                .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                .corner_radius(CornerRadius::same(5))
+                .inner_margin(Margin::same(2))
+                .show(ui, |ui| {
+                    if drc_filter_segment(
+                        ui,
+                        filter.show_waived,
+                        drc_waived_colors(dark).1,
+                        &format!("Waived {}", rep.waived_count),
+                        "Toggle waived findings",
+                    )
+                    .clicked()
+                    {
+                        filter.show_waived = !filter.show_waived;
+                    }
+                });
         }
     });
 
@@ -707,9 +809,13 @@ pub(crate) fn show_drc_panel(
                             .circle_filled(dot_center, 3.5, group_dot_col);
                         child.add_space(10.0);
 
-                        // Left-aligned rule label + right-aligned count badge + optional capped indicator
-                        let count_str = format!("{}", items.len());
-                        let right_reserve = if is_capped { 72.0 } else { 36.0 };
+                        // Left-aligned rule label + right-aligned count (quiet muted `500+` when capped)
+                        let count_str = if is_capped {
+                            format!("{}+", items.len())
+                        } else {
+                            format!("{}", items.len())
+                        };
+                        let right_reserve = if is_capped { 44.0 } else { 36.0 };
                         let label_w = (child.available_width() - right_reserve).max(40.0);
                         child.allocate_ui_with_layout(
                             egui::vec2(label_w, 18.0),
@@ -728,24 +834,25 @@ pub(crate) fn show_drc_panel(
                         );
                         child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.add_space(4.0);
-                            ui.label(
-                                RichText::new(count_str)
-                                    .size(FONT_SIZE_META)
-                                    .strong()
-                                    .color(sec_col),
-                            );
                             if is_capped {
                                 ui.label(
-                                    RichText::new("cap")
+                                    RichText::new(count_str)
                                         .size(FONT_SIZE_META)
-                                        .color(warning_amber(dark)),
+                                        .color(tertiary_text_color(dark)),
+                                );
+                            } else {
+                                ui.label(
+                                    RichText::new(count_str)
+                                        .size(FONT_SIZE_META)
+                                        .strong()
+                                        .color(sec_col),
                                 );
                             }
                         });
                     }
                     let hdr_tip = if is_capped {
                         format!(
-                            "{} · {} ({} shown — results capped)",
+                            "{} · {}\nCapped at {} findings for this rule",
                             rule_id.code(),
                             rule_id.label(),
                             items.len()

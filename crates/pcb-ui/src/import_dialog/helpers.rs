@@ -1,8 +1,69 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use pcb_diff::{StagedLinkCandidate, suggest_staged_links};
-use pcb_import::{DetectedFileKind, DetectionSource, ImportMode, ImportPlan};
+use pcb_import::{
+    AdvisorLevel, CoordinateFormat, DetectedFileKind, DetectionSource, FormatSource, ImportMode,
+    ImportPlan, Units,
+};
 use pcb_ir::{Board, LayerRole};
+
+/// Unified Advisor & review-gate counts so the side-pane tab badge, Advisor heading,
+/// and footer commit button never show contradictory numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ReviewCounts {
+    /// Advisor notes with [`AdvisorLevel::Attention`].
+    pub(super) attention_notes: usize,
+    /// Total advisor notes (Attention + Info).
+    pub(super) total_notes: usize,
+    /// Actionable items requiring review before import (`0` in Edit Loaded Board mode).
+    pub(super) review_items: usize,
+}
+
+pub(super) fn compute_review_counts(
+    plan: &ImportPlan,
+    confirmed_autofit: &HashSet<String>,
+    is_edit_mode: bool,
+) -> ReviewCounts {
+    let total_notes = plan.advisor_notes.len();
+    let attention_notes = plan
+        .advisor_notes
+        .iter()
+        .filter(|n| n.level == AdvisorLevel::Attention)
+        .count();
+    let unconfirmed_autofit = plan
+        .files
+        .iter()
+        .filter(|f| {
+            f.include
+                && matches!(
+                    f.effective_format_source(),
+                    Some(FormatSource::AutoBBox | FormatSource::PendingAutoBBox)
+                )
+                && !confirmed_autofit.contains(&f.relative_path)
+        })
+        .count();
+    let review_items = if is_edit_mode {
+        0
+    } else {
+        unconfirmed_autofit.max(attention_notes)
+    };
+    ReviewCounts {
+        attention_notes,
+        total_notes,
+        review_items,
+    }
+}
+
+/// Compact coordinate format label for dense table cells (e.g. `"MM 5:5"`, `"IN 2:4"`).
+/// Full zero-suppression explanation is shown in the cell tooltip and Format/Layer Info side panes.
+pub(super) fn compact_format_label(fmt: CoordinateFormat) -> String {
+    let u = match fmt.units {
+        Units::Millimeters => "MM",
+        Units::Inches => "IN",
+    };
+    format!("{u} {}:{}", fmt.integer_digits, fmt.decimal_digits)
+}
 
 /// Choose a sensible default [`ImportMode`] when a board is already loaded:
 /// - Full board packages (folder, `.zip`, `.gbrjob`, ≥ 2 copper layers, or ≥ 4 geometry files)

@@ -1,11 +1,11 @@
 use pcb_import::{
-    AdvisorLevel, DetectedFileKind, DetectionSource, FormatSource, ImportMode,
-    refresh_advisor_file_indices, sort_plan_by_stackup,
+    DetectedFileKind, DetectionSource, ImportMode, refresh_advisor_file_indices,
+    sort_plan_by_stackup,
 };
 use pcb_ir::{Board, LayerRole};
 
 use super::format_popover::FormatPopoverState;
-use super::helpers::{auto_link_staged_files, secondary_label};
+use super::helpers::{auto_link_staged_files, compute_review_counts, secondary_label};
 use super::side_pane::{SidePaneTab, show_side_pane};
 use super::{ImportDialogCommit, ImportDialogState, side_pane, table};
 use crate::widgets::{primary_button_sized, warning_amber};
@@ -256,6 +256,8 @@ impl ImportDialogState {
                                 (side_w - 20.0).max(200.0),
                                 (split_h - 16.0).max(120.0),
                             ));
+                            let pane_review_counts =
+                                compute_review_counts(plan, &self.confirmed_autofit, is_edit_mode);
                             side_actions = show_side_pane(
                                 ui,
                                 plan,
@@ -264,6 +266,7 @@ impl ImportDialogState {
                                 &mut self.focused_file,
                                 &mut self.format_popover,
                                 &mut self.info_copied,
+                                pane_review_counts,
                             );
                         });
                 },
@@ -312,28 +315,8 @@ impl ImportDialogState {
         }
 
         // Review-gate count: unconfirmed Auto-fit* drills + unresolved Attention advisor items (CAM-02, JR-07)
-        let unconfirmed_autofit_count = plan
-            .files
-            .iter()
-            .filter(|f| {
-                f.include
-                    && matches!(
-                        f.effective_format_source(),
-                        Some(FormatSource::AutoBBox | FormatSource::PendingAutoBBox)
-                    )
-                    && !self.confirmed_autofit.contains(&f.relative_path)
-            })
-            .count();
-        let attention_notes_count = plan
-            .advisor_notes
-            .iter()
-            .filter(|n| n.level == AdvisorLevel::Attention)
-            .count();
-        let review_count = if is_edit_mode {
-            0
-        } else {
-            unconfirmed_autofit_count.max(attention_notes_count)
-        };
+        let review_count =
+            compute_review_counts(plan, &self.confirmed_autofit, is_edit_mode).review_items;
 
         if self.review_confirm_open && review_count > 0 {
             let amber = warning_amber(ui.visuals().dark_mode);

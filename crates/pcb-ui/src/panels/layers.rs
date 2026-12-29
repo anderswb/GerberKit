@@ -182,6 +182,8 @@ pub fn show_layers_panel(
         });
     });
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 3.0;
+        ui.spacing_mut().button_padding = egui::vec2(4.0, 2.0);
         for (label, preset) in [
             ("Top", LayerPreset::Top),
             ("Bot", LayerPreset::Bottom),
@@ -192,7 +194,10 @@ pub fn show_layers_panel(
         ] {
             let enabled = layer_preset_available(board, layer_displays, preset);
             if ui
-                .add_enabled(enabled, egui::Button::new(label).small())
+                .add_enabled(
+                    enabled,
+                    egui::Button::new(RichText::new(label).size(FONT_SIZE_BODY)).small(),
+                )
                 .clicked()
             {
                 actions.push(LayerPanelAction::Preset(preset));
@@ -597,10 +602,16 @@ fn show_layer_row(
                 } else {
                     sec_col
                 };
+                let display_name = middle_truncate_to_width(
+                    ui,
+                    &layer.name,
+                    &egui::FontId::proportional(FONT_SIZE_BODY),
+                    ui.available_width(),
+                );
                 let name_resp = ui
                     .add(
                         egui::Label::new(
-                            RichText::new(&layer.name)
+                            RichText::new(display_name)
                                 .size(FONT_SIZE_BODY)
                                 .color(name_col),
                         )
@@ -661,6 +672,61 @@ fn show_layer_row(
     if *expanded {
         show_layer_detail_card(ui, layer, idx, disp, actions);
     }
+}
+
+/// Middle-truncate `text` to fit within `max_width` pixels, favoring the trailing portion
+/// (~2/3 tail, ~1/3 head) so sibling filenames with shared prefixes (e.g. `2306704-12_sm_top.txt`
+/// vs `2306704-12_th_top.txt`) stay distinguishable without hovering.
+fn middle_truncate_to_width(
+    ui: &egui::Ui,
+    text: &str,
+    font_id: &egui::FontId,
+    max_width: f32,
+) -> String {
+    if max_width <= 0.0 {
+        return text.to_owned();
+    }
+    let measure = |s: &str| {
+        ui.painter()
+            .layout_no_wrap(s.to_owned(), font_id.clone(), Color32::WHITE)
+            .size()
+            .x
+    };
+    if measure(text) <= max_width {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= 5 {
+        return text.to_owned();
+    }
+    let build = |keep: usize| -> String {
+        let tail = (keep * 2).div_ceil(3).max(1);
+        let head = keep.saturating_sub(tail);
+        let mut out = String::with_capacity(text.len());
+        for &c in &chars[..head] {
+            out.push(c);
+        }
+        out.push('…');
+        for &c in &chars[chars.len() - tail..] {
+            out.push(c);
+        }
+        out
+    };
+    let (mut lo, mut hi) = (2usize, chars.len() - 1);
+    let mut best = build(lo);
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        let cand = build(mid);
+        if measure(&cand) <= max_width {
+            best = cand;
+            lo = mid + 1;
+        } else if mid == 0 {
+            break;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    best
 }
 
 fn show_layer_detail_card(

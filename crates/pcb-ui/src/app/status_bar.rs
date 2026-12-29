@@ -9,6 +9,7 @@ use crate::config::{DisplayUnit, InputDeviceMode};
 use crate::icons::{Icon, icon_text_button};
 use crate::panels::show_preflight_status_pill;
 use crate::project::ProjectOriginMode;
+use crate::widgets::{FONT_SIZE_BODY, tertiary_text_color};
 
 use super::{GerberKitApp, RulerMode};
 
@@ -16,16 +17,27 @@ impl GerberKitApp {
     pub(super) fn show_status_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
+                let dark = ui.visuals().dark_mode;
+                let tert_col = tertiary_text_color(dark);
                 if self.board.is_some() {
                     let origin = self.active_origin_nm();
                     let rel_pt = pcb_ir::PointNm::new(
                         self.cursor_world_nm.x.saturating_sub(origin.x),
                         self.cursor_world_nm.y.saturating_sub(origin.y),
                     );
-                    ui.monospace(self.config.units.format_xy(rel_pt));
+                    ui.label(
+                        egui::RichText::new(self.config.units.format_xy(rel_pt))
+                            .size(FONT_SIZE_BODY),
+                    );
                 } else {
-                    ui.monospace("—");
+                    ui.label(
+                        egui::RichText::new("—")
+                            .size(FONT_SIZE_BODY)
+                            .color(tert_col),
+                    );
                 }
+
+                status_bar_divider(ui);
 
                 let origin_label = if self.picking_custom_datum {
                     "Origin: Click canvas..."
@@ -36,79 +48,92 @@ impl GerberKitApp {
                         ProjectOriginMode::UserDatum => "Origin: Custom Datum",
                     }
                 };
-                ui.menu_button(origin_label, |ui| {
-                    if ui
-                        .selectable_label(
-                            self.project_origin_mode == ProjectOriginMode::GerberZero
-                                && !self.picking_custom_datum,
-                            "Origin: Gerber (0,0)",
-                        )
-                        .clicked()
-                    {
-                        self.project_origin_mode = ProjectOriginMode::GerberZero;
-                        self.picking_custom_datum = false;
-                        self.mark_project_dirty();
-                        ui.close();
-                    }
-                    if ui
-                        .add_enabled(
-                            self.board.is_some(),
-                            egui::Button::selectable(
-                                self.project_origin_mode == ProjectOriginMode::BoardLowerLeft
-                                    && !self.picking_custom_datum,
-                                "Board Lower-Left",
-                            ),
-                        )
-                        .on_disabled_hover_text("Load a board to use Board Lower-Left origin")
-                        .clicked()
-                    {
-                        self.project_origin_mode = ProjectOriginMode::BoardLowerLeft;
-                        self.picking_custom_datum = false;
-                        self.mark_project_dirty();
-                        ui.close();
-                    }
-                    if ui
-                        .selectable_label(
-                            self.project_origin_mode == ProjectOriginMode::UserDatum
-                                && !self.picking_custom_datum,
-                            format!(
-                                "Custom Datum ({})",
-                                self.config.units.format_point(self.user_datum_nm)
-                            ),
-                        )
-                        .clicked()
-                    {
-                        self.project_origin_mode = ProjectOriginMode::UserDatum;
-                        self.picking_custom_datum = false;
-                        self.mark_project_dirty();
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui
-                        .add_enabled(
-                            self.board.is_some(),
-                            egui::Button::new("Set Datum on Canvas..."),
-                        )
-                        .on_disabled_hover_text("Load a board to pick a custom datum")
-                        .clicked()
-                    {
-                        self.picking_custom_datum = true;
-                        self.show_toast("Click anywhere on the canvas to set Custom Datum (Esc to cancel)");
-                        ui.close();
-                    }
-                })
-                .response
-                .on_hover_text("Coordinate origin datum for status-bar readout");
+                ui.scope(|ui| {
+                    apply_flat_status_segment_style(ui);
+                    ui.menu_button(
+                        egui::RichText::new(origin_label).size(FONT_SIZE_BODY),
+                        |ui| {
+                            if ui
+                                .selectable_label(
+                                    self.project_origin_mode == ProjectOriginMode::GerberZero
+                                        && !self.picking_custom_datum,
+                                    "Origin: Gerber (0,0)",
+                                )
+                                .clicked()
+                            {
+                                self.project_origin_mode = ProjectOriginMode::GerberZero;
+                                self.picking_custom_datum = false;
+                                self.mark_project_dirty();
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.board.is_some(),
+                                    egui::Button::selectable(
+                                        self.project_origin_mode
+                                            == ProjectOriginMode::BoardLowerLeft
+                                            && !self.picking_custom_datum,
+                                        "Board Lower-Left",
+                                    ),
+                                )
+                                .on_disabled_hover_text(
+                                    "Load a board to use Board Lower-Left origin",
+                                )
+                                .clicked()
+                            {
+                                self.project_origin_mode = ProjectOriginMode::BoardLowerLeft;
+                                self.picking_custom_datum = false;
+                                self.mark_project_dirty();
+                                ui.close();
+                            }
+                            if ui
+                                .selectable_label(
+                                    self.project_origin_mode == ProjectOriginMode::UserDatum
+                                        && !self.picking_custom_datum,
+                                    format!(
+                                        "Custom Datum ({})",
+                                        self.config.units.format_point(self.user_datum_nm)
+                                    ),
+                                )
+                                .clicked()
+                            {
+                                self.project_origin_mode = ProjectOriginMode::UserDatum;
+                                self.picking_custom_datum = false;
+                                self.mark_project_dirty();
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
+                                .add_enabled(
+                                    self.board.is_some(),
+                                    egui::Button::new("Set Datum on Canvas..."),
+                                )
+                                .on_disabled_hover_text("Load a board to pick a custom datum")
+                                .clicked()
+                            {
+                                self.picking_custom_datum = true;
+                                self.show_toast("Click anywhere on the canvas to set Custom Datum (Esc to cancel)");
+                                ui.close();
+                            }
+                        },
+                    )
+                    .response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text("Coordinate origin datum for status-bar readout");
+                });
 
-                ui.separator();
-                if ui
-                    .button(match self.config.units.primary {
-                        DisplayUnit::Mm => "Units: mm",
-                        DisplayUnit::Mil => "Units: mil",
-                        DisplayUnit::Inch => "Units: in",
-                    })
-                    .on_hover_text("Click to cycle display units (mm / mil / in)")
-                    .clicked()
+                status_bar_divider(ui);
+                let units_label = match self.config.units.primary {
+                    DisplayUnit::Mm => "Units: mm",
+                    DisplayUnit::Mil => "Units: mil",
+                    DisplayUnit::Inch => "Units: in",
+                };
+                if status_bar_flat_button(
+                    ui,
+                    units_label,
+                    "Click to cycle display units (mm / mil / in)",
+                )
+                .clicked()
                 {
                     self.config.units.primary = match self.config.units.primary {
                         DisplayUnit::Mm => DisplayUnit::Mil,
@@ -117,33 +142,47 @@ impl GerberKitApp {
                     };
                     let _ = self.config.save();
                 }
-                ui.separator();
-                if ui
-                    .button(match self.config.viewport.input_device {
-                        InputDeviceMode::Mouse => "Input: Mouse",
-                        InputDeviceMode::Trackpad => "Input: Trackpad",
-                    })
-                    .on_hover_text(
-                        "Click to switch between Mouse (scroll zooms) and Trackpad (2-finger scroll pans, pinch zooms)",
-                    )
-                    .clicked()
+                status_bar_divider(ui);
+                let input_label = match self.config.viewport.input_device {
+                    InputDeviceMode::Mouse => "Input: Mouse",
+                    InputDeviceMode::Trackpad => "Input: Trackpad",
+                };
+                if status_bar_flat_button(
+                    ui,
+                    input_label,
+                    "Click to switch between Mouse (scroll zooms) and Trackpad (2-finger scroll pans, pinch zooms)",
+                )
+                .clicked()
                 {
                     self.toggle_input_device();
                 }
-                ui.separator();
-                ui.label(match (self.render_mode, self.camera.flipped_x) {
-                    (RenderMode::CamXRay, false) => "TOP VIEW",
-                    (RenderMode::CamXRay, true) => "BOTTOM FLIPPED",
-                    (RenderMode::Realistic2D, false) => "TOP REALISTIC",
-                    (RenderMode::Realistic2D, true) => "BOTTOM REALISTIC",
-                    (RenderMode::Diff, false) => "TOP DIFF",
-                    (RenderMode::Diff, true) => "BOTTOM DIFF",
-                });
-                ui.separator();
+                status_bar_divider(ui);
+                ui.label(
+                    egui::RichText::new(match (self.render_mode, self.camera.flipped_x) {
+                        (RenderMode::CamXRay, false) => "TOP VIEW",
+                        (RenderMode::CamXRay, true) => "BOTTOM FLIPPED",
+                        (RenderMode::Realistic2D, false) => "TOP REALISTIC",
+                        (RenderMode::Realistic2D, true) => "BOTTOM REALISTIC",
+                        (RenderMode::Diff, false) => "TOP DIFF",
+                        (RenderMode::Diff, true) => "BOTTOM DIFF",
+                    })
+                    .size(FONT_SIZE_BODY),
+                );
+                status_bar_divider(ui);
                 if self.board.is_some() {
-                    ui.monospace(format!("{:.2} µm/px", self.camera.nm_per_pixel / 1000.0));
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{:.2} µm/px",
+                            self.camera.nm_per_pixel / 1000.0
+                        ))
+                        .size(FONT_SIZE_BODY),
+                    );
                 } else {
-                    ui.monospace("—");
+                    ui.label(
+                        egui::RichText::new("—")
+                            .size(FONT_SIZE_BODY)
+                            .color(tert_col),
+                    );
                 }
                 if self.ruler_mode != RulerMode::Off {
                     ui.separator();
@@ -187,16 +226,22 @@ impl GerberKitApp {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let count = self.warning_count();
-                    if icon_text_button(
-                        ui,
-                        Icon::TriangleAlert,
-                        13.0,
-                        format!("Parse Log ({count})"),
-                        self.diagnostics_open,
-                    )
-                    .on_hover_text("Toggle Parse Log drawer (Ctrl+J)")
-                    .clicked()
-                    {
+                    let parse_clicked = ui
+                        .scope(|ui| {
+                            apply_flat_status_segment_style(ui);
+                            icon_text_button(
+                                ui,
+                                Icon::TriangleAlert,
+                                13.0,
+                                egui::RichText::new(format!("Parse Log ({count})"))
+                                    .size(FONT_SIZE_BODY),
+                                self.diagnostics_open,
+                            )
+                            .on_hover_text("Toggle Parse Log drawer (Ctrl+J)")
+                            .clicked()
+                        })
+                        .inner;
+                    if parse_clicked {
                         self.diagnostics_open = !self.diagnostics_open;
                     }
                     let export_progress = self.export_status_pill();
@@ -394,6 +439,53 @@ impl GerberKitApp {
             });
         });
     }
+}
+
+/// Subtle `|` divider between flat status-bar segments.
+fn status_bar_divider(ui: &mut egui::Ui) {
+    let col = tertiary_text_color(ui.visuals().dark_mode);
+    ui.label(egui::RichText::new("|").size(FONT_SIZE_BODY).color(col));
+}
+
+/// Configure scoped widget visuals for a flat, borderless hoverable status-bar segment
+/// with zero hover/active size jump.
+fn apply_flat_status_segment_style(ui: &mut egui::Ui) {
+    let hover_bg = ui.visuals().widgets.hovered.weak_bg_fill;
+    let active_bg = ui.visuals().widgets.active.weak_bg_fill;
+    let w = &mut ui.style_mut().visuals.widgets;
+    w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    w.inactive.bg_fill = Color32::TRANSPARENT;
+    w.inactive.bg_stroke = egui::Stroke::NONE;
+    w.hovered.weak_bg_fill = hover_bg;
+    w.hovered.bg_fill = hover_bg;
+    w.hovered.bg_stroke = egui::Stroke::NONE;
+    w.hovered.expansion = 0.0;
+    w.active.weak_bg_fill = active_bg;
+    w.active.bg_fill = active_bg;
+    w.active.bg_stroke = egui::Stroke::NONE;
+    w.active.expansion = 0.0;
+    w.open.weak_bg_fill = hover_bg;
+    w.open.bg_fill = hover_bg;
+    w.open.bg_stroke = egui::Stroke::NONE;
+    w.open.expansion = 0.0;
+}
+
+/// Flat hoverable status-bar button (no bordered pill frame, subtle hover tint, zero size jump).
+fn status_bar_flat_button(ui: &mut egui::Ui, label: &str, tooltip: &str) -> egui::Response {
+    ui.scope(|ui| {
+        apply_flat_status_segment_style(ui);
+        ui.add(
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .size(FONT_SIZE_BODY)
+                    .color(ui.visuals().text_color()),
+            )
+            .corner_radius(egui::CornerRadius::same(3)),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
+    })
+    .inner
 }
 
 /// Flat status-bar DRC indicator: small painted colored status dot + calm text,

@@ -9,11 +9,11 @@ use egui::{
 use crate::icons::Icon;
 
 /// Inspector hero card titles and tool window headings.
-pub const FONT_SIZE_HERO: f32 = 15.0;
-/// Tier 1 — Panel headers, primary prose, and Inspector key-value rows (matches `egui` default `Body`).
-pub const FONT_SIZE_HEADER: f32 = 12.5;
-/// Tier 2 — Compact sidebar rows, rule-group headers, filter chips, status-bar pills, and compact controls.
-pub const FONT_SIZE_BODY: f32 = 11.5;
+pub const FONT_SIZE_HERO: f32 = 14.5;
+/// Tier 2 — Panel headers, primary prose, and Inspector key-value rows (unified with [`FONT_SIZE_BODY`] in the 3-tier scale).
+pub const FONT_SIZE_HEADER: f32 = 12.0;
+/// Tier 2 — Primary body prose, compact sidebar rows, rule-group headers, filter segments, and status-bar controls.
+pub const FONT_SIZE_BODY: f32 = 12.0;
 /// Tier 3 — Uppercase section eyebrows, secondary row metadata/measurements, counts, and compact pills.
 pub const FONT_SIZE_META: f32 = 10.5;
 
@@ -478,6 +478,18 @@ pub fn secondary_text_color(dark_mode: bool) -> Color32 {
         Color32::from_rgb(195, 200, 210)
     } else {
         Color32::from_rgb(65, 70, 80)
+    }
+}
+
+/// Muted structural chrome color (`—`, `·`, `|` dividers, inactive metadata chrome, muted `500+` cap text).
+///
+/// Clearly softer than [`secondary_text_color`] while remaining WCAG-legible (never as faint as `ui.weak`).
+#[inline]
+pub fn tertiary_text_color(dark_mode: bool) -> Color32 {
+    if dark_mode {
+        Color32::from_rgb(142, 150, 162)
+    } else {
+        Color32::from_rgb(108, 114, 124)
     }
 }
 

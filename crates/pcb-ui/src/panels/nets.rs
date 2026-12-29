@@ -213,15 +213,32 @@ fn show_physical_nets(
     search_box(ui, &mut state.search, "Filter physical nets...");
     ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::All, "All");
-        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::Named, "Named");
-        ui.selectable_value(&mut state.filter, PhysicalNetsFilter::Unnamed, "Unnamed")
-            .on_hover_text("Show copper nets without a resolved net name (Net #1, Net #2, ...)");
-        ui.selectable_value(
-            &mut state.filter,
-            PhysicalNetsFilter::MultiLayer,
-            "Multi-Layer",
-        );
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let opts = [
+            (PhysicalNetsFilter::All, "All", None),
+            (PhysicalNetsFilter::Named, "Named", None),
+            (
+                PhysicalNetsFilter::Unnamed,
+                "Unnamed",
+                Some("Show copper nets without a resolved net name (Net #1, Net #2, ...)"),
+            ),
+            (PhysicalNetsFilter::MultiLayer, "Multi-Layer", None),
+        ];
+        for (val, lbl, tip) in opts {
+            let active = state.filter == val;
+            let resp = ui.selectable_label(
+                active,
+                egui::RichText::new(lbl).size(crate::widgets::FONT_SIZE_BODY),
+            );
+            let resp = if let Some(t) = tip {
+                resp.on_hover_text(t)
+            } else {
+                resp
+            };
+            if resp.clicked() {
+                state.filter = val;
+            }
+        }
     });
     ui.separator();
 
@@ -254,62 +271,82 @@ fn show_physical_nets(
     let row_height = ui.spacing().interact_size.y;
     egui::ScrollArea::vertical()
         .id_salt("physical_nets_scroll")
+        .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show_rows(ui, row_height, matching.len(), |ui, range| {
+            let badge_col = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
             for &idx in &matching[range] {
                 let net = &nl.nets[idx];
                 let id = net.id;
                 let is_sel = input.highlighted == Some(id);
-                ui.horizontal(|ui| {
-                    let resp = ui
-                        .selectable_label(is_sel, physical_net_name(nl, idx))
-                        .on_hover_text("Click to highlight · double-click to zoom");
-                    if resp.double_clicked() {
-                        action = Some(NetsPanelAction::FitPhysicalNet(id));
-                    } else if resp.clicked() {
-                        action = Some(if is_sel {
-                            NetsPanelAction::ClearPhysicalNet
-                        } else {
-                            NetsPanelAction::HighlightPhysicalNet(id)
-                        });
-                    }
-                    let badge_col = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
-                    let routed_count = if net.routed_layers.is_empty() {
-                        net.copper_layers.len()
-                    } else {
-                        net.routed_layers.len()
-                    };
-                    let via_pad_only = net.copper_layers.len().saturating_sub(routed_count);
-                    let tip = if via_pad_only > 0 {
-                        format!(
-                            "{routed_count} routed layers (+{via_pad_only} via-pad only), {} islands, {} vias/drills",
-                            net.island_indices.len(),
-                            net.bridge_indices.len()
-                        )
-                    } else {
-                        format!(
-                            "{routed_count} copper layers, {} islands, {} vias/drills",
-                            net.island_indices.len(),
-                            net.bridge_indices.len()
-                        )
-                    };
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "({routed_count}L/{}v)",
-                            net.bridge_indices.len()
-                        ))
-                        .size(crate::widgets::FONT_SIZE_META)
-                        .color(badge_col),
+                let routed_count = if net.routed_layers.is_empty() {
+                    net.copper_layers.len()
+                } else {
+                    net.routed_layers.len()
+                };
+                let via_pad_only = net.copper_layers.len().saturating_sub(routed_count);
+                let tip = if via_pad_only > 0 {
+                    format!(
+                        "{routed_count} routed layers (+{via_pad_only} via-pad only), {} islands, {} vias/drills",
+                        net.island_indices.len(),
+                        net.bridge_indices.len()
                     )
-                    .on_hover_text(tip);
-                    if is_sel
-                        && ui
-                            .add_enabled(net.bbox.is_some(), egui::Button::new("Fit").small())
-                            .on_hover_text("Zoom viewport to fit this net")
-                            .clicked()
-                    {
-                        action = Some(NetsPanelAction::FitPhysicalNet(id));
-                    }
+                } else {
+                    format!(
+                        "{routed_count} copper layers, {} islands, {} vias/drills",
+                        net.island_indices.len(),
+                        net.bridge_indices.len()
+                    )
+                };
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if is_sel
+                            && ui
+                                .add_enabled(
+                                    net.bbox.is_some(),
+                                    egui::Button::new(
+                                        egui::RichText::new("Fit")
+                                            .size(crate::widgets::FONT_SIZE_META),
+                                    )
+                                    .small(),
+                                )
+                                .on_hover_text("Zoom viewport to fit this net")
+                                .clicked()
+                        {
+                            action = Some(NetsPanelAction::FitPhysicalNet(id));
+                        }
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{routed_count}L/{}v",
+                                net.bridge_indices.len()
+                            ))
+                            .size(crate::widgets::FONT_SIZE_META)
+                            .color(badge_col),
+                        )
+                        .on_hover_text(tip);
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            let resp = ui
+                                .add(
+                                    egui::Button::selectable(
+                                        is_sel,
+                                        egui::RichText::new(physical_net_name(nl, idx))
+                                            .size(crate::widgets::FONT_SIZE_BODY),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_text("Click to highlight · double-click to zoom");
+                            if resp.double_clicked() {
+                                action = Some(NetsPanelAction::FitPhysicalNet(id));
+                            } else if resp.clicked() {
+                                action = Some(if is_sel {
+                                    NetsPanelAction::ClearPhysicalNet
+                                } else {
+                                    NetsPanelAction::HighlightPhysicalNet(id)
+                                });
+                            }
+                        });
+                    });
                 });
             }
         });
@@ -369,12 +406,33 @@ fn show_logical_nets(
     search_box(ui, search_query, "Filter nets or RefDes...");
     ui.add_space(3.0);
     ui.horizontal_wrapped(|ui| {
-        ui.selectable_value(filter, NetsPanelFilter::All, "All");
-        ui.selectable_value(filter, NetsPanelFilter::Named, "Named");
-        ui.selectable_value(filter, NetsPanelFilter::Unnamed, "Unnamed")
-            .on_hover_text("Show auto-generated EDA net names (e.g. N123, Net-(...))");
-        ui.selectable_value(filter, NetsPanelFilter::Unconnected, "N/C");
-        ui.selectable_value(filter, NetsPanelFilter::Tooling, "Tooling");
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let opts = [
+            (NetsPanelFilter::All, "All", None),
+            (NetsPanelFilter::Named, "Named", None),
+            (
+                NetsPanelFilter::Unnamed,
+                "Unnamed",
+                Some("Show auto-generated EDA net names (e.g. N123, Net-(...))"),
+            ),
+            (NetsPanelFilter::Unconnected, "N/C", None),
+            (NetsPanelFilter::Tooling, "Tooling", None),
+        ];
+        for (val, lbl, tip) in opts {
+            let active = *filter == val;
+            let resp = ui.selectable_label(
+                active,
+                egui::RichText::new(lbl).size(crate::widgets::FONT_SIZE_BODY),
+            );
+            let resp = if let Some(t) = tip {
+                resp.on_hover_text(t)
+            } else {
+                resp
+            };
+            if resp.clicked() {
+                *filter = val;
+            }
+        }
     });
     ui.separator();
 
@@ -420,8 +478,10 @@ fn show_logical_nets(
         .collect();
 
     egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
+            let badge_col = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
             for &net_idx in matching_nets.iter().take(400) {
                 let net = &nl.nets[net_idx as usize];
                 let name = board.interner.resolve(net.name).unwrap_or("?");
@@ -439,43 +499,61 @@ fn show_logical_nets(
                         if pins == 1 { "pin" } else { "pins" },
                         if vias == 1 { "via" } else { "vias" },
                     );
-                    if ui.selectable_label(is_sel, name).clicked() {
-                        action = Some(if is_sel {
-                            NetsPanelAction::ClearNet
-                        } else {
-                            NetsPanelAction::SelectNet(net_idx)
-                        });
-                    }
-                    let badge_col = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
-                    if ui
-                        .add(
-                            egui::Label::new(
-                                egui::RichText::new(format!("({pins}p/{vias}v)"))
-                                    .size(crate::widgets::FONT_SIZE_META)
-                                    .color(badge_col),
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if is_sel
+                            && ui
+                                .add_enabled(
+                                    !net.padstack_indices.is_empty(),
+                                    egui::Button::new(
+                                        egui::RichText::new("Fit")
+                                            .size(crate::widgets::FONT_SIZE_META),
+                                    )
+                                    .small(),
+                                )
+                                .on_hover_text("Zoom viewport to fit all nodes on this net")
+                                .clicked()
+                        {
+                            action = Some(NetsPanelAction::FitNet(net_idx));
+                        }
+                        if ui
+                            .add(
+                                egui::Label::new(
+                                    egui::RichText::new(format!("{pins}p/{vias}v"))
+                                        .size(crate::widgets::FONT_SIZE_META)
+                                        .color(badge_col),
+                                )
+                                .sense(egui::Sense::click()),
                             )
-                            .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text(count_tip)
-                        .clicked()
-                    {
-                        action = Some(if is_sel {
-                            NetsPanelAction::ClearNet
-                        } else {
-                            NetsPanelAction::SelectNet(net_idx)
-                        });
-                    }
-                    if is_sel
-                        && ui
-                            .add_enabled(
-                                !net.padstack_indices.is_empty(),
-                                egui::Button::new("Fit").small(),
-                            )
-                            .on_hover_text("Zoom viewport to fit all nodes on this net")
+                            .on_hover_text(count_tip)
                             .clicked()
-                    {
-                        action = Some(NetsPanelAction::FitNet(net_idx));
-                    }
+                        {
+                            action = Some(if is_sel {
+                                NetsPanelAction::ClearNet
+                            } else {
+                                NetsPanelAction::SelectNet(net_idx)
+                            });
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            if ui
+                                .add(
+                                    egui::Button::selectable(
+                                        is_sel,
+                                        egui::RichText::new(name)
+                                            .size(crate::widgets::FONT_SIZE_BODY),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                action = Some(if is_sel {
+                                    NetsPanelAction::ClearNet
+                                } else {
+                                    NetsPanelAction::SelectNet(net_idx)
+                                });
+                            }
+                        });
+                    });
                 });
 
                 // Expand pins/vias for the selected net
@@ -533,7 +611,7 @@ fn show_logical_nets(
                                 // Right-aligned coordinates in active display unit
                                 let cg = ui.painter().layout_no_wrap(
                                     coords_str,
-                                    egui::FontId::monospace(crate::widgets::FONT_SIZE_META),
+                                    egui::FontId::proportional(crate::widgets::FONT_SIZE_META),
                                     muted,
                                 );
                                 let cx = inner.right() - cg.size().x;
