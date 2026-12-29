@@ -417,6 +417,29 @@ pub(super) fn show_preflight_finding_inspector(
                                         );
                                     }
                                 }
+                                PreflightQuickAction::AutoAlignDrillLayer { layer_idx } => {
+                                    if ui
+                                        .small_button("Auto-Align Drills")
+                                        .on_hover_text(
+                                            "Translate this drill layer (and any PTH/NPTH sibling) to match copper pads",
+                                        )
+                                        .clicked()
+                                    {
+                                        *action =
+                                            Some(InspectorAction::AutoAlignDrillLayer(*layer_idx));
+                                    }
+                                    if ui
+                                        .small_button("Format…")
+                                        .on_hover_text(
+                                            "Open docked Drill Format editor to adjust units/digits",
+                                        )
+                                        .clicked()
+                                    {
+                                        *action = Some(
+                                            InspectorAction::OpenExcellonFormatOverride(*layer_idx),
+                                        );
+                                    }
+                                }
                                 PreflightQuickAction::OpenDefineOutline => {
                                     let lbl = if finding.rule_id
                                         == PreflightRuleId::PF024GuessedOutline

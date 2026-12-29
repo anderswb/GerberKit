@@ -2,7 +2,11 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
-use pcb_geom::{LayerSpatialIndex, RENDER_ARC_TOL_NM, linearize_contour, ring_signed_area2_i128};
+use pcb_geom::{
+    CopperPadIndex, DEFAULT_DRILL_ALIGN_TOL_NM, LayerSpatialIndex, RENDER_ARC_TOL_NM,
+    auto_align_drill_hits_with_index, collect_drill_hit_centers, linearize_contour,
+    ring_signed_area2_i128,
+};
 use pcb_ir::{
     BBoxNm, Board, BoardProfile, CopperSide, FilePolarity, Layer, LayerRole, MM_NM, PointNm,
     Polarity, PrimitiveKind, ProfileSource, Side, WarningCategory, WarningSeverity,
@@ -150,6 +154,16 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
         && (ref_bbox.width() > 0 || ref_bbox.height() > 0)
     {
         let expanded = ref_bbox.expand_by(PROFILE_MARGIN_NM);
+        let has_any_drill = board
+            .layers
+            .iter()
+            .any(|l| matches!(l.role, LayerRole::Drill { .. }) && !l.primitives.is_empty());
+        let pad_index = if has_any_drill {
+            CopperPadIndex::from_board(board)
+        } else {
+            CopperPadIndex::default()
+        };
+
         for (li, layer) in board.layers.iter().enumerate() {
             if !matches!(layer.role, LayerRole::Drill { .. }) || layer.primitives.is_empty() {
                 continue;
@@ -186,18 +200,17 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                 && db.width() * 10 < ref_bbox.width()
                 && db.height() * 10 < ref_bbox.height();
 
-            if disjoint || oversized || undersized {
-                let reason = if disjoint {
-                    "Drill extents do not overlap the board envelope (offset or wrong units/format)."
-                } else if oversized {
+            let default_action = if has_nc_drill_prims {
+                PreflightQuickAction::OpenExcellonFormatOverride { layer_idx: li }
+            } else {
+                PreflightQuickAction::FocusLayer { layer_idx: li }
+            };
+
+            if oversized || undersized {
+                let reason = if oversized {
                     "Drill extents exceed 2.5x the board envelope (likely mm/inch or missing-decimal scale mismatch)."
                 } else {
                     "Drill extents span less than 0.1x of the board envelope across 10+ hits (likely wrong int:dec or LZ/TZ format)."
-                };
-                let quick_action = if has_nc_drill_prims {
-                    PreflightQuickAction::OpenExcellonFormatOverride { layer_idx: li }
-                } else {
-                    PreflightQuickAction::FocusLayer { layer_idx: li }
                 };
                 findings.push(PreflightFinding {
                     rule_id: PreflightRuleId::PF003DrillRegistrationMismatch,
@@ -209,7 +222,109 @@ pub fn run_preflight(board: &Board, spatial_indices: &[LayerSpatialIndex]) -> Pr
                     location_nm: Some(db.center()),
                     affected_features: Vec::new(),
                     physical_nets: Vec::new(),
+                    quick_action: Some(default_action),
+                });
+                continue;
+            }
+
+            let plated_hits = if pad_index.len() >= 3 {
+                collect_drill_hit_centers(&[layer], true)
+            } else {
+                Vec::new()
+            };
+
+            if disjoint {
+                // For disjoint drill layers, check whether a pure translation aligns hits to pads.
+                let align_res = if pad_index.len() >= 3 {
+                    let probe_hits = if plated_hits.len() >= 3 {
+                        plated_hits
+                    } else if !layer.source_filename.is_empty() {
+                        // Split NPTH sibling: probe with sibling PTH hits from the same drill file.
+                        let siblings: Vec<&Layer> = board
+                            .layers
+                            .iter()
+                            .filter(|l| {
+                                matches!(l.role, LayerRole::Drill { .. })
+                                    && l.source_filename == layer.source_filename
+                            })
+                            .collect();
+                        let sib_plated = collect_drill_hit_centers(&siblings, true);
+                        if sib_plated.len() >= 3 {
+                            sib_plated
+                        } else {
+                            collect_drill_hit_centers(&[layer], false)
+                        }
+                    } else {
+                        collect_drill_hit_centers(&[layer], false)
+                    };
+                    auto_align_drill_hits_with_index(
+                        &probe_hits,
+                        &pad_index,
+                        DEFAULT_DRILL_ALIGN_TOL_NM,
+                    )
+                } else {
+                    None
+                };
+
+                let (detail, quick_action) = if let Some(align) = align_res {
+                    let dx_mm = align.delta_nm.x as f64 / MM_NM as f64;
+                    let dy_mm = align.delta_nm.y as f64 / MM_NM as f64;
+                    (
+                        format!(
+                            "Drill holes are offset from copper pads by ({dx_mm:+.2}, {dy_mm:+.2}) mm — {}/{} hits align cleanly (origin offset, not a scale mismatch).",
+                            align.matched_hits, align.total_hits
+                        ),
+                        PreflightQuickAction::AutoAlignDrillLayer { layer_idx: li },
+                    )
+                } else {
+                    (
+                        "Drill extents do not overlap the board envelope (offset or wrong units/format)."
+                            .into(),
+                        default_action,
+                    )
+                };
+
+                findings.push(PreflightFinding {
+                    rule_id: PreflightRuleId::PF003DrillRegistrationMismatch,
+                    severity: PreflightSeverity::Error,
+                    title: format!("Drill registration mismatch ({})", layer.name),
+                    detail,
+                    layer_idx: Some(li),
+                    file: Some(layer.source_filename.clone()),
+                    location_nm: Some(db.center()),
+                    affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
                     quick_action: Some(quick_action),
+                });
+            } else if plated_hits.len() >= 3
+                && pad_index.len() >= 3
+                && let Some(align) = auto_align_drill_hits_with_index(
+                    &plated_hits,
+                    &pad_index,
+                    DEFAULT_DRILL_ALIGN_TOL_NM,
+                )
+                && align.before_matched_hits.saturating_mul(5) < align.total_hits
+                && align.confidence >= 0.60
+            {
+                let dx_mm = align.delta_nm.x as f64 / MM_NM as f64;
+                let dy_mm = align.delta_nm.y as f64 / MM_NM as f64;
+                findings.push(PreflightFinding {
+                    rule_id: PreflightRuleId::PF003DrillRegistrationMismatch,
+                    severity: PreflightSeverity::Error,
+                    title: format!("Drill registration mismatch ({})", layer.name),
+                    detail: format!(
+                        "Only {}/{} plated drill hits land on copper pads; shifting by ({dx_mm:+.2}, {dy_mm:+.2}) mm aligns {}/{} hits (origin offset, not a scale mismatch).",
+                        align.before_matched_hits,
+                        align.total_hits,
+                        align.matched_hits,
+                        align.total_hits,
+                    ),
+                    layer_idx: Some(li),
+                    file: Some(layer.source_filename.clone()),
+                    location_nm: Some(db.center()),
+                    affected_features: Vec::new(),
+                    physical_nets: Vec::new(),
+                    quick_action: Some(PreflightQuickAction::AutoAlignDrillLayer { layer_idx: li }),
                 });
             }
         }

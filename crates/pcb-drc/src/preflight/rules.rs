@@ -228,7 +228,7 @@ impl PreflightRuleId {
                 "An open outline can confuse CAM routing tools and trigger an engineering hold at the fab house."
             }
             Self::PF003DrillRegistrationMismatch => {
-                "A fab house would drill holes in the wrong places or at the wrong scale — usually fixed by adjusting drill units or decimal digits."
+                "A fab house would drill holes in the wrong places or at the wrong scale — fix by auto-aligning the drill origin or adjusting drill units and decimal digits."
             }
             Self::PF004LayerExtentsOutsideProfile => {
                 "Features outside the outline may indicate a layer offset error or stray fab notes mixed onto a copper/mask layer."
@@ -302,6 +302,8 @@ impl PreflightRuleId {
 pub enum PreflightQuickAction {
     /// Open the Stackup & Formats editor with the Drill Format popover scoped to `layer_idx`.
     OpenExcellonFormatOverride { layer_idx: usize },
+    /// Automatically translate drill layer `layer_idx` (and any PTH/NPTH sibling) to match copper pads.
+    AutoAlignDrillLayer { layer_idx: usize },
     /// Expand and focus `layer_idx` in the Layers panel.
     FocusLayer { layer_idx: usize },
     /// Open the interactive Define Board Outline tool.

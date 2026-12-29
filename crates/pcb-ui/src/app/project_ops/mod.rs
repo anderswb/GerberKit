@@ -38,6 +38,7 @@ pub(super) struct CompletedProjectLoad {
     pub netlist_index: Option<NetlistSpatialIndex>,
     pub preflight_report: pcb_drc::PreflightReport,
     pub resolved_paths: Vec<Option<PathBuf>>,
+    pub base_snapshots: HashMap<pcb_ir::LayerId, Layer>,
     pub missing_files: Vec<MissingProjectFile>,
     pub changed_files: Vec<ChangedProjectFile>,
     pub loaded_diff: Option<LoadedDiffSession>,

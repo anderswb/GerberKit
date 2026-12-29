@@ -739,4 +739,106 @@ impl GerberKitApp {
             }
         }
     }
+
+    /// Pick the default drill layer target for menu actions: active layer if it is a drill layer,
+    /// otherwise the first plated drill layer, otherwise the first drill layer on the board.
+    pub(in crate::app) fn default_drill_layer_idx(&self) -> Option<usize> {
+        let board = self.board.as_deref()?;
+        self.active_layer_idx
+            .filter(|&i| {
+                board
+                    .layers
+                    .get(i)
+                    .is_some_and(|l| matches!(l.role, LayerRole::Drill { .. }))
+            })
+            .or_else(|| {
+                board
+                    .layers
+                    .iter()
+                    .position(|l| matches!(l.role, LayerRole::Drill { plated: true, .. }))
+            })
+            .or_else(|| {
+                board
+                    .layers
+                    .iter()
+                    .position(|l| matches!(l.role, LayerRole::Drill { .. }))
+            })
+    }
+
+    /// Automatically translate a drill layer (and any PTH/NPTH sibling split from the same
+    /// source file) so its drill hits align with flashed copper pads.
+    pub(in crate::app) fn auto_align_drill_layer(&mut self, layer_idx: usize) {
+        if self.two_object_align.active {
+            self.handle_two_object_align_action(TwoObjectAlignAction::Cancel);
+        }
+        let Some(board_arc) = self.board.as_ref() else {
+            return;
+        };
+        let Some(target) = board_arc.layers.get(layer_idx) else {
+            return;
+        };
+        if !matches!(target.role, LayerRole::Drill { .. }) {
+            self.show_toast("Auto-Align Drill requires a drill layer");
+            return;
+        }
+
+        // Pair sibling layers split from the same source drill file (e.g. PTH + NPTH).
+        let source_file = target.source_filename.clone();
+        let target_name = target.name.clone();
+        let sibling_indices: Vec<usize> = if !source_file.is_empty() {
+            board_arc
+                .layers
+                .iter()
+                .enumerate()
+                .filter_map(|(i, l)| {
+                    (matches!(l.role, LayerRole::Drill { .. }) && l.source_filename == source_file)
+                        .then_some(i)
+                })
+                .collect()
+        } else {
+            vec![layer_idx]
+        };
+
+        let Some(res) = pcb_geom::auto_align_drill_to_copper(board_arc, &sibling_indices) else {
+            self.show_toast(
+                "No confident drill-to-copper offset found (layer may already be aligned or have a scale mismatch)",
+            );
+            return;
+        };
+
+        for &idx in &sibling_indices {
+            let mut tf = self
+                .board
+                .as_ref()
+                .and_then(|b| b.layers.get(idx))
+                .map(|l| l.transform)
+                .unwrap_or_default();
+            tf.translate_nm = PointNm::new(
+                tf.translate_nm.x.saturating_add(res.delta_nm.x),
+                tf.translate_nm.y.saturating_add(res.delta_nm.y),
+            );
+            self.bake_transform_for_layer(idx, tf);
+        }
+
+        if let Some(board_ref) = self.board.as_deref() {
+            self.preflight_report = Some(pcb_drc::run_preflight(board_ref, &self.spatial_indices));
+        }
+        self.mark_drc_stale();
+        self.mark_project_dirty();
+
+        let delta_str = self.config.units.format_point(res.delta_nm);
+        if sibling_indices.len() > 1 {
+            self.show_toast(format!(
+                "Auto-aligned {} drill layers by {delta_str} ({}/{} hits matched)",
+                sibling_indices.len(),
+                res.matched_hits,
+                res.total_hits
+            ));
+        } else {
+            self.show_toast(format!(
+                "Auto-aligned '{target_name}' by {delta_str} ({}/{} hits matched)",
+                res.matched_hits, res.total_hits
+            ));
+        }
+    }
 }

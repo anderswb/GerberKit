@@ -121,6 +121,9 @@ pub(crate) enum PreflightUiAction {
     OpenExcellonFormatOverride {
         layer_idx: usize,
     },
+    AutoAlignDrillLayer {
+        layer_idx: usize,
+    },
     FocusLayer {
         layer_idx: usize,
     },
@@ -1131,6 +1134,20 @@ fn show_finding_context_menu(
     if let Some(qa) = &f.quick_action {
         match qa {
             PreflightQuickAction::OpenExcellonFormatOverride { layer_idx } => {
+                if ui.button("Fix Drill Units & Format…").clicked() {
+                    ui.close();
+                    return Some(PreflightUiAction::OpenExcellonFormatOverride {
+                        layer_idx: *layer_idx,
+                    });
+                }
+            }
+            PreflightQuickAction::AutoAlignDrillLayer { layer_idx } => {
+                if ui.button("Auto-Align Drill to Copper").clicked() {
+                    ui.close();
+                    return Some(PreflightUiAction::AutoAlignDrillLayer {
+                        layer_idx: *layer_idx,
+                    });
+                }
                 if ui.button("Fix Drill Units & Format…").clicked() {
                     ui.close();
                     return Some(PreflightUiAction::OpenExcellonFormatOverride {

@@ -59,6 +59,7 @@ pub enum InspectorAction {
     FitPhysicalNet(PhysicalNetId),
     ToggleDrcWaiver(usize),
     OpenExcellonFormatOverride(usize),
+    AutoAlignDrillLayer(usize),
     OpenDefineOutline,
     ConfirmGuessedOutline,
     SoloLayer(usize),

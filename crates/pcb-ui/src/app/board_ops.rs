@@ -334,6 +334,10 @@ impl GerberKitApp {
                     draft,
                 });
             }
+            PreflightUiAction::AutoAlignDrillLayer { layer_idx } => {
+                self.exit_diff_mode();
+                self.auto_align_drill_layer(layer_idx);
+            }
             PreflightUiAction::FocusLayer { layer_idx } => {
                 self.exit_diff_mode();
                 if let Some(layer) = self.board.as_ref().and_then(|b| b.layers.get(layer_idx)) {

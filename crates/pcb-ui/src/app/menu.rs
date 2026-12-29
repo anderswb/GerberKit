@@ -581,6 +581,7 @@ impl GerberKitApp {
 
                 ui.separator();
                 let target_layer = self.active_layer_idx.or_else(|| has_layers.then_some(0));
+                let target_drill_layer = self.default_drill_layer_idx();
                 if ui
                     .add_enabled(
                         target_layer.is_some() && !in_diff_mode,
@@ -591,6 +592,18 @@ impl GerberKitApp {
                     ui.close();
                     if let Some(li) = target_layer {
                         self.open_layer_transform_dialog(li);
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        target_drill_layer.is_some() && !in_diff_mode,
+                        egui::Button::new("Auto-Align Drill to Copper"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    if let Some(li) = target_drill_layer {
+                        self.auto_align_drill_layer(li);
                     }
                 }
                 if ui
@@ -723,6 +736,19 @@ impl GerberKitApp {
                 {
                     ui.close();
                     self.start_two_object_align(false);
+                }
+                let tools_drill_layer = self.default_drill_layer_idx();
+                if ui
+                    .add_enabled(
+                        tools_drill_layer.is_some() && !in_diff_mode,
+                        egui::Button::new("Auto-Align Drill to Copper"),
+                    )
+                    .clicked()
+                {
+                    ui.close();
+                    if let Some(li) = tools_drill_layer {
+                        self.auto_align_drill_layer(li);
+                    }
                 }
                 if ui
                     .add_enabled(

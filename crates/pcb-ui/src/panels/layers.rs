@@ -74,6 +74,7 @@ pub enum LayerPanelAction {
     ExitSolo,
     Preset(LayerPreset),
     Transform(usize),
+    AutoAlignDrill(usize),
     ToggleInvert(usize),
     Reload(usize),
     Unload(usize),
@@ -638,6 +639,17 @@ fn show_layer_row(
                     actions.push(LayerPanelAction::SetActive(idx));
                     if ui.button("Layer Transform...").clicked() {
                         actions.push(LayerPanelAction::Transform(idx));
+                        ui.close();
+                    }
+                    if matches!(layer.role, LayerRole::Drill { .. })
+                        && ui
+                            .button("Auto-Align Drill to Copper")
+                            .on_hover_text(
+                                "Translate this drill layer (and any PTH/NPTH sibling) to match copper pads",
+                            )
+                            .clicked()
+                    {
+                        actions.push(LayerPanelAction::AutoAlignDrill(idx));
                         ui.close();
                     }
                     let inv_label = if disp.inverted {

@@ -402,6 +402,12 @@ impl GerberKitApp {
                         ctx,
                     );
                 }
+                Some(InspectorAction::AutoAlignDrillLayer(layer_idx)) => {
+                    self.apply_preflight_action(
+                        PreflightUiAction::AutoAlignDrillLayer { layer_idx },
+                        ctx,
+                    );
+                }
                 Some(InspectorAction::OpenDefineOutline) => {
                     self.apply_preflight_action(PreflightUiAction::OpenDefineOutline, ctx);
                 }

@@ -1,7 +1,7 @@
 # GerberKit — Codebase Module Map
 
 Quick reference for locating code without scanning the workspace.
-Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB. Near-50 KB watch list: `pcb-ui/src/capture.rs` 48.5 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-import/src/classify.rs` 48.0 KB, `pcb-drc/src/preflight/checks.rs` 45.9 KB, `pcb-ui/src/panels/layers.rs` 45.8 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB, `pcb-drc/src/preflight/checks.rs` 51.0 KB. Near-50 KB watch list: `pcb-ui/src/capture.rs` 48.5 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-import/src/classify.rs` 48.0 KB, `pcb-ui/src/panels/layers.rs` 47.0 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
 
 ## Quick Index
 | Section | Lines |
@@ -42,6 +42,7 @@ Single source of truth for geometry operations shared by `pcb-ui`, `pcb-render`,
 - `src/netlist_spatial.rs` (14.1 KB) — `NetlistSpatialIndex` for IPC-D-356 pads/vias/test points.
 - `src/snap.rs` (10.5 KB) — R-tree-backed magnetic snapping (`find_nearest_snap_indexed`).
 - `src/distance.rs` (29.3 KB) — Pairwise minimum edge-to-edge clearance / ruler gap & center-to-center distance math.
+- `src/drill_align.rs` (25.7 KB) — Pure deterministic drill-to-copper translation alignment solver (quantized `(dx, dy)` voting + median refinement + `CopperPadIndex`).
 - `src/flatten.rs` (25.4 KB) — Painter's-order `flatten_layer` to `i_overlay` polygons (moved from `pcb-diff`), `flatten_primitive`, `flatten_drill_primitive`.
 - `src/offset.rs` (12.2 KB) — Integer polygon offsetting & morphological opening/closing helpers (`i_overlay`) for Milestone 3b DRC checks.
 - `src/loops.rs` (34.0 KB) — Junction-aware closed-loop extractor (R-tree snap, T-junction `Line`/`Arc` splitting, spur pruning, planar face walk) & connected-primitive chaining.
@@ -115,7 +116,7 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/netlist/mod.rs` (0.4 KB), `src/netlist/extract.rs` (35.3 KB), `src/netlist/verify.rs` (20.6 KB), `src/netlist/tests.rs` (28.4 KB) — Physical net extraction & physical-vs-logical netlist verification.
 - `src/preflight/mod.rs` (0.4 KB) — Pre-Flight Audit re-export facade.
 - `src/preflight/rules.rs` (16.0 KB) — `PreflightRuleId` (`PF001`–`PF024`), severities, plain-language summaries & "Why it matters", quick actions, and report types.
-- `src/preflight/checks.rs` (45.9 KB) — Load-time CAM Intake Pre-Flight Audit checks (`run_preflight`) and painted-pad detection.
+- `src/preflight/checks.rs` (51.0 KB) **`[SPLIT-ON-TOUCH]`** — Load-time CAM Intake Pre-Flight Audit checks (`run_preflight`), drill-to-copper registration checks, and painted-pad detection.
 - `src/preflight/tests.rs` (24.3 KB) — Unit tests for Pre-Flight Audit rules.
 - `examples/preflight_corpus.rs` (5.1 KB), `tests/reference_preflight.rs` (8.2 KB) — Pre-flight verification harness.
 

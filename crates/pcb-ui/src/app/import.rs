@@ -570,6 +570,9 @@ impl GerberKitApp {
                 LayerPanelAction::Transform(idx) => {
                     self.open_layer_transform_dialog(idx);
                 }
+                LayerPanelAction::AutoAlignDrill(idx) => {
+                    self.auto_align_drill_layer(idx);
+                }
                 LayerPanelAction::ToggleInvert(idx) => {
                     self.toggle_layer_inverted(idx);
                 }

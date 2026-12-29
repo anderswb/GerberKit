@@ -4,6 +4,7 @@
 //! so every subsystem operates on the exact same geometry engine.
 
 pub mod distance;
+pub mod drill_align;
 pub mod flatten;
 pub mod loops;
 pub mod netlist_spatial;
@@ -14,6 +15,11 @@ pub mod snap;
 pub mod spatial;
 
 pub use distance::{CenterToCenterResult, EdgeGapResult, center_to_center_distance, min_edge_gap};
+pub use drill_align::{
+    CopperPadIndex, DEFAULT_DRILL_ALIGN_TOL_NM, DrillAlignResult, auto_align_drill_hits_to_pads,
+    auto_align_drill_hits_with_index, auto_align_drill_to_copper, collect_copper_pad_centers,
+    collect_drill_hit_centers,
+};
 pub use flatten::{
     FlattenError, flatten_drill_primitive, flatten_layer, flatten_primitive, translate_polygons,
 };

@@ -238,7 +238,7 @@ pub(super) fn load_project_worker(
     // Apply saved display settings & bake non-identity transforms, matching layers back to entries
     // while preserving split mixed-plating drill layers and saved .gkproj layer order.
     let mut used_entries = vec![false; found_entries.len()];
-    let mut paired_layers: Vec<(usize, Layer, Option<PathBuf>)> =
+    let mut paired_layers: Vec<(usize, Layer, Option<Layer>, Option<PathBuf>)> =
         Vec::with_capacity(board.layers.len());
     let mut any_profile_transformed = false;
 
@@ -271,23 +271,34 @@ pub(super) fn load_project_worker(
             layer.display = entry.layer_display();
             layer.file_polarity = entry.file_polarity;
             let tf = entry.layer_transform();
-            if !tf.is_identity() {
+            let base_snap = if !tf.is_identity() {
+                let mut snap = layer.clone();
+                snap.transform = LayerTransform::default();
                 tf.bake_into_layer(&mut layer);
                 layer.bbox = pcb_geom::compute_layer_bbox(&layer);
                 if matches!(layer.role, LayerRole::Outline { .. } | LayerRole::Cutout) {
                     any_profile_transformed = true;
                 }
-            }
-            paired_layers.push((*entry_idx, layer, Some(abs_path.clone())));
+                Some(snap)
+            } else {
+                None
+            };
+            paired_layers.push((*entry_idx, layer, base_snap, Some(abs_path.clone())));
         } else {
-            paired_layers.push((usize::MAX, layer, None));
+            paired_layers.push((usize::MAX, layer, None, None));
         }
     }
 
-    paired_layers.sort_by_key(|(ei, _, _)| *ei);
+    paired_layers.sort_by_key(|(ei, _, _, _)| *ei);
     let mut resolved_paths: Vec<Option<PathBuf>> = Vec::with_capacity(paired_layers.len());
-    for (idx, (_, mut layer, abs_path)) in paired_layers.into_iter().enumerate() {
-        layer.id = pcb_ir::LayerId(idx as u32);
+    let mut base_snapshots: HashMap<pcb_ir::LayerId, Layer> = HashMap::new();
+    for (idx, (_, mut layer, base_snap, abs_path)) in paired_layers.into_iter().enumerate() {
+        let lid = pcb_ir::LayerId(idx as u32);
+        layer.id = lid;
+        if let Some(mut snap) = base_snap {
+            snap.id = lid;
+            base_snapshots.insert(lid, snap);
+        }
         board.layers.push(layer);
         resolved_paths.push(abs_path);
     }
@@ -421,6 +432,7 @@ pub(super) fn load_project_worker(
         netlist_index,
         preflight_report,
         resolved_paths,
+        base_snapshots,
         missing_files,
         changed_files,
         loaded_diff,

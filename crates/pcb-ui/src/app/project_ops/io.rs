@@ -195,7 +195,7 @@ impl GerberKitApp {
                 self.solo_layer = None;
                 self.pre_solo_visibility.clear();
                 self.pre_realistic_visibility.clear();
-                self.base_layer_snapshots.clear();
+                self.base_layer_snapshots = done.base_snapshots;
                 self.active_layer_idx = if n > 0 { Some(0) } else { None };
                 self.session.cancel_pending_autosave();
                 if is_autosave {
