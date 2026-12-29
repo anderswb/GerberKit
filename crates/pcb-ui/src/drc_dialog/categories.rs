@@ -733,7 +733,7 @@ fn acid_trap_angle_rule_row(
                     }
                     ui.label(
                         RichText::new(DrcSeverity::Warning.label())
-                            .size(11.5)
+                            .size(crate::widgets::FONT_SIZE_BODY)
                             .color(secondary),
                     );
                 });

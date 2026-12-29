@@ -632,7 +632,11 @@ impl OutlineToolState {
                     .inner_margin(Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Target:").size(11.5).color(secondary));
+                            ui.label(
+                                RichText::new("Target:")
+                                    .size(crate::widgets::FONT_SIZE_BODY)
+                                    .color(secondary),
+                            );
                             if ui
                                 .add(egui::Button::selectable(
                                     self.target == OutlineTarget::Outer,
@@ -653,7 +657,11 @@ impl OutlineToolState {
                             }
 
                             ui.separator();
-                            ui.label(RichText::new("Mode:").size(11.5).color(secondary));
+                            ui.label(
+                                RichText::new("Mode:")
+                                    .size(crate::widgets::FONT_SIZE_BODY)
+                                    .color(secondary),
+                            );
                             if ui
                                 .add(egui::Button::selectable(
                                     self.mode == OutlineSubMode::PickLoop,
@@ -721,7 +729,11 @@ impl OutlineToolState {
                                     // setting takes effect on next click
                                 }
                                 ui.separator();
-                                ui.label(RichText::new("Tol:").size(11.5).color(secondary));
+                                ui.label(
+                                    RichText::new("Tol:")
+                                        .size(crate::widgets::FONT_SIZE_BODY)
+                                        .color(secondary),
+                                );
                                 for tol_nm in [50_000_i64, 200_000, 500_000] {
                                     let label = units.format_len(tol_nm);
                                     if ui
@@ -772,7 +784,7 @@ impl OutlineToolState {
                                             "{} open endpoint(s) — select missing strokes or increase tolerance",
                                             open_eps
                                         ))
-                                        .size(11.5)
+                                        .size(crate::widgets::FONT_SIZE_BODY)
                                         .color(amber),
                                     );
                                 } else {
@@ -780,7 +792,7 @@ impl OutlineToolState {
                                         RichText::new(
                                             "Click, Ctrl+Click, or Shift+Drag strokes to build outline",
                                         )
-                                        .size(11.5)
+                                        .size(crate::widgets::FONT_SIZE_BODY)
                                         .color(secondary),
                                     );
                                 }

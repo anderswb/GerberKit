@@ -163,7 +163,7 @@ impl GerberKitApp {
                             true,
                             egui::RichText::new(pill_label)
                                 .color(pill_col)
-                                .size(11.5)
+                                .size(crate::widgets::FONT_SIZE_BODY)
                                 .strong(),
                         ))
                         .on_hover_text("Click or press Esc to return to Select / Inspect")
@@ -237,7 +237,7 @@ impl GerberKitApp {
                                 drc_active,
                                 egui::RichText::new(run_label)
                                     .color(run_col)
-                                    .size(11.5)
+                                    .size(crate::widgets::FONT_SIZE_BODY)
                                     .strong(),
                             ))
                             .on_hover_text(&tooltip);
@@ -279,7 +279,9 @@ impl GerberKitApp {
                         if ui
                             .add(egui::Button::selectable(
                                 drc_active,
-                                egui::RichText::new(pill_text).color(pill_col).size(11.5),
+                                egui::RichText::new(pill_text)
+                                    .color(pill_col)
+                                    .size(crate::widgets::FONT_SIZE_BODY),
                             ))
                             .on_hover_text("Toggle DRC panel")
                             .clicked()
@@ -301,7 +303,7 @@ impl GerberKitApp {
                                 drc_active,
                                 egui::RichText::new("DRC: Not run")
                                     .color(idle_col)
-                                    .size(11.5),
+                                    .size(crate::widgets::FONT_SIZE_BODY),
                             ))
                             .on_hover_text("Toggle DRC panel")
                             .clicked()
@@ -333,7 +335,7 @@ impl GerberKitApp {
                                 pf_active,
                                 egui::RichText::new(pf_label)
                                     .color(pf_col)
-                                    .size(11.5)
+                                    .size(crate::widgets::FONT_SIZE_BODY)
                                     .strong(),
                             ))
                             .on_hover_text(tooltip);

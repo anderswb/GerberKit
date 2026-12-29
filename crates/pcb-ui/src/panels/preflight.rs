@@ -12,7 +12,8 @@ use pcb_ir::{Board, PhysicalNetId, PointNm};
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, tinted_icon_button};
 use crate::widgets::{
-    paint_scroll_bottom_fade, primary_button, secondary_text_color, warning_amber,
+    FONT_SIZE_BODY, FONT_SIZE_HEADER, FONT_SIZE_META, filter_chip, paint_scroll_bottom_fade,
+    primary_button, secondary_text_color, text_eyebrow, warning_amber,
 };
 
 /// Logical category grouping for `PF001`–`PF024` rules in the left Pre-Flight panel.
@@ -196,72 +197,68 @@ fn severity_pill_label(severity: PreflightSeverity) -> &'static str {
     }
 }
 
-/// Strip a redundant trailing ` (<file>)` or ` (<basename>)` from a finding title when
-/// the filename is already displayed separately.
-fn clean_finding_title(finding: &PreflightFinding) -> &str {
-    let title = finding.title.as_str();
-    let Some(file) = finding.file.as_deref() else {
-        return title;
-    };
-    let basename = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    for candidate in [file, basename] {
-        let suffix = format!(" ({candidate})");
-        if let Some(stripped) = title.strip_suffix(&suffix) {
-            return stripped;
-        }
-    }
-    title
-}
-
 fn short_filename(file: &str) -> &str {
     file.rsplit(['/', '\\']).next().unwrap_or(file)
 }
 
-/// Resolve the compact inline button `(label, tooltip, action)` for a finding row.
-fn inline_quick_action(
-    finding: &PreflightFinding,
-    solo_layer: Option<usize>,
-) -> Option<(&'static str, &'static str, PreflightUiAction)> {
-    if let Some(qa) = &finding.quick_action {
-        return match qa {
-            PreflightQuickAction::OpenExcellonFormatOverride { layer_idx } => Some((
-                "Fix…",
-                "Open docked Drill Format editor to adjust units/digits and re-check in place",
-                PreflightUiAction::OpenExcellonFormatOverride {
-                    layer_idx: *layer_idx,
-                },
-            )),
-            PreflightQuickAction::FocusLayer { layer_idx } => Some((
-                "Focus",
-                "Open Layers panel and focus this layer",
-                PreflightUiAction::FocusLayer {
-                    layer_idx: *layer_idx,
-                },
-            )),
-            PreflightQuickAction::OpenDefineOutline => Some((
-                if finding.rule_id == PreflightRuleId::PF024GuessedOutline {
-                    "Edit…"
-                } else {
-                    "Outline…"
-                },
-                "Open the interactive Define Board Outline tool",
-                PreflightUiAction::OpenDefineOutline,
-            )),
-            PreflightQuickAction::ConfirmGuessedOutline => Some((
-                "Confirm",
-                "Accept the guessed board outline as confirmed",
-                PreflightUiAction::ConfirmGuessedOutline,
-            )),
-        };
+/// Derive `(primary_line, secondary_line)` for a Pre-Flight child row under its parent rule group.
+///
+/// When `finding.title` duplicates the parent rule group (e.g. `"Layer extends outside board
+/// profile (top.gtl)"` under `PF004`), promote the distinguishing layer/filename to the primary
+/// line and put location or concise detail on the secondary line instead of repeating the same
+/// sentence on every row.
+fn finding_row_lines(
+    f: &PreflightFinding,
+    board: Option<&Board>,
+    units: &UnitsConfig,
+) -> (String, Option<String>) {
+    let layer_name = f
+        .layer_idx
+        .and_then(|li| board.and_then(|b| b.layers.get(li)))
+        .map(|l| l.name.as_str());
+    let file_short = f.file.as_deref().map(short_filename);
+    let loc_str = f.location_nm.map(|loc| units.format_xy(loc));
+
+    // Check if `f.title` is a generic `"<Rule sentence> (<file_or_layer>)"` template
+    let mut duplicates_parent = false;
+    for candidate in [f.file.as_deref(), file_short, layer_name]
+        .into_iter()
+        .flatten()
+    {
+        let suffix = format!(" ({candidate})");
+        if f.title.ends_with(&suffix) {
+            duplicates_parent = true;
+            break;
+        }
     }
-    finding.layer_idx.map(|layer_idx| {
-        let is_solo = solo_layer == Some(layer_idx);
-        (
-            if is_solo { "Unsolo" } else { "Solo" },
-            "Toggle solo visibility for this finding's layer",
-            PreflightUiAction::SoloLayer { layer_idx },
-        )
-    })
+    if !duplicates_parent && f.title.eq_ignore_ascii_case(f.rule_id.check_name()) {
+        duplicates_parent = true;
+    }
+
+    if duplicates_parent {
+        if let Some(primary) = layer_name.or(file_short) {
+            let secondary = loc_str
+                .or_else(|| {
+                    file_short
+                        .filter(|fs| !fs.eq_ignore_ascii_case(primary))
+                        .map(str::to_owned)
+                })
+                .or_else(|| {
+                    (!f.detail.is_empty() && f.detail != f.plain_summary())
+                        .then(|| f.detail.clone())
+                });
+            return (primary.to_owned(), secondary);
+        }
+        if let Some(loc) = loc_str {
+            return (loc, None);
+        }
+    }
+
+    let secondary = file_short
+        .map(str::to_owned)
+        .or_else(|| layer_name.map(str::to_owned))
+        .or(loc_str);
+    (f.title.clone(), secondary)
 }
 
 /// Slim dismissible banner shown at the top of the workspace when Pre-Flight has errors or warnings.
@@ -422,7 +419,10 @@ pub(crate) fn show_preflight_status_pill(
 
     ui.add(egui::Button::selectable(
         active,
-        RichText::new(label).color(text_color).size(11.5).strong(),
+        RichText::new(label)
+            .color(text_color)
+            .size(FONT_SIZE_BODY)
+            .strong(),
     ))
     .on_hover_text("Toggle Pre-Flight Audit panel")
 }
@@ -510,16 +510,18 @@ fn show_preflight_checks_checklist(
                                 ui.label(
                                     RichText::new(rule.code())
                                         .monospace()
-                                        .size(10.5)
+                                        .size(FONT_SIZE_META)
                                         .color(skipped_col),
                                 );
                                 ui.colored_label(
                                     status_col,
-                                    RichText::new(status_text).strong().size(10.0),
+                                    RichText::new(status_text).strong().size(FONT_SIZE_META),
                                 );
                                 ui.add(
-                                    egui::Label::new(RichText::new(rule.check_name()).size(10.5))
-                                        .truncate(),
+                                    egui::Label::new(
+                                        RichText::new(rule.check_name()).size(FONT_SIZE_META),
+                                    )
+                                    .truncate(),
                                 )
                                 .on_hover_text(format!(
                                     "{} · {}",
@@ -564,7 +566,10 @@ pub(crate) fn show_preflight_panel(
             if ui
                 .add_enabled(
                     report.is_some(),
-                    egui::Button::selectable(*show_checklist, RichText::new(chk_label).size(11.0)),
+                    egui::Button::selectable(
+                        *show_checklist,
+                        RichText::new(chk_label).size(FONT_SIZE_BODY),
+                    ),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(format!(
@@ -585,7 +590,7 @@ pub(crate) fn show_preflight_panel(
             ui.spinner();
             ui.label(
                 RichText::new("Running Pre-Flight audit…")
-                    .size(11.5)
+                    .size(FONT_SIZE_BODY)
                     .color(sec_col),
             );
         });
@@ -604,7 +609,7 @@ pub(crate) fn show_preflight_panel(
                 ui.add(
                     egui::Label::new(
                         RichText::new(format!("{} checks", rep.checks_run))
-                            .size(11.0)
+                            .size(FONT_SIZE_BODY)
                             .color(sec_col),
                     )
                     .truncate(),
@@ -622,7 +627,7 @@ pub(crate) fn show_preflight_panel(
                 RichText::new(
                     "Run Audit to check board outline, drill registration, stackup completeness, and netlist alignment.",
                 )
-                .size(12.0)
+                .size(FONT_SIZE_HEADER)
                 .color(sec_col),
             );
         }
@@ -652,68 +657,48 @@ pub(crate) fn show_preflight_panel(
             ui.add_space(4.0);
             ui.label(
                 RichText::new(format!("{} checks run", rep.checks_run))
-                    .size(11.5)
+                    .size(FONT_SIZE_BODY)
                     .color(sec_col),
             );
         });
         return action;
     }
 
-    // Severity filter chips (semantic pill styling in both Dark & Light themes)
+    // Severity filter chips (shared zero-jump chip widget)
     let (err_count, warn_count, info_count) = rep.counts();
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
-        let draw_filter_chip = |ui: &mut egui::Ui,
-                                active: bool,
-                                label: String,
-                                colors: (Color32, Color32, Color32),
-                                tip: &str|
-         -> bool {
-            let (fill, stroke, txt_col) = if active {
-                (colors.0, Stroke::new(1.0, colors.1), colors.2)
-            } else {
-                (
-                    Color32::TRANSPARENT,
-                    ui.visuals().widgets.noninteractive.bg_stroke,
-                    sec_col,
-                )
-            };
-            ui.add(
-                egui::Button::new(RichText::new(label).size(11.0).color(txt_col))
-                    .fill(fill)
-                    .stroke(stroke)
-                    .corner_radius(CornerRadius::same(4)),
-            )
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text(tip)
-            .clicked()
-        };
-
-        if draw_filter_chip(
+        if filter_chip(
             ui,
             filter.show_errors,
             format!("Err {err_count}"),
             severity_pill_colors(PreflightSeverity::Error, dark),
             "Toggle Error findings",
-        ) {
+        )
+        .clicked()
+        {
             filter.show_errors = !filter.show_errors;
         }
-        if draw_filter_chip(
+        if filter_chip(
             ui,
             filter.show_warnings,
             format!("Warn {warn_count}"),
             severity_pill_colors(PreflightSeverity::Warning, dark),
             "Toggle Warning findings",
-        ) {
+        )
+        .clicked()
+        {
             filter.show_warnings = !filter.show_warnings;
         }
-        if draw_filter_chip(
+        if filter_chip(
             ui,
             filter.show_info,
             format!("Info {info_count}"),
             severity_pill_colors(PreflightSeverity::Info, dark),
             "Toggle Info findings",
-        ) {
+        )
+        .clicked()
+        {
             filter.show_info = !filter.show_info;
         }
     });
@@ -754,7 +739,7 @@ pub(crate) fn show_preflight_panel(
                     "s"
                 },
             ))
-            .size(10.5)
+            .size(FONT_SIZE_META)
             .color(sec_col),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -770,7 +755,7 @@ pub(crate) fn show_preflight_panel(
                 "Expand all"
             };
             if ui
-                .add(egui::Button::new(RichText::new(toggle_txt).size(10.5)).frame(false))
+                .add(egui::Button::new(RichText::new(toggle_txt).size(FONT_SIZE_META)).frame(false))
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
             {
@@ -792,7 +777,7 @@ pub(crate) fn show_preflight_panel(
         ui.vertical_centered(|ui| {
             ui.label(
                 RichText::new("No findings match the active filters.")
-                    .size(11.5)
+                    .size(FONT_SIZE_BODY)
                     .color(sec_col),
             );
         });
@@ -856,7 +841,6 @@ pub(crate) fn show_preflight_panel(
                             board,
                             solo_layer,
                             units,
-                            dark,
                             sec_col,
                         ) {
                             action = Some(act);
@@ -895,20 +879,14 @@ fn show_category_header(
             .clicked();
         let title_resp = ui
             .add(
-                egui::Label::new(
-                    RichText::new(cat.title())
-                        .size(11.0)
-                        .strong()
-                        .color(header_col),
-                )
-                .sense(egui::Sense::click()),
+                egui::Label::new(text_eyebrow(cat.title(), header_col)).sense(egui::Sense::click()),
             )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         toggle |= title_resp.clicked();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
                 RichText::new(format!("({count})"))
-                    .size(10.5)
+                    .size(FONT_SIZE_META)
                     .color(sec_col),
             );
         });
@@ -965,7 +943,7 @@ fn show_rule_group_header(
                 ui.add(
                     egui::Label::new(
                         RichText::new(rule_id.check_name())
-                            .size(11.5)
+                            .size(FONT_SIZE_BODY)
                             .strong()
                             .color(ui.visuals().strong_text_color()),
                     )
@@ -977,7 +955,7 @@ fn show_rule_group_header(
             ui.add_space(4.0);
             ui.label(
                 RichText::new(format!("{count}"))
-                    .size(10.5)
+                    .size(FONT_SIZE_META)
                     .strong()
                     .color(sec_col),
             );
@@ -998,52 +976,28 @@ fn show_finding_row(
     board: Option<&Board>,
     solo_layer: Option<usize>,
     units: &UnitsConfig,
-    dark: bool,
     sec_col: Color32,
 ) -> Option<PreflightUiAction> {
     let mut action = None;
     let has_board = board.is_some();
-    let title = clean_finding_title(f);
-    let meta_str = f
-        .file
-        .as_deref()
-        .map(|p| short_filename(p).to_owned())
-        .or_else(|| {
-            f.layer_idx
-                .and_then(|li| board.and_then(|b| b.layers.get(li)))
-                .map(|l| l.name.clone())
-        })
-        .or_else(|| f.location_nm.map(|loc| units.format_xy(loc)))
-        .unwrap_or_else(|| f.rule_id.code().to_owned());
-    let quick = if has_board {
-        inline_quick_action(f, solo_layer)
-    } else {
-        None
-    };
+    let (primary_line, secondary_line) = finding_row_lines(f, board, units);
 
     let indent = 22.0;
     let item_w = (ui.available_width() - indent).max(120.0);
-    let (full_rect, _) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::hover());
+    let row_h = if secondary_line.is_some() { 38.0 } else { 24.0 };
+    let (full_rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), row_h),
+        egui::Sense::hover(),
+    );
     let item_rect = egui::Rect::from_min_size(
         egui::pos2(full_rect.left() + indent, full_rect.top()),
         egui::vec2(item_w, full_rect.height()),
-    );
-    let btn_w = 54.0;
-    let btn_h = 16.0;
-    let btn_rect = egui::Rect::from_min_size(
-        egui::pos2(
-            item_rect.right() - btn_w - 4.0,
-            item_rect.bottom() - btn_h - 2.0,
-        ),
-        egui::vec2(btn_w, btn_h),
     );
     let row_resp = ui.interact(
         item_rect,
         ui.scope_id().with(("pf_left_row", orig_idx)),
         egui::Sense::click(),
     );
-    let mut quick_clicked: Option<PreflightUiAction> = None;
 
     if ui.is_rect_visible(item_rect) {
         if is_selected {
@@ -1069,74 +1023,60 @@ fn show_finding_row(
             );
         }
 
-        // Line 1: Clean finding title (left) + rule code (right)
-        let line1_rect = egui::Rect::from_min_size(
-            egui::pos2(item_rect.left() + 7.0, item_rect.top() + 2.0),
-            egui::vec2((item_rect.width() - 12.0).max(40.0), 16.0),
-        );
-        let mut line1 = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(line1_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        line1.allocate_ui_with_layout(
-            egui::vec2((line1_rect.width() - 42.0).max(40.0), 16.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(title)
-                            .size(11.0)
-                            .color(ui.visuals().strong_text_color()),
-                    )
-                    .truncate(),
-                );
-            },
-        );
-        line1.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(
-                RichText::new(f.rule_id.code())
-                    .monospace()
-                    .size(10.0)
-                    .color(severity_color(f.severity, dark)),
+        let text_w = (item_rect.width() - 14.0).max(40.0);
+        if let Some(sec_text) = secondary_line.as_deref() {
+            // Line 1: Distinguishing primary line (proportional Tier 2)
+            let line1_rect = egui::Rect::from_min_size(
+                egui::pos2(item_rect.left() + 7.0, item_rect.top() + 3.0),
+                egui::vec2(text_w, 16.0),
             );
-        });
-
-        // Line 2: File / layer / location metadata (left) + inline quick action (right)
-        let right_pad = if quick.is_some() { btn_w + 14.0 } else { 12.0 };
-        let line2_rect = egui::Rect::from_min_size(
-            egui::pos2(item_rect.left() + 7.0, item_rect.top() + 18.0),
-            egui::vec2((item_rect.width() - right_pad).max(40.0), 16.0),
-        );
-        let mut line2 = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(line2_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        line2.add(
-            egui::Label::new(
-                RichText::new(&meta_str)
-                    .monospace()
-                    .size(10.0)
-                    .color(sec_col),
-            )
-            .truncate(),
-        );
-
-        if let Some((btn_label, btn_tip, btn_act)) = quick {
-            let mut btn_ui = ui.new_child(egui::UiBuilder::new().max_rect(btn_rect).layout(
-                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-            ));
-            if btn_ui
-                .add(
-                    egui::Button::new(RichText::new(btn_label).size(9.5))
-                        .min_size(egui::vec2(btn_w, btn_h)),
+            let mut line1 = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(line1_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            line1.add(
+                egui::Label::new(
+                    RichText::new(&primary_line)
+                        .size(FONT_SIZE_BODY)
+                        .color(ui.visuals().strong_text_color()),
                 )
-                .on_hover_text(btn_tip)
-                .clicked()
-            {
-                quick_clicked = Some(btn_act);
-            }
+                .truncate(),
+            );
+
+            // Line 2: Secondary metadata (proportional Tier 3)
+            let line2_rect = egui::Rect::from_min_size(
+                egui::pos2(item_rect.left() + 7.0, item_rect.top() + 20.0),
+                egui::vec2(text_w, 15.0),
+            );
+            let mut line2 = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(line2_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            line2.add(
+                egui::Label::new(RichText::new(sec_text).size(FONT_SIZE_META).color(sec_col))
+                    .truncate(),
+            );
+        } else {
+            // Clean single-line row when no secondary metadata is needed
+            let line_rect = egui::Rect::from_min_size(
+                egui::pos2(item_rect.left() + 7.0, item_rect.top() + 4.0),
+                egui::vec2(text_w, 16.0),
+            );
+            let mut line1 = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(line_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            line1.add(
+                egui::Label::new(
+                    RichText::new(&primary_line)
+                        .size(FONT_SIZE_BODY)
+                        .color(ui.visuals().strong_text_color()),
+                )
+                .truncate(),
+            );
         }
     }
 
@@ -1146,7 +1086,7 @@ fn show_finding_row(
         }
     });
 
-    let mut hover_tip = format!("{} · {}\n{}", f.rule_id.code(), title, f.plain_summary());
+    let mut hover_tip = format!("{} · {}\n{}", f.rule_id.code(), f.title, f.plain_summary());
     if let Some(file) = f.file.as_deref() {
         hover_tip.push_str(&format!("\nFile: {}", short_filename(file)));
     }
@@ -1154,9 +1094,7 @@ fn show_finding_row(
         hover_tip.push_str(&format!("\nLocation: {}", units.format_xy(loc)));
     }
 
-    if let Some(qa) = quick_clicked {
-        action = Some(qa);
-    } else if row_resp
+    if row_resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(hover_tip)
         .clicked()
@@ -1185,6 +1123,8 @@ fn show_finding_context_menu(
     if !has_board {
         return None;
     }
+    let mut focus_target: Option<usize> = None;
+    let mut solo_target = f.layer_idx;
     if let Some(qa) = &f.quick_action {
         match qa {
             PreflightQuickAction::OpenExcellonFormatOverride { layer_idx } => {
@@ -1196,12 +1136,8 @@ fn show_finding_context_menu(
                 }
             }
             PreflightQuickAction::FocusLayer { layer_idx } => {
-                if ui.button("Focus Layer").clicked() {
-                    ui.close();
-                    return Some(PreflightUiAction::FocusLayer {
-                        layer_idx: *layer_idx,
-                    });
-                }
+                focus_target = Some(*layer_idx);
+                solo_target = Some(*layer_idx);
             }
             PreflightQuickAction::OpenDefineOutline => {
                 let lbl = if f.rule_id == PreflightRuleId::PF024GuessedOutline {
@@ -1228,14 +1164,18 @@ fn show_finding_context_menu(
             }
         }
     }
-    if let Some(layer_idx) = f.layer_idx {
-        let solo_lbl = if solo_layer == Some(layer_idx) {
+    if let Some(layer_idx) = solo_target {
+        let is_solo = solo_layer == Some(layer_idx);
+        let solo_lbl = if is_solo {
             "Exit Solo Layer"
         } else {
             "Solo Layer"
         };
         if ui.button(solo_lbl).clicked() {
             ui.close();
+            if !is_solo && focus_target == Some(layer_idx) {
+                return Some(PreflightUiAction::FocusLayer { layer_idx });
+            }
             return Some(PreflightUiAction::SoloLayer { layer_idx });
         }
     }
@@ -1287,5 +1227,44 @@ mod tests {
         assert!(filter.matches(&err));
         filter.show_errors = false;
         assert!(!filter.matches(&err));
+    }
+
+    #[test]
+    fn deduplicates_child_row_when_title_repeats_parent_rule() {
+        let units = UnitsConfig::default();
+        let f = PreflightFinding {
+            rule_id: PreflightRuleId::PF004LayerExtentsOutsideProfile,
+            severity: PreflightSeverity::Warning,
+            title: "Layer extends outside board profile (top.gtl)".into(),
+            detail: "Extents exceed profile by 1.25 mm".into(),
+            layer_idx: None,
+            file: Some("gerbers/top.gtl".into()),
+            location_nm: None,
+            affected_features: Vec::new(),
+            physical_nets: Vec::new(),
+            quick_action: None,
+        };
+        let (primary, secondary) = finding_row_lines(&f, None, &units);
+        assert_eq!(primary, "top.gtl");
+        assert_eq!(
+            secondary.as_deref(),
+            Some("Extents exceed profile by 1.25 mm")
+        );
+
+        let f_unique = PreflightFinding {
+            rule_id: PreflightRuleId::PF007MissingSolderMask,
+            severity: PreflightSeverity::Warning,
+            title: "Missing Top solder mask layer".into(),
+            detail: String::new(),
+            layer_idx: None,
+            file: None,
+            location_nm: None,
+            affected_features: Vec::new(),
+            physical_nets: Vec::new(),
+            quick_action: None,
+        };
+        let (p2, s2) = finding_row_lines(&f_unique, None, &units);
+        assert_eq!(p2, "Missing Top solder mask layer");
+        assert_eq!(s2, None);
     }
 }

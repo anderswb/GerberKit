@@ -336,8 +336,6 @@ impl GerberKitApp {
             }
             PreflightUiAction::FocusLayer { layer_idx } => {
                 self.exit_diff_mode();
-                self.left_drawer_open = true;
-                self.left_tab = LeftTab::Layers;
                 if let Some(layer) = self.board.as_ref().and_then(|b| b.layers.get(layer_idx)) {
                     self.collapsed_layer_groups
                         .remove(&LayerGroup::from_role(layer.role));
@@ -795,6 +793,20 @@ mod tests {
         app.toggle_flip_view();
         assert!(!app.camera.flipped_x);
         assert_eq!(vis(&app), vec![true, false, true, false]);
+    }
+
+    #[test]
+    fn focus_layer_keeps_preflight_tab_active_while_soloing() {
+        let mut app = make_test_app();
+        app.left_tab = LeftTab::PreFlight;
+        app.left_drawer_open = true;
+        let ctx = egui::Context::default();
+
+        app.apply_preflight_action(PreflightUiAction::FocusLayer { layer_idx: 1 }, &ctx);
+
+        assert_eq!(app.left_tab, LeftTab::PreFlight);
+        assert_eq!(app.solo_layer, Some(1));
+        assert_eq!(vis(&app), vec![false, true, false, false]);
     }
 
     #[test]

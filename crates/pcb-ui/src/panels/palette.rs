@@ -362,7 +362,7 @@ fn palette_row(ui: &mut egui::Ui, category: &str, label: &str, shortcut: Option<
         let cat_col = ui.visuals().text_color().gamma_multiply(0.82);
         let cat_g = ui.painter().layout_no_wrap(
             category.to_owned(),
-            egui::FontId::proportional(10.5),
+            egui::FontId::proportional(crate::widgets::FONT_SIZE_META),
             cat_col,
         );
         let pill_w = cat_g.size().x + 10.0;
@@ -393,7 +393,7 @@ fn palette_row(ui: &mut egui::Ui, category: &str, label: &str, shortcut: Option<
             let sc_col = ui.visuals().weak_text_color();
             let sc_g = ui.painter().layout_no_wrap(
                 sc.to_owned(),
-                egui::FontId::proportional(11.5),
+                egui::FontId::proportional(crate::widgets::FONT_SIZE_BODY),
                 sc_col,
             );
             let sc_x = right_bound - sc_g.size().x;
@@ -407,7 +407,7 @@ fn palette_row(ui: &mut egui::Ui, category: &str, label: &str, shortcut: Option<
         let max_label_w = (right_bound - inner.left()).max(40.0);
         let mut job = egui::text::LayoutJob::simple_singleline(
             label.to_owned(),
-            egui::FontId::proportional(12.5),
+            egui::FontId::proportional(crate::widgets::FONT_SIZE_HEADER),
             fg,
         );
         job.wrap.max_width = max_label_w;

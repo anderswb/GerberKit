@@ -9,7 +9,7 @@ use pcb_ir::{Board, LayerDisplay, MountType, PhysicalNetId, PhysicalNetlist, Poi
 use crate::component::resolve_component_selection;
 use crate::config::UnitsConfig;
 use crate::icons::{Icon, tinted_icon_button};
-use crate::widgets::secondary_text_color;
+use crate::widgets::{FONT_SIZE_HERO, secondary_text_color};
 
 mod primitive;
 mod selections;
@@ -57,6 +57,10 @@ pub enum InspectorAction {
     HighlightPhysicalNet(PhysicalNetId),
     FitPhysicalNet(PhysicalNetId),
     ToggleDrcWaiver(usize),
+    OpenExcellonFormatOverride(usize),
+    OpenDefineOutline,
+    ConfirmGuessedOutline,
+    SoloLayer(usize),
 }
 
 /// Draw the right-hand Feature Inspector dock with `1 / N` overlap pager, `Copy All`,
@@ -75,6 +79,7 @@ pub fn show_inspector_panel(
     drc_report: Option<&DrcReport>,
     netlist_index: Option<&NetlistSpatialIndex>,
     physical_netlist: Option<&PhysicalNetlist>,
+    solo_layer: Option<usize>,
     units: &UnitsConfig,
 ) -> Option<InspectorAction> {
     let mut action = None;
@@ -161,7 +166,7 @@ pub fn show_inspector_panel(
             if let Some(report) = preflight_report
                 && let Some(finding) = report.findings.get(row_idx)
             {
-                show_preflight_finding_inspector(ui, finding, units, &mut action);
+                show_preflight_finding_inspector(ui, finding, solo_layer, units, &mut action);
                 return action;
             }
         }
@@ -222,7 +227,7 @@ pub fn show_inspector_panel(
                 inspector_card(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         let title = comp.refdes.as_deref().unwrap_or(comp.part_kind.label());
-                        ui.label(RichText::new(title).size(15.0).strong());
+                        ui.label(RichText::new(title).size(FONT_SIZE_HERO).strong());
                         if let Some(mount) = comp.mount {
                             let label = match mount {
                                 MountType::Smd => "SMD",
@@ -294,7 +299,7 @@ pub fn show_inspector_panel(
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
                             RichText::new(primitive_kind_title(&prim.kind))
-                                .size(15.0)
+                                .size(FONT_SIZE_HERO)
                                 .strong(),
                         );
                         show_hero_badges(ui, prim);

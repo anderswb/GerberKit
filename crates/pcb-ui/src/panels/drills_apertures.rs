@@ -351,7 +351,7 @@ fn show_drill_span_stackup_bar(ui: &mut egui::Ui, stats: &DrillsAndAperturesStat
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!("Drill Span Stackup (L1–L{max_l})"))
-                        .size(11.0)
+                        .size(crate::widgets::FONT_SIZE_BODY)
                         .strong(),
                 );
             });
@@ -376,7 +376,7 @@ fn show_drill_span_stackup_bar(ui: &mut egui::Ui, stats: &DrillsAndAperturesStat
                     let lbl_col = if entry.valid_span { sec_col } else { amber };
                     let mut job = egui::text::LayoutJob::simple_singleline(
                         span_lbl.clone(),
-                        egui::FontId::proportional(10.5),
+                        egui::FontId::proportional(crate::widgets::FONT_SIZE_META),
                         lbl_col,
                     );
                     job.wrap.max_width = 78.0;

@@ -1,15 +1,19 @@
 use egui::RichText;
-use pcb_drc::{DrcRuleId, DrcSeverity, DrcViolation, PreflightSeverity};
+use pcb_drc::{
+    DrcRuleId, DrcSeverity, DrcViolation, PreflightQuickAction, PreflightRuleId, PreflightSeverity,
+};
 use pcb_geom::{center_to_center_distance, compute_primitive_bbox};
 use pcb_ir::{BBoxNm, Board, ContourSegment, LayerDisplay, NetRef, PhysicalNetlist, PrimitiveKind};
 
 use crate::config::UnitsConfig;
-use crate::widgets::secondary_text_color;
+use crate::panels::drc::format_drc_margin;
+use crate::widgets::{FONT_SIZE_BODY, FONT_SIZE_HERO, secondary_text_color};
 
 use super::InspectorAction;
 use super::primitive::show_layer_chip;
 use super::widgets::{
-    badge_pill, inspector_card, kv_dim_row, kv_grid, kv_point_row, kv_text_row, section_eyebrow,
+    badge_pill, inspector_card, kv_dim_row, kv_grid, kv_point_row, kv_text_row, kv_value_row,
+    section_eyebrow,
 };
 
 /// Aggregate Inspector view when `multi_selection.len() > 1` (§6.5, `#74`, `#75`).
@@ -102,7 +106,7 @@ pub(super) fn show_multi_selection_inspector(
             inspector_card(ui, |ui| {
                 ui.label(
                     RichText::new(format!("{} Objects Selected", multi_selection.len()))
-                        .size(15.0)
+                        .size(FONT_SIZE_HERO)
                         .strong(),
                 );
                 let mut breakdown = Vec::new();
@@ -261,7 +265,7 @@ pub(super) fn show_net_selection_inspector(
         .show(ui, |ui| {
             inspector_card(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(net_name).size(15.0).strong());
+                    ui.label(RichText::new(net_name).size(FONT_SIZE_HERO).strong());
                     badge_pill(ui, "Net");
                 });
                 ui.add_space(2.0);
@@ -325,6 +329,7 @@ pub(super) fn show_net_selection_inspector(
 pub(super) fn show_preflight_finding_inspector(
     ui: &mut egui::Ui,
     finding: &pcb_drc::PreflightFinding,
+    solo_layer: Option<usize>,
     units: &UnitsConfig,
     action: &mut Option<InspectorAction>,
 ) {
@@ -339,7 +344,11 @@ pub(super) fn show_preflight_finding_inspector(
         .show(ui, |ui| {
             inspector_card(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(finding.rule_id.code()).size(15.0).strong());
+                    ui.label(
+                        RichText::new(finding.rule_id.code())
+                            .size(FONT_SIZE_HERO)
+                            .strong(),
+                    );
                     badge_pill(ui, sev_label);
                 });
                 ui.add_space(4.0);
@@ -365,25 +374,110 @@ pub(super) fn show_preflight_finding_inspector(
                     ui.label(&finding.detail);
                 }
                 ui.add_space(4.0);
-                let muted = crate::widgets::secondary_text_color(ui.visuals().dark_mode);
+                let muted = secondary_text_color(ui.visuals().dark_mode);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new("Why it matters:")
-                            .size(11.5)
+                            .size(FONT_SIZE_BODY)
                             .strong()
                             .color(muted),
                     );
                     ui.label(
                         RichText::new(finding.why_it_matters())
-                            .size(11.5)
+                            .size(FONT_SIZE_BODY)
                             .color(muted),
                     );
                 });
-                if let Some(loc) = finding.location_nm {
-                    ui.add_space(6.0);
-                    if ui.small_button("Jump to Location").clicked() {
-                        *action = Some(InspectorAction::JumpToPoint(loc));
-                    }
+
+                // Quick actions bar (Fix…, Outline…, Confirm, Solo Layer, Jump to Location)
+                let mut solo_target = finding.layer_idx;
+                if let Some(PreflightQuickAction::FocusLayer { layer_idx }) = &finding.quick_action
+                {
+                    solo_target = Some(*layer_idx);
+                }
+                let has_actions = finding.quick_action.is_some()
+                    || solo_target.is_some()
+                    || finding.location_nm.is_some();
+                if has_actions {
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(6.0, 4.0);
+                        if let Some(qa) = &finding.quick_action {
+                            match qa {
+                                PreflightQuickAction::OpenExcellonFormatOverride { layer_idx } => {
+                                    if ui
+                                        .small_button("Fix…")
+                                        .on_hover_text(
+                                            "Open docked Drill Format editor to adjust units/digits",
+                                        )
+                                        .clicked()
+                                    {
+                                        *action = Some(
+                                            InspectorAction::OpenExcellonFormatOverride(*layer_idx),
+                                        );
+                                    }
+                                }
+                                PreflightQuickAction::OpenDefineOutline => {
+                                    let lbl = if finding.rule_id
+                                        == PreflightRuleId::PF024GuessedOutline
+                                    {
+                                        "Edit Outline…"
+                                    } else {
+                                        "Outline…"
+                                    };
+                                    if ui
+                                        .small_button(lbl)
+                                        .on_hover_text("Open the interactive Define Board Outline tool")
+                                        .clicked()
+                                    {
+                                        *action = Some(InspectorAction::OpenDefineOutline);
+                                    }
+                                    if finding.rule_id == PreflightRuleId::PF024GuessedOutline
+                                        && ui
+                                            .small_button("Confirm")
+                                            .on_hover_text(
+                                                "Accept the guessed board outline as confirmed",
+                                            )
+                                            .clicked()
+                                    {
+                                        *action = Some(InspectorAction::ConfirmGuessedOutline);
+                                    }
+                                }
+                                PreflightQuickAction::ConfirmGuessedOutline => {
+                                    if ui
+                                        .small_button("Confirm")
+                                        .on_hover_text(
+                                            "Accept the guessed board outline as confirmed",
+                                        )
+                                        .clicked()
+                                    {
+                                        *action = Some(InspectorAction::ConfirmGuessedOutline);
+                                    }
+                                }
+                                PreflightQuickAction::FocusLayer { .. } => {}
+                            }
+                        }
+                        if let Some(layer_idx) = solo_target {
+                            let is_solo = solo_layer == Some(layer_idx);
+                            let solo_lbl = if is_solo {
+                                "Exit Solo"
+                            } else {
+                                "Solo Layer"
+                            };
+                            if ui
+                                .small_button(solo_lbl)
+                                .on_hover_text("Toggle solo visibility for this finding's layer")
+                                .clicked()
+                            {
+                                *action = Some(InspectorAction::SoloLayer(layer_idx));
+                            }
+                        }
+                        if let Some(loc) = finding.location_nm
+                            && ui.small_button("Jump to Location").clicked()
+                        {
+                            *action = Some(InspectorAction::JumpToPoint(loc));
+                        }
+                    });
                 }
             });
         });
@@ -415,7 +509,7 @@ fn severity_badge_pill(ui: &mut egui::Ui, severity: DrcSeverity) {
         .show(ui, |ui| {
             ui.label(
                 RichText::new(severity.label())
-                    .size(11.5)
+                    .size(FONT_SIZE_BODY)
                     .strong()
                     .color(fg),
             );
@@ -434,10 +528,6 @@ pub(super) fn show_drc_violation_section(
     units: &UnitsConfig,
     action: &mut Option<InspectorAction>,
 ) {
-    let is_max_rule = matches!(
-        violation.rule_id,
-        DrcRuleId::Drc013MaxAspectRatio | DrcRuleId::Drc021MaxMaskExpansion
-    );
     let is_angle_rule = violation.rule_id == DrcRuleId::Drc052AcidTrap;
 
     let mut involved_nets: Vec<String> = physical_netlist
@@ -474,7 +564,11 @@ pub(super) fn show_drc_violation_section(
         .show(ui, |ui| {
             inspector_card(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(violation.rule_id.code()).size(15.0).strong());
+                    ui.label(
+                        RichText::new(violation.rule_id.code())
+                            .size(FONT_SIZE_HERO)
+                            .strong(),
+                    );
                     severity_badge_pill(ui, violation.severity);
                     if violation.waived {
                         badge_pill(ui, "Waived");
@@ -484,7 +578,7 @@ pub(super) fn show_drc_violation_section(
                 ui.label(RichText::new(&violation.title).strong());
                 ui.label(
                     RichText::new(violation.category.label())
-                        .size(11.5)
+                        .size(FONT_SIZE_BODY)
                         .color(secondary_text_color(ui.visuals().dark_mode)),
                 );
                 if let Some(li) = violation.layer_idx
@@ -540,17 +634,16 @@ pub(super) fn show_drc_violation_section(
                         if let (Some(meas), Some(req)) =
                             (violation.measured_nm, violation.required_nm)
                         {
-                            let (label, delta) = if is_max_rule {
-                                ("Excess", meas.saturating_sub(req))
-                            } else {
-                                ("Shortfall", req.saturating_sub(meas))
-                            };
-                            if is_angle_rule {
-                                let s = format!("{:.1}°", delta as f64 / 1_000.0);
-                                kv_text_row(ui, label, &s, action);
-                            } else {
-                                kv_dim_row(ui, label, delta, units, action);
-                            }
+                            let (with_unit, bare) =
+                                format_drc_margin(violation.rule_id, meas, req, units);
+                            kv_value_row(
+                                ui,
+                                "Margin",
+                                &with_unit,
+                                &with_unit,
+                                &[("Copy number only", bare)],
+                                action,
+                            );
                         }
                     });
                 });

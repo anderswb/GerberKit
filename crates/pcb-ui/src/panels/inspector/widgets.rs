@@ -3,6 +3,7 @@ use pcb_ir::{LayerSpan, PointNm, ResolvedLayer};
 
 use super::InspectorAction;
 use crate::config::UnitsConfig;
+use crate::widgets::{FONT_SIZE_BODY, FONT_SIZE_META};
 
 pub(crate) fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE
@@ -18,7 +19,7 @@ pub(crate) fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut e
 
 pub(crate) fn section_eyebrow(ui: &mut egui::Ui, title: &str) {
     ui.add_space(10.0);
-    ui.label(RichText::new(title).size(11.0).strong());
+    ui.label(RichText::new(title).size(FONT_SIZE_META).strong());
     ui.add_space(3.0);
 }
 
@@ -141,7 +142,7 @@ pub(crate) fn badge_pill(ui: &mut egui::Ui, text: &str) {
         .corner_radius(CornerRadius::same(4))
         .inner_margin(Margin::symmetric(6, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.5).strong());
+            ui.label(RichText::new(text).size(FONT_SIZE_BODY).strong());
         });
 }
 

@@ -515,7 +515,7 @@ fn show_advisor_tab(
                             ui.strong(&note.title);
                         });
                         if let Some(file) = &note.file {
-                            ui.monospace(RichText::new(file).size(11.0));
+                            ui.monospace(RichText::new(file).size(crate::widgets::FONT_SIZE_META));
                         }
                         secondary_label(ui, &note.detail);
                         if has_links {
@@ -526,7 +526,7 @@ fn show_advisor_tab(
                                     "Highlight {} affected row(s)",
                                     note.affected_file_indices.len()
                                 ))
-                                .size(11.0),
+                                .size(crate::widgets::FONT_SIZE_META),
                             );
                         }
                     })
@@ -888,12 +888,12 @@ fn show_format_tab(
                 RichText::new(pop.draft.unambiguous_label(dialect))
                     .monospace()
                     .strong()
-                    .size(11.5),
+                    .size(crate::widgets::FONT_SIZE_BODY),
             );
             ui.label(
                 RichText::new(format_live_sample_coord(pop.draft, dialect))
                     .monospace()
-                    .size(11.0)
+                    .size(crate::widgets::FONT_SIZE_META)
                     .color(sec_col),
             );
         });

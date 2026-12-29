@@ -1,9 +1,117 @@
 //! Shared small UI interaction helpers (scroll-wheel cycling, buttons, scrollbars, modals, menu rows).
 
 use egui::epaint::{Mesh, Vertex};
-use egui::{Color32, CursorIcon, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, WidgetText};
+use egui::{
+    Color32, CornerRadius, CursorIcon, Pos2, Rect, Response, RichText, Shape, Stroke, Ui, Vec2,
+    WidgetText,
+};
 
 use crate::icons::Icon;
+
+/// Inspector hero card titles and tool window headings.
+pub const FONT_SIZE_HERO: f32 = 15.0;
+/// Tier 1 — Panel headers, primary prose, and Inspector key-value rows (matches `egui` default `Body`).
+pub const FONT_SIZE_HEADER: f32 = 12.5;
+/// Tier 2 — Compact sidebar rows, rule-group headers, filter chips, status-bar pills, and compact controls.
+pub const FONT_SIZE_BODY: f32 = 11.5;
+/// Tier 3 — Uppercase section eyebrows, secondary row metadata/measurements, counts, and compact pills.
+pub const FONT_SIZE_META: f32 = 10.5;
+
+/// Tier 3 bold uppercase section eyebrow (`10.5 pt`, strong).
+#[inline]
+pub fn text_eyebrow(text: impl Into<String>, color: Color32) -> RichText {
+    RichText::new(text.into())
+        .size(FONT_SIZE_META)
+        .strong()
+        .color(color)
+}
+
+/// Toggleable severity/category filter chip with zero hover/active size jump (`GUI_STYLE_GUIDE.md` §4).
+///
+/// `active_colors` is `(fill, border, text)` used when `active == true`.
+pub fn filter_chip(
+    ui: &mut Ui,
+    active: bool,
+    label: impl Into<String>,
+    active_colors: (Color32, Color32, Color32),
+    tooltip: &str,
+) -> Response {
+    let dark = ui.visuals().dark_mode;
+    let sec_col = secondary_text_color(dark);
+
+    let (base_fill, hover_fill, active_fill, base_stroke, hover_stroke, txt_col) = if active {
+        let (fill, border, text) = active_colors;
+        let brighten = |c: Color32, delta: i16| -> Color32 {
+            Color32::from_rgba_unmultiplied(
+                (i16::from(c.r()) + delta).clamp(0, 255) as u8,
+                (i16::from(c.g()) + delta).clamp(0, 255) as u8,
+                (i16::from(c.b()) + delta).clamp(0, 255) as u8,
+                c.a(),
+            )
+        };
+        let d = if dark { 14 } else { -10 };
+        let d_active = if dark { 22 } else { -18 };
+        (
+            fill,
+            brighten(fill, d),
+            brighten(fill, d_active),
+            Stroke::new(1.0, border),
+            Stroke::new(1.0, brighten(border, d)),
+            text,
+        )
+    } else {
+        let hover_bg = if dark {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+        } else {
+            Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+        };
+        let active_bg = if dark {
+            Color32::from_rgba_unmultiplied(255, 255, 255, 26)
+        } else {
+            Color32::from_rgba_unmultiplied(0, 0, 0, 20)
+        };
+        let border = ui.visuals().widgets.noninteractive.bg_stroke;
+        let hover_border = Stroke::new(1.0, sec_col.gamma_multiply(0.75));
+        (
+            Color32::TRANSPARENT,
+            hover_bg,
+            active_bg,
+            border,
+            hover_border,
+            sec_col,
+        )
+    };
+
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.weak_bg_fill = base_fill;
+        w.inactive.bg_fill = base_fill;
+        w.inactive.bg_stroke = base_stroke;
+        w.inactive.fg_stroke = Stroke::new(1.0, txt_col);
+        w.hovered.weak_bg_fill = hover_fill;
+        w.hovered.bg_fill = hover_fill;
+        w.hovered.bg_stroke = hover_stroke;
+        w.hovered.fg_stroke = Stroke::new(1.0, txt_col);
+        w.hovered.expansion = 0.0;
+        w.active.weak_bg_fill = active_fill;
+        w.active.bg_fill = active_fill;
+        w.active.bg_stroke = hover_stroke;
+        w.active.fg_stroke = Stroke::new(1.0, txt_col);
+        w.active.expansion = 0.0;
+
+        ui.add(
+            egui::Button::new(
+                RichText::new(label.into())
+                    .size(FONT_SIZE_BODY)
+                    .color(txt_col),
+            )
+            .corner_radius(CornerRadius::same(4)),
+        )
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
+    })
+    .inner
+}
 
 /// Build an OS tool window [`egui::ViewportBuilder`] centered on the parent viewport
 /// with at least a `48 px` inset from screen edges.

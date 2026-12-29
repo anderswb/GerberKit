@@ -131,7 +131,11 @@ pub(super) fn show_physical_net_inspector(
         .show(ui, |ui| {
             inspector_card(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new(&name).size(15.0).strong());
+                    ui.label(
+                        RichText::new(&name)
+                            .size(crate::widgets::FONT_SIZE_HERO)
+                            .strong(),
+                    );
                     badge_pill(ui, "Physical Net");
                 });
                 ui.add_space(2.0);
@@ -245,7 +249,7 @@ pub(super) fn paint_net_stackup(
             egui::pos2(rect.left() + 2.0, cy),
             egui::Align2::LEFT_CENTER,
             format!("L{l}"),
-            egui::FontId::monospace(11.0),
+            egui::FontId::monospace(crate::widgets::FONT_SIZE_META),
             label_col,
         );
         let fill = if routed.contains(&l) {

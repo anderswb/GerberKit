@@ -27,7 +27,12 @@ Every UI change must be verified in **both Dark and Light themes**.
 ---
 
 ## 3. Typography, Icons & Vector Primitives
-- **Consistent fonts & unambiguous format labels:** Use one proportional font for prose and Inspector values; reserve `.monospace()` for filenames, coordinates, unambiguous coordinate formats (`MM 3:5 (omit leading 0s)` — never bare `LZ`/`TZ` since Gerber `%FSLA` and Excellon `LZ` have opposite meanings), and net/refdes identifiers.
+- **3-tier proportional scale (`widgets.rs`):** Avoid ad-hoc micro-sizes (`9.5`, `10.0`, `11.0`, `12.0`). Use the shared constants in `crates/pcb-ui/src/widgets.rs`:
+  - `FONT_SIZE_HERO` (`15.0`) — Inspector hero card titles and tool window headings.
+  - `FONT_SIZE_HEADER` (`12.5`, matches `egui` default `Body`) — Panel headers, primary prose, and Inspector key-value rows.
+  - `FONT_SIZE_BODY` (`11.5`) — Compact sidebar rows, rule-group headers, filter chips, status-bar pills, and secondary dialog prose.
+  - `FONT_SIZE_META` (`10.5`) — Uppercase section eyebrows (`COPPER`, `GEOMETRY`, `TOP SIDE`), secondary row metadata/measurements, counts, inline badges/pills, and activity-rail labels.
+- **Disciplined `.monospace()` usage:** Keep narrow sidebar rows (DRC, Pre-Flight, Layers) and Inspector key-value rows in the proportional font — do not mix `.monospace()` inline inside narrow list rows. Reserve `.monospace()` strictly where tabular column alignment or code/coordinate clarity genuinely benefits: live status-bar coordinate/zoom readouts, tabular numeric tables (`Drills`, `Apertures`, `Code Report`, `Diff` changes), unambiguous coordinate format strings (`MM 3:5 (omit leading 0s)` — never bare `LZ`/`TZ` since Gerber `%FSLA` and Excellon `LZ` have opposite meanings), file paths in import/diagnostic tables, keyboard shortcuts, and raw vertex/macro lists.
 - **No missing Unicode glyphs:** Avoid symbols absent from `egui`'s default font (`◀`, `▶`, `↔`, `●` render as `□`). Use ASCII, Lucide SVGs, or `ui.painter()` vector primitives.
 - **Disabled icons stay visible:** Render disabled vector icons/chevrons at ~25–40% opacity (e.g. `text_color().gamma_multiply(0.55)` inside `add_enabled_ui`) rather than hiding them completely, avoiding awkward blank gaps on first/last rows.
 

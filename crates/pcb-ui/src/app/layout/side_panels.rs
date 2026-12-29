@@ -359,6 +359,7 @@ impl GerberKitApp {
                         self.drc_report.as_ref(),
                         self.netlist_index.as_ref(),
                         self.physical_nets.netlist.as_deref(),
+                        self.solo_layer,
                         &self.config.units,
                     );
                 });
@@ -394,6 +395,21 @@ impl GerberKitApp {
                 }
                 Some(InspectorAction::ToggleDrcWaiver(idx)) => {
                     self.toggle_drc_violation_waiver(idx);
+                }
+                Some(InspectorAction::OpenExcellonFormatOverride(layer_idx)) => {
+                    self.apply_preflight_action(
+                        PreflightUiAction::OpenExcellonFormatOverride { layer_idx },
+                        ctx,
+                    );
+                }
+                Some(InspectorAction::OpenDefineOutline) => {
+                    self.apply_preflight_action(PreflightUiAction::OpenDefineOutline, ctx);
+                }
+                Some(InspectorAction::ConfirmGuessedOutline) => {
+                    self.apply_preflight_action(PreflightUiAction::ConfirmGuessedOutline, ctx);
+                }
+                Some(InspectorAction::SoloLayer(layer_idx)) => {
+                    self.apply_preflight_action(PreflightUiAction::SoloLayer { layer_idx }, ctx);
                 }
                 _ => {}
             }
@@ -600,9 +616,11 @@ fn left_rail_icon_tab(
             );
         }
 
-        let galley =
-            ui.painter()
-                .layout_no_wrap(label.to_owned(), egui::FontId::proportional(10.0), tint);
+        let galley = ui.painter().layout_no_wrap(
+            label.to_owned(),
+            egui::FontId::proportional(crate::widgets::FONT_SIZE_META),
+            tint,
+        );
         ui.painter().galley(
             egui::pos2(
                 rect.center().x - galley.size().x * 0.5,

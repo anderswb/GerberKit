@@ -94,7 +94,7 @@ pub(crate) fn show_inline_drill_format_card(
     ui.label(
         RichText::new(&state.file_name)
             .monospace()
-            .size(11.5)
+            .size(crate::widgets::FONT_SIZE_BODY)
             .color(sec_col),
     );
     ui.separator();
@@ -104,7 +104,7 @@ pub(crate) fn show_inline_drill_format_card(
             "Adjust the drill coordinate format below and click Apply & Re-Check to re-parse \
              only this drill layer in place.",
         )
-        .size(11.5)
+        .size(crate::widgets::FONT_SIZE_BODY)
         .color(sec_col),
     );
     ui.add_space(6.0);
@@ -200,7 +200,7 @@ pub(crate) fn show_inline_drill_format_card(
                 RichText::new(state.draft.unambiguous_label(FormatDialect::Excellon))
                     .monospace()
                     .strong()
-                    .size(11.5),
+                    .size(crate::widgets::FONT_SIZE_BODY),
             );
             ui.label(
                 RichText::new(format_live_sample_coord(
@@ -208,7 +208,7 @@ pub(crate) fn show_inline_drill_format_card(
                     FormatDialect::Excellon,
                 ))
                 .monospace()
-                .size(11.0)
+                .size(crate::widgets::FONT_SIZE_META)
                 .color(sec_col),
             );
         });

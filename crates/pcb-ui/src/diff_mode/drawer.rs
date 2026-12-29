@@ -544,7 +544,7 @@ pub fn show_changes_drawer(
         let paint_hdr = |x: f32, text: &str| {
             let g = ui.painter().layout_no_wrap(
                 text.to_owned(),
-                egui::FontId::proportional(11.0),
+                egui::FontId::proportional(crate::widgets::FONT_SIZE_META),
                 muted_hdr,
             );
             ui.painter()
@@ -658,7 +658,7 @@ pub fn show_changes_drawer(
                     );
                     let pg = ui.painter().layout_no_wrap(
                         badge.to_owned(),
-                        egui::FontId::proportional(10.5),
+                        egui::FontId::proportional(crate::widgets::FONT_SIZE_META),
                         p_text,
                     );
                     ui.painter().galley(
@@ -673,7 +673,7 @@ pub fn show_changes_drawer(
                     // Layer column
                     let mut ljob = egui::text::LayoutJob::simple_singleline(
                         pair_label,
-                        egui::FontId::proportional(12.0),
+                        egui::FontId::proportional(crate::widgets::FONT_SIZE_BODY),
                         fg,
                     );
                     ljob.wrap.max_width = col_layer - 10.0;
@@ -684,9 +684,11 @@ pub fn show_changes_drawer(
                         .galley(egui::pos2(x0 + col_delta, cy - lg.size().y * 0.5), lg, fg);
 
                     // Location column
-                    let loc_g =
-                        ui.painter()
-                            .layout_no_wrap(loc_str, egui::FontId::monospace(11.5), fg_sub);
+                    let loc_g = ui.painter().layout_no_wrap(
+                        loc_str,
+                        egui::FontId::monospace(crate::widgets::FONT_SIZE_BODY),
+                        fg_sub,
+                    );
                     ui.painter().galley(
                         egui::pos2(x0 + col_delta + col_layer, cy - loc_g.size().y * 0.5),
                         loc_g,
@@ -696,7 +698,7 @@ pub fn show_changes_drawer(
                     // Area column
                     let area_g = ui.painter().layout_no_wrap(
                         area_str,
-                        egui::FontId::monospace(11.5),
+                        egui::FontId::monospace(crate::widgets::FONT_SIZE_BODY),
                         fg_sub,
                     );
                     ui.painter().galley(

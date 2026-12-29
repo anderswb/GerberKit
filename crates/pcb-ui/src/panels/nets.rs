@@ -298,7 +298,7 @@ fn show_physical_nets(
                             "({routed_count}L/{}v)",
                             net.bridge_indices.len()
                         ))
-                        .size(11.0)
+                        .size(crate::widgets::FONT_SIZE_META)
                         .color(badge_col),
                     )
                     .on_hover_text(tip);
@@ -451,7 +451,7 @@ fn show_logical_nets(
                         .add(
                             egui::Label::new(
                                 egui::RichText::new(format!("({pins}p/{vias}v)"))
-                                    .size(11.0)
+                                    .size(crate::widgets::FONT_SIZE_META)
                                     .color(badge_col),
                             )
                             .sense(egui::Sense::click()),
@@ -533,7 +533,7 @@ fn show_logical_nets(
                                 // Right-aligned coordinates in active display unit
                                 let cg = ui.painter().layout_no_wrap(
                                     coords_str,
-                                    egui::FontId::monospace(10.5),
+                                    egui::FontId::monospace(crate::widgets::FONT_SIZE_META),
                                     muted,
                                 );
                                 let cx = inner.right() - cg.size().x;
@@ -548,7 +548,7 @@ fn show_logical_nets(
                                 let left_text = format!("{node_label} · {layer_tag}");
                                 let mut job = egui::text::LayoutJob::simple_singleline(
                                     left_text,
-                                    egui::FontId::proportional(11.5),
+                                    egui::FontId::proportional(crate::widgets::FONT_SIZE_BODY),
                                     fg,
                                 );
                                 job.wrap.max_width = max_w;

@@ -142,7 +142,7 @@ impl GerberKitApp {
                                         egui::RichText::new(sev_badge)
                                             .color(sev_col)
                                             .strong()
-                                            .size(11.0),
+                                            .size(crate::widgets::FONT_SIZE_META),
                                     );
                                     if ui
                                         .small_button(&w.file)

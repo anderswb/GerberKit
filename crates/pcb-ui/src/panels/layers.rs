@@ -223,7 +223,7 @@ pub fn show_layers_panel(
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(format!("Solo: {}", solo_l.name))
-                                        .size(11.5)
+                                        .size(crate::widgets::FONT_SIZE_BODY)
                                         .strong()
                                         .color(ui.visuals().strong_text_color()),
                                 )
@@ -287,7 +287,7 @@ pub fn show_layers_panel(
                         .add(
                             egui::Label::new(
                                 RichText::new(format!("{} ({count_in_run})", group.title()))
-                                    .size(11.0)
+                                    .size(crate::widgets::FONT_SIZE_META)
                                     .strong()
                                     .color(header_col),
                             )
@@ -495,7 +495,7 @@ pub fn show_layers_panel(
                             let role_lbl = human_role_label(layer, copper_count);
                             ui.label(
                                 RichText::new(role_lbl)
-                                    .size(11.5)
+                                    .size(crate::widgets::FONT_SIZE_BODY)
                                     .color(ui.visuals().strong_text_color()),
                             )
                             .on_hover_text(format!(
@@ -636,16 +636,17 @@ pub fn show_layers_panel(
                                     .min_col_width(66.0)
                                     .spacing([8.0, 3.0])
                                     .show(ui, |ui| {
-                                        ui.label(RichText::new("Role").size(11.5).color(muted));
+                                        let body_sz = crate::widgets::FONT_SIZE_BODY;
+                                        ui.label(RichText::new("Role").size(body_sz).color(muted));
                                         ui.label(
                                             RichText::new(role_short_label(layer.role))
-                                                .size(11.5)
+                                                .size(body_sz)
                                                 .color(strong),
                                         );
                                         ui.end_row();
                                         if let Some((fmt, origin)) = layer.source_format {
                                             ui.label(
-                                                RichText::new("Format").size(11.5).color(muted),
+                                                RichText::new("Format").size(body_sz).color(muted),
                                             );
                                             let dialect = match layer.role {
                                                 LayerRole::Drill { .. } => {
@@ -662,31 +663,37 @@ pub fn show_layers_panel(
                                             ui.label(
                                                 RichText::new(fmt_text)
                                                     .monospace()
-                                                    .size(11.5)
+                                                    .size(body_sz)
                                                     .color(strong),
                                             );
                                             ui.end_row();
                                         }
                                         ui.label(
-                                            RichText::new("Primitives").size(11.5).color(muted),
+                                            RichText::new("Primitives").size(body_sz).color(muted),
                                         );
                                         ui.label(
                                             RichText::new(format!("{}", layer.primitives.len()))
-                                                .size(11.5)
+                                                .size(body_sz)
                                                 .color(strong),
                                         );
                                         ui.end_row();
-                                        ui.label(RichText::new("Polarity").size(11.5).color(muted));
+                                        ui.label(
+                                            RichText::new("Polarity").size(body_sz).color(muted),
+                                        );
                                         ui.label(
                                             RichText::new(format!("{:?}", layer.file_polarity))
-                                                .size(11.5)
+                                                .size(body_sz)
                                                 .color(strong),
                                         );
                                         ui.end_row();
                                     });
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new("Opacity").size(11.5).color(muted));
+                                    ui.label(
+                                        RichText::new("Opacity")
+                                            .size(crate::widgets::FONT_SIZE_BODY)
+                                            .color(muted),
+                                    );
                                     let slider_w = (card_inner_w - 118.0).clamp(60.0, 180.0);
                                     ui.spacing_mut().slider_width = slider_w;
                                     if ui
@@ -727,7 +734,7 @@ pub fn show_layers_panel(
                         .add(
                             egui::Label::new(
                                 RichText::new(group.title())
-                                    .size(11.0)
+                                    .size(crate::widgets::FONT_SIZE_META)
                                     .strong()
                                     .color(header_col),
                             )
@@ -823,13 +830,16 @@ fn show_board_profile_row(
         ui.label("Board Profile").on_hover_text(tooltip);
         ui.label(
             RichText::new(badge_text)
-                .size(10.5)
+                .size(crate::widgets::FONT_SIZE_META)
                 .strong()
                 .color(badge_col),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .add(egui::Button::new(RichText::new("Edit").size(11.0)).small())
+                .add(
+                    egui::Button::new(RichText::new("Edit").size(crate::widgets::FONT_SIZE_META))
+                        .small(),
+                )
                 .on_hover_text("Define or edit board outline")
                 .clicked()
             {
