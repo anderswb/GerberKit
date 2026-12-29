@@ -6,8 +6,8 @@ use egui::{Color32, CornerRadius, RichText, Stroke};
 use pcb_ir::{Board, Layer, LayerDisplay, LayerRole, PhysicalNet, PhysicalNetId, PhysicalNetlist};
 
 use super::inspector::{
-    InspectorAction, badge_pill, inspector_card, kv_dim_row, kv_grid, kv_point_row, kv_text_row,
-    section_eyebrow,
+    InspectorAction, badge_pill, inspector_card, inspector_hero, kv_dim_row, kv_grid, kv_point_row,
+    kv_text_row, section_eyebrow,
 };
 use crate::config::UnitsConfig;
 use crate::widgets::secondary_text_color;
@@ -129,7 +129,7 @@ pub(super) fn show_physical_net_inspector(
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
-            inspector_card(ui, |ui| {
+            inspector_hero(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(&name)

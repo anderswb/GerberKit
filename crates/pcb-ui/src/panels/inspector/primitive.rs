@@ -298,9 +298,9 @@ pub(super) fn show_raw_primitive_sections(
             }
         });
 
-        // Polarity row inside Geometry card (UX-11) with explanatory tooltip
+        // Polarity row inside Geometry section (UX-11) with explanatory tooltip
         kv_grid(ui, "inspector_geom_polarity_grid", |ui| {
-            ui.label("Polarity")
+            ui.label(RichText::new("Polarity").color(secondary_text_color(ui.visuals().dark_mode)))
                 .on_hover_text("Dark adds material; Clear erases underlying material in the layer");
             let pol_str = match prim.polarity {
                 Polarity::Dark => "Dark",
@@ -526,7 +526,7 @@ pub(super) fn show_ipc356_section(
     inspector_card(ui, |ui| {
         kv_grid(ui, "inspector_ipc356_grid", |ui| {
             // Net row: left-click highlights on canvas, right-click copies net name
-            ui.label("Net");
+            ui.label(RichText::new("Net").color(secondary_text_color(ui.visuals().dark_mode)));
             if net.kind == NetKind::Unconnected {
                 right_click_copy_label(ui, "N/C (Unconnected)", "N/C", &[], action);
             } else {
@@ -565,8 +565,9 @@ pub(super) fn show_ipc356_section(
             }
 
             if let Some(first_pt) = ps.points.first() {
+                let key_col = secondary_text_color(ui.visuals().dark_mode);
                 let access = format_resolved_layer(first_pt.resolved_layer);
-                ui.label("Access")
+                ui.label(RichText::new("Access").color(key_col))
                     .on_hover_text("Which side a bed-of-nails test probe can contact");
                 ui.label(&access)
                     .on_hover_text("Which side a bed-of-nails test probe can contact");
@@ -582,7 +583,8 @@ pub(super) fn show_ipc356_section(
                 } else {
                     mask_base.to_owned()
                 };
-                ui.label("Mask").on_hover_text(mask_tip);
+                ui.label(RichText::new("Mask").color(key_col))
+                    .on_hover_text(mask_tip);
                 ui.label(&mask_text).on_hover_text(mask_tip);
                 ui.end_row();
             }

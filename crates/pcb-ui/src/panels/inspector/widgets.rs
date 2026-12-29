@@ -1,14 +1,15 @@
-use egui::{CornerRadius, Margin, RichText};
+use egui::{Color32, CornerRadius, Margin, RichText, Stroke};
 use pcb_ir::{LayerSpan, PointNm, ResolvedLayer};
 
 use super::InspectorAction;
 use crate::config::UnitsConfig;
-use crate::widgets::{FONT_SIZE_BODY, FONT_SIZE_META};
+use crate::widgets::{FONT_SIZE_BODY, FONT_SIZE_META, secondary_text_color};
 
-pub(crate) fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+/// Anchored top hero block with a gentle borderless surface tint.
+pub(crate) fn inspector_hero(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE
         .fill(ui.visuals().faint_bg_color)
-        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+        .stroke(Stroke::NONE)
         .corner_radius(CornerRadius::same(5))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
@@ -17,10 +18,40 @@ pub(crate) fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut e
         });
 }
 
+/// Borderless section body container for regular Inspector detail sections.
+pub(crate) fn inspector_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::NONE
+        .inner_margin(Margin::symmetric(2, 2))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui);
+        });
+}
+
+/// Quiet 1px horizontal hairline divider separating Inspector sections.
+pub(crate) fn section_divider(ui: &mut egui::Ui) {
+    let color = if ui.visuals().dark_mode {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 24)
+    } else {
+        Color32::from_rgba_unmultiplied(0, 0, 0, 24)
+    };
+    let available = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(available, 1.0), egui::Sense::empty());
+    ui.painter()
+        .hline(rect.x_range(), rect.center().y, Stroke::new(1.0, color));
+}
+
 pub(crate) fn section_eyebrow(ui: &mut egui::Ui, title: &str) {
     ui.add_space(10.0);
-    ui.label(RichText::new(title).size(FONT_SIZE_META).strong());
-    ui.add_space(3.0);
+    section_divider(ui);
+    ui.add_space(8.0);
+    ui.label(
+        RichText::new(title)
+            .size(FONT_SIZE_META)
+            .strong()
+            .color(secondary_text_color(ui.visuals().dark_mode)),
+    );
+    ui.add_space(4.0);
 }
 
 pub(crate) fn kv_grid(ui: &mut egui::Ui, id: &str, add_rows: impl FnOnce(&mut egui::Ui)) {
@@ -89,6 +120,30 @@ pub(crate) fn kv_point_row(
     );
 }
 
+pub(super) fn kv_mono_row(
+    ui: &mut egui::Ui,
+    key: &str,
+    value: &str,
+    action: &mut Option<InspectorAction>,
+) {
+    ui.label(RichText::new(key).color(secondary_text_color(ui.visuals().dark_mode)));
+    let resp = ui.add(
+        egui::Label::new(RichText::new(value).monospace())
+            .truncate()
+            .sense(egui::Sense::click()),
+    );
+    resp.context_menu(|ui| {
+        if ui.button(format!("Copy \"{value}\"")).clicked() {
+            *action = Some(InspectorAction::CopyValue {
+                text: value.to_owned(),
+                label: value.to_owned(),
+            });
+            ui.close();
+        }
+    });
+    ui.end_row();
+}
+
 pub(super) fn kv_value_row(
     ui: &mut egui::Ui,
     key: &str,
@@ -97,7 +152,7 @@ pub(super) fn kv_value_row(
     alt_copies: &[(&str, String)],
     action: &mut Option<InspectorAction>,
 ) {
-    ui.label(key);
+    ui.label(RichText::new(key).color(secondary_text_color(ui.visuals().dark_mode)));
     right_click_copy_label(ui, display, primary_copy, alt_copies, action);
     ui.end_row();
 }

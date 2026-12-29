@@ -222,25 +222,29 @@ impl GerberKitApp {
                         } else {
                             "DRC: Running…".to_owned()
                         };
-                        let run_col = if dark {
-                            Color32::from_rgb(125, 200, 255)
+                        let run_dot = if dark {
+                            Color32::from_rgb(115, 185, 250)
                         } else {
-                            Color32::from_rgb(18, 95, 175)
+                            Color32::from_rgb(37, 99, 235)
+                        };
+                        let run_text_col = if drc_active {
+                            ui.visuals().strong_text_color()
+                        } else {
+                            ui.visuals().text_color()
                         };
                         let tooltip = if run.progress.stage.is_empty() {
                             "Toggle DRC panel".to_owned()
                         } else {
                             format!("{}\nToggle DRC panel", run.progress.stage)
                         };
-                        let btn_resp = ui
-                            .add(egui::Button::selectable(
-                                drc_active,
-                                egui::RichText::new(run_label)
-                                    .color(run_col)
-                                    .size(crate::widgets::FONT_SIZE_BODY)
-                                    .strong(),
-                            ))
-                            .on_hover_text(&tooltip);
+                        let btn_resp = status_bar_drc_indicator(
+                            ui,
+                            run_dot,
+                            &run_label,
+                            run_text_col,
+                            drc_active,
+                            &tooltip,
+                        );
                         let spin_resp = ui.spinner().on_hover_text(&tooltip);
                         if btn_resp.clicked() || spin_resp.clicked() {
                             if drc_active {
@@ -263,28 +267,33 @@ impl GerberKitApp {
                         } else {
                             format!("DRC: {err_n} errors")
                         };
-                        let pill_col = if err_n > 0 {
+                        let dot_col = if err_n > 0 {
                             if dark {
-                                Color32::from_rgb(255, 130, 130)
+                                Color32::from_rgb(245, 105, 105)
                             } else {
-                                Color32::from_rgb(175, 28, 28)
+                                Color32::from_rgb(210, 45, 45)
                             }
                         } else if warn_n > 0 {
                             crate::widgets::warning_amber(dark)
                         } else if dark {
-                            Color32::from_rgb(120, 225, 145)
+                            Color32::from_rgb(100, 220, 140)
                         } else {
-                            Color32::from_rgb(22, 125, 55)
+                            Color32::from_rgb(22, 145, 65)
                         };
-                        if ui
-                            .add(egui::Button::selectable(
-                                drc_active,
-                                egui::RichText::new(pill_text)
-                                    .color(pill_col)
-                                    .size(crate::widgets::FONT_SIZE_BODY),
-                            ))
-                            .on_hover_text("Toggle DRC panel")
-                            .clicked()
+                        let text_col = if drc_active {
+                            ui.visuals().strong_text_color()
+                        } else {
+                            ui.visuals().text_color()
+                        };
+                        if status_bar_drc_indicator(
+                            ui,
+                            dot_col,
+                            &pill_text,
+                            text_col,
+                            drc_active,
+                            "Toggle DRC panel",
+                        )
+                        .clicked()
                         {
                             if drc_active {
                                 self.left_drawer_open = false;
@@ -298,15 +307,16 @@ impl GerberKitApp {
                         let drc_active =
                             self.left_drawer_open && self.left_tab == super::LeftTab::Drc;
                         let idle_col = crate::widgets::secondary_text_color(dark);
-                        if ui
-                            .add(egui::Button::selectable(
-                                drc_active,
-                                egui::RichText::new("DRC: Not run")
-                                    .color(idle_col)
-                                    .size(crate::widgets::FONT_SIZE_BODY),
-                            ))
-                            .on_hover_text("Toggle DRC panel")
-                            .clicked()
+                        let dot_col = idle_col.gamma_multiply(0.75);
+                        if status_bar_drc_indicator(
+                            ui,
+                            dot_col,
+                            "DRC: Not run",
+                            idle_col,
+                            drc_active,
+                            "Toggle DRC panel",
+                        )
+                        .clicked()
                         {
                             if drc_active {
                                 self.left_drawer_open = false;
@@ -384,4 +394,54 @@ impl GerberKitApp {
             });
         });
     }
+}
+
+/// Flat status-bar DRC indicator: small painted colored status dot + calm text,
+/// with subtle neutral hover/active tint (no solid blue pill fill).
+fn status_bar_drc_indicator(
+    ui: &mut egui::Ui,
+    dot_color: Color32,
+    label: &str,
+    text_color: Color32,
+    active: bool,
+    tooltip: &str,
+) -> egui::Response {
+    let font_id = egui::FontId::proportional(crate::widgets::FONT_SIZE_BODY);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font_id, text_color);
+    let dot_radius = 3.5;
+    let pad_x = 6.0;
+    let dot_gap = 6.0;
+    let w = pad_x + dot_radius * 2.0 + dot_gap + galley.size().x + pad_x;
+    let h = ui.spacing().interact_size.y.max(galley.size().y + 4.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let dark = ui.visuals().dark_mode;
+        if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(3),
+                ui.visuals().widgets.hovered.weak_bg_fill,
+            );
+        } else if active {
+            let active_bg = if dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+            } else {
+                Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+            };
+            ui.painter()
+                .rect_filled(rect, egui::CornerRadius::same(3), active_bg);
+        }
+        let dot_center = egui::pos2(rect.left() + pad_x + dot_radius, rect.center().y);
+        ui.painter()
+            .circle_filled(dot_center, dot_radius, dot_color);
+        let text_pos = egui::pos2(
+            rect.left() + pad_x + dot_radius * 2.0 + dot_gap,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter().galley(text_pos, galley, text_color);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(tooltip)
 }

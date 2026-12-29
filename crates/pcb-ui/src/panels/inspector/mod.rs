@@ -25,10 +25,11 @@ use selections::{
 };
 pub(super) use summary::aperture_summary;
 pub use summary::{format_selected_feature_summary, primitive_kind_title};
-use widgets::kv_value_row;
 pub(super) use widgets::{
-    badge_pill, inspector_card, kv_dim_row, kv_grid, kv_point_row, kv_text_row, section_eyebrow,
+    badge_pill, inspector_card, inspector_hero, kv_dim_row, kv_grid, kv_point_row, kv_text_row,
+    section_eyebrow,
 };
+use widgets::{kv_value_row, section_divider};
 
 /// Unified selection state synced across Canvas, Nets panel, Pre-Flight/DRC drawers, and Inspector (`CAM-11`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -223,8 +224,8 @@ pub fn show_inspector_panel(
             ui.add_space(4.0);
 
             if let Some(comp) = resolve_component_selection(board, layer_idx, prim_idx) {
-                // ── Component Hero Card ───────────────────────────────────────────
-                inspector_card(ui, |ui| {
+                // ── Component Hero Header ─────────────────────────────────────────
+                inspector_hero(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         let title = comp.refdes.as_deref().unwrap_or(comp.part_kind.label());
                         ui.label(RichText::new(title).size(FONT_SIZE_HERO).strong());
@@ -287,15 +288,17 @@ pub fn show_inspector_panel(
                     });
                 });
 
-                ui.add_space(8.0);
+                ui.add_space(10.0);
+                section_divider(ui);
+                ui.add_space(6.0);
                 egui::CollapsingHeader::new("Raw Geometry Details")
                     .default_open(false)
                     .show(ui, |ui| {
                         show_raw_primitive_sections(ui, board, layer, prim, units, &mut action);
                     });
             } else {
-                // ── Feature Hero Card ─────────────────────────────────────────────
-                inspector_card(ui, |ui| {
+                // ── Feature Hero Header ───────────────────────────────────────────
+                inspector_hero(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
                             RichText::new(primitive_kind_title(&prim.kind))
@@ -325,7 +328,9 @@ pub fn show_inspector_panel(
             }
 
             // ── Collapsible Advanced Row (Draw order, Layer ID, Legacy %LN) ───────
-            ui.add_space(8.0);
+            ui.add_space(10.0);
+            section_divider(ui);
+            ui.add_space(6.0);
             egui::CollapsingHeader::new("Advanced")
                 .default_open(false)
                 .show(ui, |ui| {

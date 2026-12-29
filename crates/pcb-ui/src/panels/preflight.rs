@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use egui::{Color32, CornerRadius, Margin, RichText, Stroke};
+use egui::{Color32, CornerRadius, Margin, RichText};
 use pcb_drc::{
     PreflightFinding, PreflightQuickAction, PreflightReport, PreflightRuleId, PreflightSeverity,
 };
@@ -261,7 +261,7 @@ fn finding_row_lines(
     (f.title.clone(), secondary)
 }
 
-/// Slim dismissible banner shown at the top of the workspace when Pre-Flight has errors or warnings.
+/// Slim dismissible banner shown at the top of the workspace when Pre-Flight has blocking errors.
 /// Returns `(action, is_hovered)` so the caller can pause the 6-second auto-collapse timer while hovered.
 pub(crate) fn show_preflight_banner(
     ui: &mut egui::Ui,
@@ -270,39 +270,29 @@ pub(crate) fn show_preflight_banner(
     let mut action = None;
     let dark = ui.visuals().dark_mode;
     let (errors, warnings, _infos) = report.counts();
-    let has_errors = errors > 0;
+    if errors == 0 {
+        return (None, false);
+    }
 
-    let (bg, border, accent) = match (has_errors, dark) {
-        (true, true) => (
-            Color32::from_rgb(72, 24, 28),
-            Color32::from_rgb(185, 60, 68),
-            Color32::from_rgb(255, 130, 130),
-        ),
-        (true, false) => (
-            Color32::from_rgb(254, 226, 226),
-            Color32::from_rgb(220, 38, 38),
-            Color32::from_rgb(153, 27, 27),
-        ),
-        (false, true) => (
-            Color32::from_rgb(72, 52, 18),
-            Color32::from_rgb(190, 140, 40),
-            Color32::from_rgb(255, 210, 100),
-        ),
-        (false, false) => (
-            Color32::from_rgb(254, 243, 199),
-            Color32::from_rgb(217, 119, 6),
-            Color32::from_rgb(146, 64, 14),
-        ),
+    let bg = if dark {
+        Color32::from_rgb(38, 30, 32)
+    } else {
+        Color32::from_rgb(252, 246, 246)
     };
+    let border = ui.visuals().widgets.noninteractive.bg_stroke;
+    let accent_bar = if dark {
+        Color32::from_rgb(225, 85, 90)
+    } else {
+        Color32::from_rgb(200, 38, 38)
+    };
+    let accent_text = severity_color(PreflightSeverity::Error, dark);
 
     let mut counts = Vec::new();
-    if errors > 0 {
-        counts.push(if errors == 1 {
-            "1 Error".to_owned()
-        } else {
-            format!("{errors} Errors")
-        });
-    }
+    counts.push(if errors == 1 {
+        "1 Error".to_owned()
+    } else {
+        format!("{errors} Errors")
+    });
     if warnings > 0 {
         counts.push(if warnings == 1 {
             "1 Warning".to_owned()
@@ -313,25 +303,30 @@ pub(crate) fn show_preflight_banner(
     let highlights: Vec<&str> = report
         .findings
         .iter()
-        .filter(|f| f.severity != PreflightSeverity::Info)
+        .filter(|f| f.severity == PreflightSeverity::Error)
         .take(2)
         .map(|f| f.title.as_str())
         .collect();
 
     let frame_resp = egui::Frame::NONE
         .fill(bg)
-        .stroke(Stroke::new(1.0, border))
+        .stroke(border)
         .corner_radius(3.0)
-        .inner_margin(Margin::symmetric(8, 4))
+        .inner_margin(Margin {
+            left: 11,
+            right: 8,
+            top: 4,
+            bottom: 4,
+        })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.colored_label(
-                    accent,
+                    accent_text,
                     RichText::new(format!("Pre-Flight: {}", counts.join(", "))).strong(),
                 );
                 if !highlights.is_empty() {
                     ui.colored_label(
-                        ui.visuals().strong_text_color(),
+                        ui.visuals().text_color(),
                         format!("— {}", highlights.join(" · ")),
                     );
                 }
@@ -359,7 +354,15 @@ pub(crate) fn show_preflight_banner(
             });
         });
 
-    let hovered = ui.rect_contains_pointer(frame_resp.response.rect);
+    let rect = frame_resp.response.rect;
+    let bar_rect = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 1.0, rect.top() + 1.0),
+        egui::pos2(rect.left() + 4.0, rect.bottom() - 1.0),
+    );
+    ui.painter()
+        .rect_filled(bar_rect, CornerRadius::same(1), accent_bar);
+
+    let hovered = ui.rect_contains_pointer(rect);
     (action, hovered)
 }
 

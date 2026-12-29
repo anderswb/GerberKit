@@ -134,7 +134,8 @@ impl GerberKitApp {
             self.handle_two_object_align_action(act);
         }
 
-        // Dismissible CAM Intake Pre-Flight banner (only when errors or warnings exist;
+        // Dismissible CAM Intake Pre-Flight banner (only when blocking errors exist;
+        // warnings are surfaced via the Audit activity-rail dot and status-bar pill;
         // auto-collapses into the status-bar pill after 6 seconds, paused while hovered).
         let mut preflight_action: Option<PreflightUiAction> = None;
         let mut banner_hovered = false;
@@ -142,7 +143,7 @@ impl GerberKitApp {
             && self.diff_session.is_none()
             && self.preflight_banner_dismissed_gen != Some(self.board_gen)
             && let Some(report) = &self.preflight_report
-            && !report.is_clean()
+            && report.counts().0 > 0
         {
             egui::Panel::top("preflight_banner")
                 .frame(

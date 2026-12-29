@@ -551,9 +551,6 @@ impl GerberKitApp {
                 LayerPanelAction::DisplayChanged => {
                     self.mark_project_dirty();
                 }
-                LayerPanelAction::RefdesConfigChanged => {
-                    let _ = self.config.save();
-                }
                 LayerPanelAction::BoardProfileVisibilityToggled => {
                     self.config.show_board_profile = self.show_board_profile;
                     let _ = self.config.save();

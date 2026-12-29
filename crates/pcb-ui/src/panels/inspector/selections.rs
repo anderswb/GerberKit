@@ -12,8 +12,8 @@ use crate::widgets::{FONT_SIZE_BODY, FONT_SIZE_HERO, secondary_text_color};
 use super::InspectorAction;
 use super::primitive::show_layer_chip;
 use super::widgets::{
-    badge_pill, inspector_card, kv_dim_row, kv_grid, kv_point_row, kv_text_row, kv_value_row,
-    section_eyebrow,
+    badge_pill, inspector_card, inspector_hero, kv_dim_row, kv_grid, kv_mono_row, kv_point_row,
+    kv_text_row, kv_value_row, section_divider, section_eyebrow,
 };
 
 /// Aggregate Inspector view when `multi_selection.len() > 1` (§6.5, `#74`, `#75`).
@@ -103,7 +103,7 @@ pub(super) fn show_multi_selection_inspector(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.add_space(2.0);
-            inspector_card(ui, |ui| {
+            inspector_hero(ui, |ui| {
                 ui.label(
                     RichText::new(format!("{} Objects Selected", multi_selection.len()))
                         .size(FONT_SIZE_HERO)
@@ -263,7 +263,7 @@ pub(super) fn show_net_selection_inspector(
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
-            inspector_card(ui, |ui| {
+            inspector_hero(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(net_name).size(FONT_SIZE_HERO).strong());
                     badge_pill(ui, "Net");
@@ -342,7 +342,7 @@ pub(super) fn show_preflight_finding_inspector(
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
-            inspector_card(ui, |ui| {
+            inspector_hero(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(finding.rule_id.code())
@@ -562,7 +562,7 @@ pub(super) fn show_drc_violation_section(
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
-            inspector_card(ui, |ui| {
+            inspector_hero(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new(violation.rule_id.code())
@@ -576,8 +576,14 @@ pub(super) fn show_drc_violation_section(
                 });
                 ui.add_space(4.0);
                 ui.label(RichText::new(&violation.title).strong());
+                let rule_name = violation.rule_id.label();
+                let subtitle = if violation.title.eq_ignore_ascii_case(rule_name) {
+                    violation.category.label().to_owned()
+                } else {
+                    format!("{rule_name} · {}", violation.category.label())
+                };
                 ui.label(
-                    RichText::new(violation.category.label())
+                    RichText::new(subtitle)
                         .size(FONT_SIZE_BODY)
                         .color(secondary_text_color(ui.visuals().dark_mode)),
                 );
@@ -649,19 +655,9 @@ pub(super) fn show_drc_violation_section(
                 });
             }
 
-            section_eyebrow(ui, "DRC VIOLATION");
+            section_eyebrow(ui, "DETAILS");
             inspector_card(ui, |ui| {
-                kv_grid(ui, "inspector_drc_violation_grid", |ui| {
-                    kv_text_row(ui, "Rule", violation.rule_id.code(), action);
-                    kv_text_row(ui, "Rule Name", violation.rule_id.label(), action);
-                    kv_text_row(ui, "Severity", violation.severity.label(), action);
-                    kv_text_row(ui, "Category", violation.category.label(), action);
-                    kv_text_row(
-                        ui,
-                        "Status",
-                        if violation.waived { "Waived" } else { "Active" },
-                        action,
-                    );
+                kv_grid(ui, "inspector_drc_details_grid", |ui| {
                     kv_point_row(ui, "Location", violation.location_nm, units, action);
                     if !involved_nets.is_empty() {
                         let net_label = if involved_nets.len() == 1 {
@@ -672,10 +668,14 @@ pub(super) fn show_drc_violation_section(
                         let joined = involved_nets.join(", ");
                         kv_text_row(ui, net_label, &joined, action);
                     }
-                    let fp = violation.effective_fingerprint();
-                    kv_text_row(ui, "Fingerprint", &fp, action);
+                    kv_text_row(
+                        ui,
+                        "Status",
+                        if violation.waived { "Waived" } else { "Active" },
+                        action,
+                    );
                 });
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     if ui.small_button("Jump to Location").clicked() {
                         *action = Some(InspectorAction::JumpToPoint(violation.location_nm));
@@ -690,5 +690,18 @@ pub(super) fn show_drc_violation_section(
                     }
                 });
             });
+
+            ui.add_space(10.0);
+            section_divider(ui);
+            ui.add_space(6.0);
+            egui::CollapsingHeader::new("Advanced")
+                .default_open(false)
+                .show(ui, |ui| {
+                    kv_grid(ui, "inspector_drc_advanced_grid", |ui| {
+                        let fp = violation.effective_fingerprint();
+                        kv_mono_row(ui, "Fingerprint", &fp, action);
+                    });
+                });
+            ui.add_space(4.0);
         });
 }
