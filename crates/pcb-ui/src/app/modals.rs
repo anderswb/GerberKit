@@ -201,6 +201,7 @@ impl GerberKitApp {
             egui::Frame::group(ui.style())
                 .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
                     ui.label(egui::RichText::new("Quick Start").size(14.0).strong());
                     ui.add_space(4.0);
                     ui.label("1. Import Gerbers & Drills — drag a .zip/folder or press Ctrl+O");

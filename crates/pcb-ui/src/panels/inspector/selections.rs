@@ -328,6 +328,83 @@ pub(super) fn show_net_selection_inspector(
         });
 }
 
+fn preflight_severity_colors(
+    severity: PreflightSeverity,
+    dark_mode: bool,
+) -> (egui::Color32, egui::Color32) {
+    let fg = match (severity, dark_mode) {
+        (PreflightSeverity::Error, true) => egui::Color32::from_rgb(255, 110, 110),
+        (PreflightSeverity::Error, false) => egui::Color32::from_rgb(185, 28, 28),
+        (PreflightSeverity::Warning, true) => egui::Color32::from_rgb(255, 195, 80),
+        (PreflightSeverity::Warning, false) => egui::Color32::from_rgb(146, 64, 14),
+        (PreflightSeverity::Info, true) => egui::Color32::from_rgb(130, 195, 255),
+        (PreflightSeverity::Info, false) => egui::Color32::from_rgb(29, 78, 216),
+    };
+    let bg = egui::Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 30);
+    (fg, bg)
+}
+
+fn preflight_severity_badge_pill(ui: &mut egui::Ui, severity: PreflightSeverity, label: &str) {
+    let (fg, bg) = preflight_severity_colors(severity, ui.visuals().dark_mode);
+    egui::Frame::NONE
+        .fill(bg)
+        .stroke(egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(fg.r(), fg.g(), fg.b(), 120),
+        ))
+        .corner_radius(egui::CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| {
+            ui.label(RichText::new(label).size(FONT_SIZE_BODY).strong().color(fg));
+        });
+}
+
+fn accent_small_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
+    let dark = ui.visuals().dark_mode;
+    let fill = if dark {
+        egui::Color32::from_rgba_unmultiplied(56, 132, 230, 56)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(24, 100, 198, 28)
+    };
+    let hover_fill = if dark {
+        egui::Color32::from_rgba_unmultiplied(56, 132, 230, 82)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(24, 100, 198, 44)
+    };
+    let border = if dark {
+        egui::Color32::from_rgb(90, 155, 240)
+    } else {
+        egui::Color32::from_rgb(24, 100, 198)
+    };
+    let fg = if dark {
+        egui::Color32::from_rgb(165, 212, 255)
+    } else {
+        egui::Color32::from_rgb(18, 82, 168)
+    };
+    ui.scope(|ui| {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.weak_bg_fill = fill;
+        w.inactive.bg_fill = fill;
+        w.inactive.bg_stroke = egui::Stroke::new(1.0, border);
+        w.hovered.weak_bg_fill = hover_fill;
+        w.hovered.bg_fill = hover_fill;
+        w.hovered.bg_stroke = egui::Stroke::new(1.0, border);
+        w.hovered.expansion = 0.0;
+        w.active.weak_bg_fill = hover_fill;
+        w.active.bg_fill = hover_fill;
+        w.active.bg_stroke = egui::Stroke::new(1.0, border);
+        w.active.expansion = 0.0;
+
+        ui.add(
+            egui::Button::new(RichText::new(label).size(FONT_SIZE_BODY).strong().color(fg))
+                .small()
+                .corner_radius(egui::CornerRadius::same(4)),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
+}
+
 pub(super) fn show_preflight_finding_inspector(
     ui: &mut egui::Ui,
     finding: &pcb_drc::PreflightFinding,
@@ -340,6 +417,8 @@ pub(super) fn show_preflight_finding_inspector(
         PreflightSeverity::Warning => "Warning",
         PreflightSeverity::Info => "Info",
     };
+    let dark = ui.visuals().dark_mode;
+    let (sev_fg, _) = preflight_severity_colors(finding.severity, dark);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
@@ -351,7 +430,7 @@ pub(super) fn show_preflight_finding_inspector(
                             .size(FONT_SIZE_HERO)
                             .strong(),
                     );
-                    badge_pill(ui, sev_label);
+                    preflight_severity_badge_pill(ui, finding.severity, sev_label);
                 });
                 ui.add_space(4.0);
                 ui.label(RichText::new(&finding.title).strong());
@@ -361,12 +440,47 @@ pub(super) fn show_preflight_finding_inspector(
             inspector_card(ui, |ui| {
                 kv_grid(ui, "inspector_pf_finding_grid", |ui| {
                     kv_text_row(ui, "Rule", finding.rule_id.code(), action);
-                    kv_text_row(ui, "Severity", sev_label, action);
+                    ui.label(RichText::new("Severity").color(secondary_text_color(dark)));
+                    let sev_resp = ui.add(
+                        egui::Label::new(RichText::new(sev_label).strong().color(sev_fg))
+                            .truncate()
+                            .sense(egui::Sense::click()),
+                    );
+                    sev_resp.context_menu(|ui| {
+                        if ui.button(format!("Copy \"{sev_label}\"")).clicked() {
+                            *action = Some(InspectorAction::CopyValue {
+                                text: sev_label.to_owned(),
+                                label: sev_label.to_owned(),
+                            });
+                            ui.close();
+                        }
+                    });
+                    ui.end_row();
                     if let Some(file) = &finding.file {
                         kv_text_row(ui, "File", file, action);
                     }
                     if let Some(loc) = finding.location_nm {
-                        kv_point_row(ui, "Location", loc, units, action);
+                        let display = units.format_xy(loc);
+                        let x_s = units.format_val(loc.x);
+                        let y_s = units.format_val(loc.y);
+                        let suffix = units.suffix();
+                        let bare = format!("{x_s}, {y_s}");
+                        let x_unit = format!("{x_s} {suffix}");
+                        let y_unit = format!("{y_s} {suffix}");
+                        kv_value_row(
+                            ui,
+                            "Location",
+                            &display,
+                            &display,
+                            &[
+                                ("Copy without unit", bare),
+                                ("Copy X", x_unit),
+                                ("Copy X number only", x_s),
+                                ("Copy Y", y_unit),
+                                ("Copy Y number only", y_s),
+                            ],
+                            action,
+                        );
                     }
                 });
                 ui.add_space(6.0);
@@ -376,20 +490,27 @@ pub(super) fn show_preflight_finding_inspector(
                     ui.label(&finding.detail);
                 }
                 ui.add_space(4.0);
-                let muted = secondary_text_color(ui.visuals().dark_mode);
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        RichText::new("Why it matters:")
-                            .size(FONT_SIZE_BODY)
-                            .strong()
-                            .color(muted),
-                    );
-                    ui.label(
-                        RichText::new(finding.why_it_matters())
-                            .size(FONT_SIZE_BODY)
-                            .color(muted),
-                    );
-                });
+                let muted = secondary_text_color(dark);
+                let mut why_job = egui::text::LayoutJob::default();
+                why_job.append(
+                    "Why it matters: ",
+                    0.0,
+                    egui::TextFormat {
+                        font_id: egui::FontId::proportional(FONT_SIZE_BODY),
+                        color: ui.visuals().strong_text_color(),
+                        ..Default::default()
+                    },
+                );
+                why_job.append(
+                    finding.why_it_matters(),
+                    0.0,
+                    egui::TextFormat {
+                        font_id: egui::FontId::proportional(FONT_SIZE_BODY),
+                        color: muted,
+                        ..Default::default()
+                    },
+                );
+                ui.label(why_job);
 
                 // Quick actions bar (Fix…, Outline…, Confirm, Solo Layer, Jump to Location)
                 let mut solo_target = finding.layer_idx;
@@ -407,8 +528,7 @@ pub(super) fn show_preflight_finding_inspector(
                         if let Some(qa) = &finding.quick_action {
                             match qa {
                                 PreflightQuickAction::OpenExcellonFormatOverride { layer_idx } => {
-                                    if ui
-                                        .small_button("Fix…")
+                                    if accent_small_button(ui, "Fix…")
                                         .on_hover_text(
                                             "Open docked Drill Format editor to adjust units/digits",
                                         )
@@ -420,8 +540,7 @@ pub(super) fn show_preflight_finding_inspector(
                                     }
                                 }
                                 PreflightQuickAction::AutoAlignDrillLayer { layer_idx } => {
-                                    if ui
-                                        .small_button("Auto-Align Drills")
+                                    if accent_small_button(ui, "Auto-Align Drills")
                                         .on_hover_text(
                                             "Translate this drill layer (and any PTH/NPTH sibling) to match copper pads",
                                         )
@@ -450,8 +569,7 @@ pub(super) fn show_preflight_finding_inspector(
                                     } else {
                                         "Outline…"
                                     };
-                                    if ui
-                                        .small_button(lbl)
+                                    if accent_small_button(ui, lbl)
                                         .on_hover_text("Open the interactive Define Board Outline tool")
                                         .clicked()
                                     {
@@ -469,8 +587,7 @@ pub(super) fn show_preflight_finding_inspector(
                                     }
                                 }
                                 PreflightQuickAction::ConfirmGuessedOutline => {
-                                    if ui
-                                        .small_button("Confirm")
+                                    if accent_small_button(ui, "Confirm")
                                         .on_hover_text(
                                             "Accept the guessed board outline as confirmed",
                                         )

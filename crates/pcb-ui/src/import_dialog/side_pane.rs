@@ -455,7 +455,10 @@ fn show_mini_preview_tab(ui: &mut egui::Ui, plan: &ImportPlan, cache: &mut MiniP
                         RichText::new(format!("Hits inside outline: {pct:.1}%")).strong(),
                     );
                     if let Some(ratio) = cache.bbox_ratio {
-                        ui.colored_label(sec_col, format!("· BBox ratio: {ratio:.2}x"));
+                        ui.colored_label(sec_col, format!("· Bounds ratio: {ratio:.2}×"))
+                            .on_hover_text(
+                                "Ratio of the drill pattern's bounding-box diagonal to the board outline's diagonal (expect ~0.7×–1.0× when drill units and digits match).",
+                            );
                     }
                 });
                 ui.colored_label(

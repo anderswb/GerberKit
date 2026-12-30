@@ -72,14 +72,21 @@ pub(super) fn show_category_editor(
     deck: &mut DrcRuleDeck,
     unit: DisplayUnit,
 ) {
-    match category {
-        DrcDialogCategory::Copper => show_copper_section(ui, &mut deck.copper, unit),
-        DrcDialogCategory::Drills => show_drills_section(ui, &mut deck.drills, unit),
-        DrcDialogCategory::SolderMask => show_solder_mask_section(ui, &mut deck.solder_mask, unit),
-        DrcDialogCategory::Silkscreen => show_silkscreen_section(ui, &mut deck.silkscreen, unit),
-        DrcDialogCategory::Board => show_board_section(ui, &mut deck.board, unit),
-        DrcDialogCategory::Options => show_options_section(ui, &mut deck.options, unit),
-    }
+    ui.scope(|ui| {
+        ui.visuals_mut().indent_has_left_vline = false;
+        match category {
+            DrcDialogCategory::Copper => show_copper_section(ui, &mut deck.copper, unit),
+            DrcDialogCategory::Drills => show_drills_section(ui, &mut deck.drills, unit),
+            DrcDialogCategory::SolderMask => {
+                show_solder_mask_section(ui, &mut deck.solder_mask, unit);
+            }
+            DrcDialogCategory::Silkscreen => {
+                show_silkscreen_section(ui, &mut deck.silkscreen, unit);
+            }
+            DrcDialogCategory::Board => show_board_section(ui, &mut deck.board, unit),
+            DrcDialogCategory::Options => show_options_section(ui, &mut deck.options, unit),
+        }
+    });
 }
 
 fn section_heading(ui: &mut Ui, title: &str) {
@@ -433,17 +440,36 @@ fn rule_card(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
     ui.add_space(6.0);
 }
 
+fn severity_color(severity: DrcSeverity, dark: bool) -> egui::Color32 {
+    match (severity, dark) {
+        (DrcSeverity::Error, true) => egui::Color32::from_rgb(248, 113, 113),
+        (DrcSeverity::Error, false) => egui::Color32::from_rgb(185, 28, 28),
+        (DrcSeverity::Warning, _) => crate::widgets::warning_amber(dark),
+        (DrcSeverity::Info, true) => egui::Color32::from_rgb(130, 195, 255),
+        (DrcSeverity::Info, false) => egui::Color32::from_rgb(29, 78, 216),
+    }
+}
+
 fn severity_combo(
     ui: &mut Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,
     severity: &mut DrcSeverity,
 ) {
+    let dark = ui.visuals().dark_mode;
+    let enabled = ui.is_enabled();
+    let label_for = |sev: DrcSeverity| {
+        let mut rt = RichText::new(sev.label());
+        if enabled {
+            rt = rt.color(severity_color(sev, dark));
+        }
+        rt
+    };
     egui::ComboBox::from_id_salt(id_salt)
-        .selected_text(severity.label())
+        .selected_text(label_for(*severity))
         .width(82.0)
         .show_ui(ui, |ui| {
             for option in SEVERITIES {
-                ui.selectable_value(severity, option, option.label());
+                ui.selectable_value(severity, option, label_for(option));
             }
         });
 }
@@ -731,10 +757,15 @@ fn acid_trap_angle_rule_row(
                                 .suffix("°"),
                         );
                     }
+                    let warn_col = if enabled {
+                        severity_color(DrcSeverity::Warning, ui.visuals().dark_mode)
+                    } else {
+                        secondary
+                    };
                     ui.label(
                         RichText::new(DrcSeverity::Warning.label())
                             .size(crate::widgets::FONT_SIZE_BODY)
-                            .color(secondary),
+                            .color(warn_col),
                     );
                 });
             });

@@ -214,14 +214,42 @@ impl GerberKitApp {
                     let parse_clicked = ui
                         .scope(|ui| {
                             apply_flat_status_segment_style(ui);
-                            icon_text_button(
-                                ui,
-                                Icon::TriangleAlert,
-                                13.0,
-                                egui::RichText::new(format!("Parse Log ({count})"))
-                                    .size(FONT_SIZE_BODY),
-                                self.diagnostics_open,
-                            )
+                            if count > 0 {
+                                icon_text_button(
+                                    ui,
+                                    Icon::TriangleAlert,
+                                    13.0,
+                                    egui::RichText::new(format!("Parse Log ({count})"))
+                                        .size(FONT_SIZE_BODY),
+                                    self.diagnostics_open,
+                                )
+                            } else {
+                                let dark = ui.visuals().dark_mode;
+                                if self.diagnostics_open {
+                                    let active_bg = if dark {
+                                        Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+                                    } else {
+                                        Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+                                    };
+                                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+                                        active_bg;
+                                    ui.style_mut().visuals.widgets.inactive.bg_fill = active_bg;
+                                }
+                                let text_col = if self.diagnostics_open {
+                                    ui.visuals().strong_text_color()
+                                } else {
+                                    ui.visuals().text_color()
+                                };
+                                ui.add(
+                                    egui::Button::new(
+                                        egui::RichText::new("Parse Log (0)")
+                                            .size(FONT_SIZE_BODY)
+                                            .color(text_col),
+                                    )
+                                    .corner_radius(egui::CornerRadius::same(3)),
+                                )
+                            }
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text("Toggle Parse Log drawer (Ctrl+J)")
                             .clicked()
                         })
@@ -360,25 +388,29 @@ impl GerberKitApp {
                         ui.separator();
                         let pf_active =
                             self.left_drawer_open && self.left_tab == super::LeftTab::PreFlight;
-                        let pf_col = if dark {
-                            Color32::from_rgb(125, 200, 255)
+                        let pf_dot = if dark {
+                            Color32::from_rgb(115, 185, 250)
                         } else {
-                            Color32::from_rgb(18, 95, 175)
+                            Color32::from_rgb(37, 99, 235)
+                        };
+                        let pf_text_col = if pf_active {
+                            ui.visuals().strong_text_color()
+                        } else {
+                            ui.visuals().text_color()
                         };
                         let pf_label = match &netlist_progress {
                             Some(np) => format!("Pre-Flight: Running… · {np}"),
                             None => "Pre-Flight: Running…".to_owned(),
                         };
                         let tooltip = "Toggle Pre-Flight Audit panel";
-                        let btn_resp = ui
-                            .add(egui::Button::selectable(
-                                pf_active,
-                                egui::RichText::new(pf_label)
-                                    .color(pf_col)
-                                    .size(crate::widgets::FONT_SIZE_BODY)
-                                    .strong(),
-                            ))
-                            .on_hover_text(tooltip);
+                        let btn_resp = status_bar_drc_indicator(
+                            ui,
+                            pf_dot,
+                            &pf_label,
+                            pf_text_col,
+                            pf_active,
+                            tooltip,
+                        );
                         let spin_resp = ui.spinner().on_hover_text(tooltip);
                         if btn_resp.clicked() || spin_resp.clicked() {
                             if pf_active {

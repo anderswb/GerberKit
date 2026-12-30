@@ -100,7 +100,7 @@ pub(super) fn show_review_table(
             let grid_clip = ui.clip_rect();
             egui::Grid::new("import_review_fab_grid")
                 .striped(true)
-                .spacing([8.0, 4.0])
+                .spacing([6.0, 4.0])
                 .show(ui, |ui| {
                     ui.strong("Order")
                         .on_hover_text("Stackup draw order (top to bottom). Use arrows to reorder.");
@@ -220,7 +220,7 @@ pub(super) fn show_review_table(
                         let presets = role_presets(file.role);
                         let role_resp = egui::ComboBox::from_id_salt(("import_role", row_idx))
                             .selected_text(role_short_label(file.role))
-                            .width(155.0)
+                            .width(138.0)
                             .show_ui(ui, |ui| {
                                 for (label, candidate) in &presets {
                                     ui.selectable_value(&mut file.role, *candidate, label);

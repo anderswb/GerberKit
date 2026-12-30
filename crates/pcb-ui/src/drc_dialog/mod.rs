@@ -385,22 +385,49 @@ impl DrcRulesDialog {
                         }
 
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let is_builtin = self.draft.is_builtin;
+                            let run_label = if is_builtin {
+                                "Apply & Run DRC"
+                            } else {
+                                "Save & Run DRC"
+                            };
+                            let commit_label = if is_builtin { "Apply" } else { "Save" };
+                            let builtin_tip = "Applies edits to this session without modifying the read-only Built-in preset (use Save As… to save a copy)";
+
                             let run_resp = ui
-                                .add_enabled_ui(has_board, |ui| {
-                                    primary_button(ui, "Save & Run DRC")
-                                })
+                                .add_enabled_ui(has_board, |ui| primary_button(ui, run_label))
                                 .inner
                                 .on_disabled_hover_text("Load a board to run DRC");
+                            let run_resp = if is_builtin {
+                                run_resp.on_hover_text(builtin_tip)
+                            } else {
+                                run_resp
+                            };
                             if has_board && run_resp.clicked() {
                                 save_requested = Some(true);
                             }
 
-                            if ui.button("Save").clicked() {
+                            let commit_resp = ui.button(commit_label);
+                            let commit_resp = if is_builtin {
+                                commit_resp.on_hover_text(builtin_tip)
+                            } else {
+                                commit_resp
+                            };
+                            if commit_resp.clicked() {
                                 save_requested = Some(false);
                             }
 
                             if ui.button("Cancel").clicked() {
                                 *close_req = true;
+                            }
+
+                            if is_builtin && self.draft.is_modified() {
+                                ui.add_space(6.0);
+                                ui.colored_label(
+                                    secondary_text_color(ui.visuals().dark_mode),
+                                    egui::RichText::new("Session override (Save As… to keep)")
+                                        .size(crate::widgets::FONT_SIZE_META),
+                                );
                             }
                         });
                     });

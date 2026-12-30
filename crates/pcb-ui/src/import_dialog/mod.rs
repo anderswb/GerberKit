@@ -445,29 +445,46 @@ impl ImportDialogState {
         } else {
             "Import"
         };
-        let builder = centered_tool_viewport_builder(
-            ctx,
-            window_title,
-            [1220.0, 680.0],
-            Some([760.0, 420.0]),
-            true,
-        )
-        .with_drag_and_drop(true);
-
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("import_manufacturing_package_viewport"),
-            builder,
-            |ui, class| {
-                if ui.ctx().input(|i| i.viewport().close_requested()) {
-                    keep_open = false;
-                }
-                if class == egui::ViewportClass::Immediate {
-                    egui::CentralPanel::default().show(ui, &mut render_contents);
-                } else {
+        if ctx.embed_viewports() {
+            let mut win_open = true;
+            egui::Window::new(window_title)
+                .id(egui::Id::unique("gerberkit_import_embedded_window"))
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .fixed_size([1280.0, 680.0])
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut win_open)
+                .show(ctx, |ui| {
                     render_contents(ui);
-                }
-            },
-        );
+                });
+            if !win_open {
+                keep_open = false;
+            }
+        } else {
+            let builder = centered_tool_viewport_builder(
+                ctx,
+                window_title,
+                [1280.0, 680.0],
+                Some([760.0, 420.0]),
+                true,
+            )
+            .with_drag_and_drop(true);
+
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("import_manufacturing_package_viewport"),
+                builder,
+                |ui, class| {
+                    if ui.ctx().input(|i| i.viewport().close_requested()) {
+                        keep_open = false;
+                    }
+                    if class == egui::ViewportClass::Immediate {
+                        egui::CentralPanel::default().show(ui, &mut render_contents);
+                    } else {
+                        render_contents(ui);
+                    }
+                },
+            );
+        }
 
         // Apply deferred source mutations after the viewport closure releases `self` borrows
         if pending_clear {

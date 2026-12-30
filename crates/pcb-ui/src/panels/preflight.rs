@@ -369,7 +369,8 @@ pub(crate) fn show_preflight_banner(
     (action, hovered)
 }
 
-/// Compact clickable status-bar pill (`Pre-Flight: OK`, `Pre-Flight: OK · 1I`, or `Pre-Flight: 1E 2W`).
+/// Compact clickable status-bar indicator (`Pre-Flight: OK`, `Pre-Flight: 1E 2W`):
+/// flat text + small painted severity dot with subtle neutral hover/active tint (no solid accent pill).
 pub(crate) fn show_preflight_status_pill(
     ui: &mut egui::Ui,
     report: &PreflightReport,
@@ -378,21 +379,16 @@ pub(crate) fn show_preflight_status_pill(
 ) -> egui::Response {
     let dark = ui.visuals().dark_mode;
     let (errors, warnings, infos) = report.counts();
-    let (mut label, color) = if errors == 0 && warnings == 0 {
-        if infos > 0 {
-            (
-                format!("Pre-Flight: OK · {infos}I"),
-                severity_color(PreflightSeverity::Info, dark),
-            )
+    let (mut label, dot_color) = if errors == 0 && warnings == 0 {
+        let ok_dot = if dark {
+            Color32::from_rgb(100, 220, 140)
         } else {
-            (
-                "Pre-Flight: OK".to_owned(),
-                if dark {
-                    Color32::from_rgb(100, 220, 140)
-                } else {
-                    Color32::from_rgb(21, 128, 61)
-                },
-            )
+            Color32::from_rgb(22, 145, 65)
+        };
+        if infos > 0 {
+            (format!("Pre-Flight: OK · {infos}I"), ok_dot)
+        } else {
+            ("Pre-Flight: OK".to_owned(), ok_dot)
         }
     } else {
         let mut parts = Vec::new();
@@ -405,12 +401,12 @@ pub(crate) fn show_preflight_status_pill(
         if infos > 0 {
             parts.push(format!("{infos}I"));
         }
-        let col = if errors > 0 {
-            severity_color(PreflightSeverity::Error, dark)
+        let dot = if errors > 0 {
+            severity_dot_color(PreflightSeverity::Error, dark)
         } else {
-            severity_color(PreflightSeverity::Warning, dark)
+            severity_dot_color(PreflightSeverity::Warning, dark)
         };
-        (format!("Pre-Flight: {}", parts.join(" ")), col)
+        (format!("Pre-Flight: {}", parts.join(" ")), dot)
     };
 
     if let Some(progress) = netlist_progress {
@@ -418,19 +414,54 @@ pub(crate) fn show_preflight_status_pill(
     }
 
     let text_color = if active {
-        ui.visuals().selection.stroke.color
+        ui.visuals().strong_text_color()
     } else {
-        color
+        ui.visuals().text_color()
     };
 
-    ui.add(egui::Button::selectable(
-        active,
-        RichText::new(label)
-            .color(text_color)
-            .size(FONT_SIZE_BODY)
-            .strong(),
-    ))
-    .on_hover_text("Toggle Pre-Flight Audit panel")
+    let font_id = egui::FontId::proportional(FONT_SIZE_BODY);
+    let galley = ui.painter().layout_no_wrap(label, font_id, text_color);
+    let dot_radius = 3.5;
+    let pad_x = 6.0;
+    let dot_gap = 6.0;
+    let w = pad_x + dot_radius * 2.0 + dot_gap + galley.size().x + pad_x;
+    let h = ui.spacing().interact_size.y.max(galley.size().y + 4.0);
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(3),
+                ui.visuals().widgets.hovered.weak_bg_fill,
+            );
+        } else if active {
+            let active_bg = if dark {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+            } else {
+                Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+            };
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(3), active_bg);
+        }
+        let dot_center = egui::pos2(rect.left() + pad_x + dot_radius, rect.center().y);
+        ui.painter()
+            .circle_filled(dot_center, dot_radius, dot_color);
+        let text_pos = egui::pos2(
+            rect.left() + pad_x + dot_radius * 2.0 + dot_gap,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        ui.painter().galley(text_pos, galley, text_color);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Toggle Pre-Flight Audit panel")
+}
+
+/// Human-readable title for a rule group when it has active findings.
+fn rule_finding_title(rule_id: PreflightRuleId) -> &'static str {
+    match rule_id {
+        PreflightRuleId::PF024GuessedOutline => "Board outline inferred",
+        _ => rule_id.check_name(),
+    }
 }
 
 /// Compact expandable pass/fail checklist of all `PF001`–`PF024` checks (`CAM-03`).
@@ -523,17 +554,18 @@ fn show_preflight_checks_checklist(
                                     status_col,
                                     RichText::new(status_text).strong().size(FONT_SIZE_META),
                                 );
+                                let check_label = if matching.is_empty() {
+                                    rule.check_name()
+                                } else {
+                                    rule_finding_title(rule)
+                                };
                                 ui.add(
                                     egui::Label::new(
-                                        RichText::new(rule.check_name()).size(FONT_SIZE_META),
+                                        RichText::new(check_label).size(FONT_SIZE_META),
                                     )
                                     .truncate(),
                                 )
-                                .on_hover_text(format!(
-                                    "{} · {}",
-                                    rule.code(),
-                                    rule.check_name()
-                                ));
+                                .on_hover_text(format!("{} · {check_label}", rule.code()));
                                 ui.end_row();
                             }
                         });
@@ -564,26 +596,63 @@ pub(crate) fn show_preflight_panel(
     ui.horizontal(|ui| {
         ui.strong("Pre-Flight");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let chk_label = if *show_checklist {
-                "Checklist [-]"
+            let chev = if *show_checklist {
+                Icon::ChevronDown
             } else {
-                "Checklist [+]"
+                Icon::ChevronRight
             };
-            if ui
-                .add_enabled(
-                    report.is_some(),
-                    egui::Button::selectable(
-                        *show_checklist,
-                        RichText::new(chk_label).size(FONT_SIZE_BODY),
-                    ),
-                )
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(format!(
-                    "Toggle pass/fail checklist for all {} Pre-Flight checks",
-                    PreflightRuleId::ALL.len(),
-                ))
-                .clicked()
-            {
+            let enabled = report.is_some();
+            let fg = if *show_checklist {
+                ui.visuals().strong_text_color()
+            } else {
+                sec_col
+            };
+            let toggled = ui
+                .add_enabled_ui(enabled, |ui| {
+                    let base_fill = if *show_checklist {
+                        if dark {
+                            Color32::from_rgba_unmultiplied(255, 255, 255, 18)
+                        } else {
+                            Color32::from_rgba_unmultiplied(0, 0, 0, 14)
+                        }
+                    } else {
+                        Color32::TRANSPARENT
+                    };
+                    let hover_fill = if dark {
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 26)
+                    } else {
+                        Color32::from_rgba_unmultiplied(0, 0, 0, 20)
+                    };
+                    let border = ui.visuals().widgets.noninteractive.bg_stroke;
+                    let w = &mut ui.style_mut().visuals.widgets;
+                    w.inactive.weak_bg_fill = base_fill;
+                    w.inactive.bg_fill = base_fill;
+                    w.inactive.bg_stroke = border;
+                    w.hovered.weak_bg_fill = hover_fill;
+                    w.hovered.bg_fill = hover_fill;
+                    w.hovered.bg_stroke = border;
+                    w.hovered.expansion = 0.0;
+                    w.active.weak_bg_fill = hover_fill;
+                    w.active.bg_fill = hover_fill;
+                    w.active.bg_stroke = border;
+                    w.active.expansion = 0.0;
+
+                    ui.add(
+                        egui::Button::image_and_text(
+                            chev.image(11.0, fg),
+                            RichText::new("Checklist").size(FONT_SIZE_BODY).color(fg),
+                        )
+                        .corner_radius(CornerRadius::same(4)),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(format!(
+                        "Toggle pass/fail checklist for all {} Pre-Flight checks",
+                        PreflightRuleId::ALL.len(),
+                    ))
+                    .clicked()
+                })
+                .inner;
+            if toggled {
                 *show_checklist = !*show_checklist;
             }
         });
@@ -942,13 +1011,14 @@ fn show_rule_group_header(
         child.add_space(10.0);
 
         let label_w = (child.available_width() - 36.0).max(40.0);
+        let group_title = rule_finding_title(rule_id);
         child.allocate_ui_with_layout(
             egui::vec2(label_w, 18.0),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
                 ui.add(
                     egui::Label::new(
-                        RichText::new(rule_id.check_name())
+                        RichText::new(group_title)
                             .size(FONT_SIZE_BODY)
                             .strong()
                             .color(ui.visuals().strong_text_color()),
@@ -969,7 +1039,11 @@ fn show_rule_group_header(
     }
     hdr_resp
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("{} · {}", rule_id.code(), rule_id.check_name()))
+        .on_hover_text(format!(
+            "{} · {}",
+            rule_id.code(),
+            rule_finding_title(rule_id)
+        ))
         .clicked()
 }
 

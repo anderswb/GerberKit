@@ -205,7 +205,7 @@ impl ImportDialogState {
         let footer_reserve = if self.review_confirm_open { 72.0 } else { 38.0 };
         let split_h = (ui.available_height() - footer_reserve).max(160.0);
         let total_w = ui.available_width().max(520.0);
-        let side_w = (total_w * 0.35).clamp(290.0, 440.0);
+        let side_w = (total_w * 0.31).clamp(285.0, 390.0);
         let table_w = (total_w - side_w - 10.0).max(280.0);
 
         let mut table_actions = table::TableActions {

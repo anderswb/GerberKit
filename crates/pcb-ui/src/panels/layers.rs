@@ -205,44 +205,11 @@ pub fn show_layers_panel(
             }
         }
     });
-    if let Some(solo_idx) = solo_layer
-        && let Some(solo_l) = board.layers.get(solo_idx)
-    {
-        ui.add_space(4.0);
-        let sel_stroke = ui.visuals().selection.stroke.color;
-        let banner_fill = ui.visuals().selection.bg_fill.gamma_multiply(0.35);
-        egui::Frame::NONE
-            .fill(banner_fill)
-            .stroke(egui::Stroke::new(1.0, sel_stroke.gamma_multiply(0.7)))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(8, 4))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .small_button("Exit Solo")
-                            .on_hover_text("Restore previous layer visibility")
-                            .clicked()
-                        {
-                            actions.push(LayerPanelAction::ExitSolo);
-                        }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(format!("Solo: {}", solo_l.name))
-                                        .size(crate::widgets::FONT_SIZE_BODY)
-                                        .strong()
-                                        .color(ui.visuals().strong_text_color()),
-                                )
-                                .truncate(),
-                            )
-                            .on_hover_text(&solo_l.name);
-                        });
-                    });
-                });
-            });
-    }
     ui.separator();
+
+    let solo_info = solo_layer.and_then(|idx| board.layers.get(idx));
+    let solo_footer_h = if solo_info.is_some() { 36.0 } else { 0.0 };
+    let scroll_max_h = (ui.available_height() - solo_footer_h).max(80.0);
 
     let layer_count = board.layers.len();
     // Partition physical stackup layers into contiguous runs of logical groups preserving
@@ -272,6 +239,8 @@ pub fn show_layers_panel(
     );
 
     egui::ScrollArea::vertical()
+        .max_height(scroll_max_h)
+        .auto_shrink([false, false])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
         .show(ui, |ui| {
             for (run_idx, (group, indices)) in runs.into_iter().enumerate() {
@@ -381,6 +350,42 @@ pub fn show_layers_panel(
                 }
             }
         });
+
+    if let Some(solo_l) = solo_info {
+        ui.add_space(4.0);
+        let sel_stroke = ui.visuals().selection.stroke.color;
+        let banner_fill = ui.visuals().selection.bg_fill.gamma_multiply(0.35);
+        egui::Frame::NONE
+            .fill(banner_fill)
+            .stroke(egui::Stroke::new(1.0, sel_stroke.gamma_multiply(0.7)))
+            .corner_radius(CornerRadius::same(4))
+            .inner_margin(Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .small_button("Exit Solo")
+                            .on_hover_text("Restore previous layer visibility")
+                            .clicked()
+                        {
+                            actions.push(LayerPanelAction::ExitSolo);
+                        }
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("Solo: {}", solo_l.name))
+                                        .size(crate::widgets::FONT_SIZE_BODY)
+                                        .strong()
+                                        .color(ui.visuals().strong_text_color()),
+                                )
+                                .truncate(),
+                            )
+                            .on_hover_text(&solo_l.name);
+                        });
+                    });
+                });
+            });
+    }
 
     actions
 }

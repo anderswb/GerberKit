@@ -148,15 +148,15 @@ pub fn centered_tool_viewport_builder(
 }
 
 /// Build an in-window [`egui::Modal`] with a theme-aware dimmed backdrop scrim
-/// (`alpha = 175` Dark / `alpha = 105` Light) and crisp elevated frame border/shadow
-/// so modals separate cleanly from dense PCB traces.
+/// (`alpha = 205` Dark / `alpha = 145` Light, compensating for linear sRGB blending)
+/// and crisp elevated frame border/shadow so modals separate cleanly from dense PCB traces.
 pub fn app_modal(ctx: &egui::Context, id: egui::Id) -> egui::Modal {
     let style = ctx.global_style();
     let dark = style.visuals.dark_mode;
     let scrim = if dark {
-        Color32::from_black_alpha(175)
+        Color32::from_black_alpha(205)
     } else {
-        Color32::from_black_alpha(105)
+        Color32::from_black_alpha(145)
     };
     let border = if dark {
         Color32::from_rgb(76, 82, 94)
@@ -197,9 +197,12 @@ pub fn apply_theme(ctx: &egui::Context, theme: crate::config::ThemeMode) {
         visuals.weak_text_color = Some(Color32::from_rgb(154, 162, 174));
         visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(192, 198, 208);
         visuals.widgets.inactive.fg_stroke.color = Color32::from_rgb(212, 218, 226);
+        // Subtle 1 px border so unchecked checkboxes & inactive controls stay crisp on dark surfaces.
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(82, 88, 100));
     } else {
         visuals.disabled_alpha = 0.56;
         visuals.weak_text_color = Some(Color32::from_rgb(104, 110, 120));
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(176, 182, 192));
     }
     ctx.set_visuals(visuals);
     configure_scroll_style(ctx);
@@ -314,7 +317,11 @@ pub fn primary_button_sized(ui: &mut Ui, label: impl Into<String>, min_size: Vec
         w.active.expansion = 0.0;
 
         let text = egui::RichText::new(label.into()).strong().color(text_col);
-        ui.add(egui::Button::new(text).min_size(min_size))
+        ui.add(
+            egui::Button::new(text)
+                .min_size(min_size)
+                .corner_radius(CornerRadius::same(4)),
+        )
     })
     .inner
 }
@@ -338,7 +345,7 @@ pub fn danger_outline_button(ui: &mut Ui, label: impl Into<String>) -> Response 
                 w.active.expansion = 0.0;
 
                 let text = egui::RichText::new(label.into()).color(muted_fg);
-                ui.add(egui::Button::new(text))
+                ui.add(egui::Button::new(text).corner_radius(CornerRadius::same(4)))
             })
             .inner;
     }
@@ -387,7 +394,7 @@ pub fn danger_outline_button(ui: &mut Ui, label: impl Into<String>) -> Response 
         w.active.expansion = 0.0;
 
         let text = egui::RichText::new(label.into()).color(red_fg);
-        ui.add(egui::Button::new(text))
+        ui.add(egui::Button::new(text).corner_radius(CornerRadius::same(4)))
     })
     .inner
 }

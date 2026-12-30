@@ -139,8 +139,11 @@ impl GerberKitApp {
         // auto-collapses into the status-bar pill after 6 seconds, paused while hovered).
         let mut preflight_action: Option<PreflightUiAction> = None;
         let mut banner_hovered = false;
+        let preflight_tab_open =
+            self.left_drawer_open && self.left_tab == super::LeftTab::PreFlight;
         if self.board.is_some()
             && self.diff_session.is_none()
+            && !preflight_tab_open
             && self.preflight_banner_dismissed_gen != Some(self.board_gen)
             && let Some(report) = &self.preflight_report
             && report.counts().0 > 0
