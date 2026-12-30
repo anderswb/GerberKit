@@ -23,7 +23,7 @@ pub(crate) enum InlineDrillFixOutcome {
 }
 
 /// Format a live sample coordinate string (`Raw: X012345 -> Parsed: 12.345 mm`) for a given format.
-pub fn format_live_sample_coord(fmt: CoordinateFormat, dialect: FormatDialect) -> String {
+pub fn format_live_sample_coord(fmt: CoordinateFormat, _dialect: FormatDialect) -> String {
     let raw = "012345";
     let int_d = fmt.integer_digits as usize;
     let dec_d = fmt.decimal_digits as usize;
@@ -57,15 +57,8 @@ pub fn format_live_sample_coord(fmt: CoordinateFormat, dialect: FormatDialect) -
         CoordUnits::Millimeters => "mm",
         CoordUnits::Inches => "in",
     };
-    let mode_hint = match (dialect, fmt.zero_suppression) {
-        (FormatDialect::Excellon, ZeroSuppression::Leading) => "omit leading 0s",
-        (FormatDialect::Excellon, ZeroSuppression::Trailing) => "keep leading 0s",
-        (FormatDialect::Gerber, ZeroSuppression::Leading) => "omit leading 0s",
-        (FormatDialect::Gerber, ZeroSuppression::Trailing) => "omit trailing 0s",
-        (_, ZeroSuppression::None) => "fixed width",
-    };
     format!(
-        "Raw: X{raw} -> Parsed: {scaled:.prec$} {unit_str} ({mode_hint})",
+        "Raw: X{raw} -> Parsed: {scaled:.prec$} {unit_str}",
         prec = dec_d.min(5)
     )
 }
@@ -138,17 +131,17 @@ pub(crate) fn show_inline_drill_format_card(
 
             ui.label("Zero Mode:");
             ui.vertical(|ui| {
-                ui.selectable_value(
+                ui.radio_value(
                     &mut state.draft.zero_suppression,
                     ZeroSuppression::Leading,
                     "Omit leading 0s (TZ)",
                 );
-                ui.selectable_value(
+                ui.radio_value(
                     &mut state.draft.zero_suppression,
                     ZeroSuppression::Trailing,
                     "Keep leading 0s (LZ)",
                 );
-                ui.selectable_value(
+                ui.radio_value(
                     &mut state.draft.zero_suppression,
                     ZeroSuppression::None,
                     "Fixed width (None)",
@@ -189,6 +182,19 @@ pub(crate) fn show_inline_drill_format_card(
     });
 
     ui.add_space(8.0);
+    let preview_unit = match state.draft.units {
+        CoordUnits::Millimeters => "MM",
+        CoordUnits::Inches => "IN",
+    };
+    let preview_mode = match state.draft.zero_suppression {
+        ZeroSuppression::Leading => "Omit leading 0s (TZ)",
+        ZeroSuppression::Trailing => "Keep leading 0s (LZ)",
+        ZeroSuppression::None => "Fixed width (None)",
+    };
+    let preview_header = format!(
+        "{preview_unit} {}:{} · {preview_mode}",
+        state.draft.integer_digits, state.draft.decimal_digits
+    );
     egui::Frame::NONE
         .fill(ui.visuals().faint_bg_color)
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
@@ -197,7 +203,7 @@ pub(crate) fn show_inline_drill_format_card(
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.label(
-                RichText::new(state.draft.unambiguous_label(FormatDialect::Excellon))
+                RichText::new(preview_header)
                     .monospace()
                     .strong()
                     .size(crate::widgets::FONT_SIZE_BODY),

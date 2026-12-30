@@ -203,6 +203,7 @@ pub(super) fn show_multi_selection_inspector(
                     kv_text_row(ui, "Distinct Nets", &nets_str, action);
                 });
             });
+            ui.add_space(12.0);
         });
 }
 
@@ -323,6 +324,7 @@ pub(super) fn show_net_selection_inspector(
                     }
                 });
             }
+            ui.add_space(12.0);
         });
 }
 
@@ -503,6 +505,7 @@ pub(super) fn show_preflight_finding_inspector(
                     });
                 }
             });
+            ui.add_space(12.0);
         });
 }
 
@@ -725,6 +728,6 @@ pub(super) fn show_drc_violation_section(
                         kv_mono_row(ui, "Fingerprint", &fp, action);
                     });
                 });
-            ui.add_space(4.0);
+            ui.add_space(12.0);
         });
 }

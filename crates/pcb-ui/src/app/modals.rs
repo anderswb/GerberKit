@@ -176,7 +176,7 @@ impl GerberKitApp {
         let mut ok_clicked = false;
         let mut open_sample_clicked = false;
 
-        app_modal(egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
+        app_modal(ctx, egui::Id::unique("gerberkit_welcome_modal")).show(ctx, |ui| {
             ui.set_width(480.0);
             let sec_col = secondary_text_color(ui.visuals().dark_mode);
 
@@ -272,7 +272,7 @@ impl GerberKitApp {
         }
         let mut close_clicked = false;
 
-        let modal = app_modal(egui::Id::unique("gerberkit_about_modal")).show(ctx, |ui| {
+        let modal = app_modal(ctx, egui::Id::unique("gerberkit_about_modal")).show(ctx, |ui| {
             ui.set_min_width(440.0);
             let sec_col = secondary_text_color(ui.visuals().dark_mode);
 

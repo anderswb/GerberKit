@@ -190,6 +190,7 @@ pub(super) fn show_physical_net_inspector(
             inspector_card(ui, |ui| {
                 paint_net_stackup(ui, board, netlist, net, layer_displays);
             });
+            ui.add_space(12.0);
         });
 }
 

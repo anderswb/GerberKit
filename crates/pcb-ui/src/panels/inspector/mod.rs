@@ -350,7 +350,7 @@ pub fn show_inspector_panel(
                         }
                     });
                 });
-            ui.add_space(4.0);
+            ui.add_space(12.0);
         });
 
     action

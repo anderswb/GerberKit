@@ -112,12 +112,12 @@ impl GerberKitApp {
                             let total_w = btn_w * 2.0 + gap;
                             let left_pad = ((ui.available_width() - total_w) * 0.5).max(0.0);
                             ui.add_space(left_pad);
-                            if ui
-                                .add(
-                                    egui::Button::new("Import... (Ctrl+O)")
-                                        .min_size(egui::vec2(btn_w, 30.0)),
-                                )
-                                .clicked()
+                            if crate::widgets::primary_button_sized(
+                                ui,
+                                "Import... (Ctrl+O)",
+                                egui::vec2(btn_w, 30.0),
+                            )
+                            .clicked()
                             {
                                 open_import_clicked = true;
                             }

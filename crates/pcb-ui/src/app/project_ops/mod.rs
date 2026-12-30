@@ -138,8 +138,9 @@ impl GerberKitApp {
         let mut choice_discard = false;
         let mut choice_cancel = false;
 
-        let modal =
-            crate::widgets::app_modal(egui::Id::unique("unsaved_changes_modal")).show(ctx, |ui| {
+        let modal = crate::widgets::app_modal(ctx, egui::Id::unique("unsaved_changes_modal")).show(
+            ctx,
+            |ui| {
                 ui.set_min_width(360.0);
                 ui.strong("Unsaved Changes");
                 ui.add_space(6.0);
@@ -156,7 +157,8 @@ impl GerberKitApp {
                         choice_cancel = true;
                     }
                 });
-            });
+            },
+        );
 
         if choice_save {
             match self.save_project_sync() {

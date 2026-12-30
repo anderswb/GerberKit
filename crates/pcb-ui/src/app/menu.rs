@@ -8,9 +8,19 @@ use crate::panels::{
     layer_preset_available,
 };
 use crate::session::PendingBoardAction;
-use crate::widgets::{menu_checkbox_with_shortcut, menu_radio_with_shortcut};
+use crate::widgets::{
+    menu_checkbox_with_shortcut, menu_gutter_button, menu_gutter_spacer, menu_radio_with_shortcut,
+};
 
 use super::{GerberKitApp, RulerMode};
+
+fn display_shortcut(binding: &str) -> &str {
+    if binding.eq_ignore_ascii_case("escape") {
+        "Esc"
+    } else {
+        binding
+    }
+}
 
 impl GerberKitApp {
     pub(super) fn show_menu_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -38,6 +48,7 @@ impl GerberKitApp {
         egui::MenuBar::new().ui(ui, |ui| {
             // ── File ──────────────────────────────────────────────────────────────
             let file_menu_resp = ui.menu_button("File", |ui| {
+                ui.set_min_width(220.0);
                 if ui.button("New Project").clicked() {
                     ui.close();
                     self.request_board_action(PendingBoardAction::NewProject, ctx);
@@ -89,6 +100,7 @@ impl GerberKitApp {
                 ui.separator();
                 ui.add_enabled_ui(has_board, |ui| {
                     ui.menu_button("Export", |ui| {
+                        ui.set_min_width(205.0);
                         if ui
                             .add(egui::Button::new("Image (PNG)...").shortcut_text("Ctrl+Shift+E"))
                             .clicked()
@@ -173,6 +185,7 @@ impl GerberKitApp {
 
             // ── Edit ──────────────────────────────────────────────────────────────
             let edit_menu_resp = ui.menu_button("Edit", |ui| {
+                ui.set_min_width(250.0);
                 if ui
                     .add(
                         egui::Button::new("Command Palette / Find...")
@@ -210,7 +223,8 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_clearable,
-                        egui::Button::new("Clear Selection & Tools").shortcut_text(&kb.cancel),
+                        egui::Button::new("Clear Selection & Tools")
+                            .shortcut_text(display_shortcut(&kb.cancel)),
                     )
                     .clicked()
                 {
@@ -232,10 +246,12 @@ impl GerberKitApp {
 
             // ── View ──────────────────────────────────────────────────────────────
             let view_menu_resp = ui.menu_button("View", |ui| {
+                ui.set_min_width(230.0);
+                ui.set_max_width(265.0);
                 if ui
                     .add_enabled(
                         has_board,
-                        egui::Button::new("Fit Board to View").shortcut_text(&kb.fit_view),
+                        menu_gutter_button("Fit Board to View").shortcut_text(&kb.fit_view),
                     )
                     .clicked()
                 {
@@ -243,13 +259,13 @@ impl GerberKitApp {
                     self.fit_board_to_view();
                 }
                 if ui
-                    .add_enabled(has_board, egui::Button::new("Zoom In").shortcut_text("+"))
+                    .add_enabled(has_board, menu_gutter_button("Zoom In").shortcut_text("+"))
                     .clicked()
                 {
                     self.zoom_viewport(1.25);
                 }
                 if ui
-                    .add_enabled(has_board, egui::Button::new("Zoom Out").shortcut_text("-"))
+                    .add_enabled(has_board, menu_gutter_button("Zoom Out").shortcut_text("-"))
                     .clicked()
                 {
                     self.zoom_viewport(1.0 / 1.25);
@@ -270,34 +286,46 @@ impl GerberKitApp {
                 });
 
                 ui.separator();
+                ui.add_enabled_ui(has_board, |ui| {
+                    if menu_checkbox_with_shortcut(
+                        ui,
+                        &mut self.config.viewport.show_grid,
+                        "Show Grid",
+                        &kb.toggle_grid,
+                    )
+                    .changed()
+                    {
+                        let _ = self.config.save();
+                    }
+                });
                 if menu_checkbox_with_shortcut(
                     ui,
-                    &mut self.config.viewport.show_grid,
-                    "Show Grid",
-                    &kb.toggle_grid,
+                    &mut self.show_board_profile,
+                    "Show Board Profile",
+                    "",
                 )
                 .changed()
-                {
-                    let _ = self.config.save();
-                }
-                if ui
-                    .checkbox(&mut self.show_board_profile, "Show Board Profile")
-                    .changed()
                 {
                     self.config.show_board_profile = self.show_board_profile;
                     let _ = self.config.save();
                     self.mark_project_dirty();
                 }
-                ui.add_enabled(
-                    has_netlist,
-                    egui::Checkbox::new(&mut self.show_ipc356_overlay, "IPC-D-356 Test Points"),
-                );
-                ui.add_enabled(
-                    has_netlist,
-                    egui::Checkbox::new(&mut self.show_ipc356_ratsnest, "Selected Net Ratsnest"),
-                );
+                ui.add_enabled_ui(has_netlist, |ui| {
+                    menu_checkbox_with_shortcut(
+                        ui,
+                        &mut self.show_ipc356_overlay,
+                        "IPC-D-356 Test Points",
+                        "",
+                    );
+                    menu_checkbox_with_shortcut(
+                        ui,
+                        &mut self.show_ipc356_ratsnest,
+                        "Selected Net Ratsnest",
+                        "",
+                    );
+                });
 
-                ui.menu_button("Units", |ui| {
+                ui.menu_button((menu_gutter_spacer(), "Units"), |ui| {
                     if ui
                         .radio_value(
                             &mut self.config.units.primary,
@@ -333,7 +361,7 @@ impl GerberKitApp {
                     }
                 });
 
-                ui.menu_button("Input Device", |ui| {
+                ui.menu_button((menu_gutter_spacer(), "Input Device"), |ui| {
                     if ui
                         .radio_value(
                             &mut self.config.viewport.input_device,
@@ -358,7 +386,7 @@ impl GerberKitApp {
                     }
                 });
 
-                ui.menu_button("Theme", |ui| {
+                ui.menu_button((menu_gutter_spacer(), "Theme"), |ui| {
                     for (mode, label) in [
                         (ThemeMode::Dark, "Dark"),
                         (ThemeMode::Light, "Light"),
@@ -377,7 +405,7 @@ impl GerberKitApp {
                 if let Some(session) = &mut self.diff_session {
                     let mut exit_diff = false;
                     let mut swap_revs = false;
-                    ui.menu_button("Revision Diff", |ui| {
+                    ui.menu_button((menu_gutter_spacer(), "Revision Diff"), |ui| {
                         for &mode in DiffViewMode::ALL {
                             if ui
                                 .radio(session.global_mode == mode, mode.label())
@@ -407,10 +435,15 @@ impl GerberKitApp {
                 }
 
                 ui.add_enabled_ui(has_board && !in_diff_mode, |ui| {
-                    ui.menu_button("Render Mode", |ui| {
-                        if ui
-                            .radio(self.render_mode == RenderMode::CamXRay, "CAM X-Ray")
-                            .clicked()
+                    ui.menu_button((menu_gutter_spacer(), "Render Mode"), |ui| {
+                        ui.set_min_width(175.0);
+                        if menu_radio_with_shortcut(
+                            ui,
+                            self.render_mode == RenderMode::CamXRay,
+                            "CAM X-Ray",
+                            "",
+                        )
+                        .clicked()
                         {
                             self.set_render_mode(RenderMode::CamXRay);
                             ui.close();
@@ -432,7 +465,7 @@ impl GerberKitApp {
                 ui.add_enabled_ui(
                     has_board && self.render_mode == RenderMode::Realistic2D,
                     |ui| {
-                        ui.menu_button("Board Appearance", |ui| {
+                        ui.menu_button((menu_gutter_spacer(), "Board Appearance"), |ui| {
                             ui.menu_button("Solder Mask", |ui| {
                                 if ui
                                     .radio(
@@ -502,23 +535,24 @@ impl GerberKitApp {
                 );
 
                 ui.separator();
-                if ui
-                    .checkbox(
-                        &mut self.config.viewport.show_refdes_labels,
-                        "Show Refdes Labels",
-                    )
-                    .changed()
+                if menu_checkbox_with_shortcut(
+                    ui,
+                    &mut self.config.viewport.show_refdes_labels,
+                    "Show Refdes Labels",
+                    "",
+                )
+                .changed()
                 {
                     let _ = self.config.save();
                 }
-                ui.checkbox(&mut self.show_toolbar, "Toolbar");
+                menu_checkbox_with_shortcut(ui, &mut self.show_toolbar, "Toolbar", "");
                 menu_checkbox_with_shortcut(
                     ui,
                     &mut self.left_drawer_open,
-                    "Left Drawer",
+                    "Left Sidebar",
                     "Ctrl+B",
                 );
-                ui.checkbox(&mut self.inspector_open, "Inspector Panel");
+                menu_checkbox_with_shortcut(ui, &mut self.inspector_open, "Right Sidebar", "");
                 menu_checkbox_with_shortcut(
                     ui,
                     &mut self.diagnostics_open,
@@ -531,6 +565,7 @@ impl GerberKitApp {
 
             // ── Layers ────────────────────────────────────────────────────────────
             let layers_menu_resp = ui.menu_button("Layers", |ui| {
+                ui.set_min_width(255.0);
                 for (label, preset) in [
                     ("Top Side", LayerPreset::Top),
                     ("Bottom Side", LayerPreset::Bottom),
@@ -633,19 +668,11 @@ impl GerberKitApp {
 
                 ui.separator();
                 let can_edit_stackup = has_board && !in_diff_mode && self.active_plan.is_some();
-                let stackup_icon_tint = if can_edit_stackup {
-                    ui.visuals().text_color()
-                } else {
-                    ui.visuals().text_color().gamma_multiply(0.55)
-                };
                 if ui
                     .add_enabled(
                         can_edit_stackup,
-                        egui::Button::image_and_text(
-                            crate::icons::Icon::SlidersHorizontal.image(12.5, stackup_icon_tint),
-                            "Edit Stackup & Formats...",
-                        )
-                        .shortcut_text("Ctrl+Shift+I"),
+                        egui::Button::new("Edit Stackup & Formats...")
+                            .shortcut_text("Ctrl+Shift+I"),
                     )
                     .clicked()
                 {
@@ -680,12 +707,13 @@ impl GerberKitApp {
 
             // ── Tools ─────────────────────────────────────────────────────────────
             let tools_menu_resp = ui.menu_button("Tools", |ui| {
+                ui.set_min_width(255.0);
                 ui.add_enabled_ui(has_board, |ui| {
                     if menu_radio_with_shortcut(
                         ui,
                         self.ruler_mode == RulerMode::Off,
                         "Select / Inspect",
-                        &kb.cancel,
+                        display_shortcut(&kb.cancel),
                     )
                     .clicked()
                     {
@@ -720,7 +748,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_board && !in_diff_mode,
-                        egui::Button::new("Define Board Outline…"),
+                        menu_gutter_button("Define Board Outline…"),
                     )
                     .clicked()
                 {
@@ -730,7 +758,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_layers && !in_diff_mode,
-                        egui::Button::new("Align Layer by Two Objects..."),
+                        menu_gutter_button("Align Layer by Two Objects..."),
                     )
                     .clicked()
                 {
@@ -741,7 +769,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         tools_drill_layer.is_some() && !in_diff_mode,
-                        egui::Button::new("Auto-Align Drill to Copper"),
+                        menu_gutter_button("Auto-Align Drill to Copper"),
                     )
                     .clicked()
                 {
@@ -753,7 +781,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_layers,
-                        egui::Button::new("Gerber & Drill Code Report..."),
+                        menu_gutter_button("Gerber & Drill Code Report..."),
                     )
                     .clicked()
                 {
@@ -766,21 +794,21 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_board && !in_diff_mode && self.preflight_run.is_none(),
-                        egui::Button::new("Pre-Flight Audit"),
+                        menu_gutter_button("Pre-Flight Audit"),
                     )
                     .clicked()
                 {
                     ui.close();
                     self.run_preflight_audit(ctx);
                 }
-                if ui.add(egui::Button::new("DRC Rules & Presets…")).clicked() {
+                if ui.add(menu_gutter_button("DRC Rules & Presets…")).clicked() {
                     ui.close();
                     self.open_drc_dialog();
                 }
                 if ui
                     .add_enabled(
                         has_board && !in_diff_mode && self.drc_run.is_none(),
-                        egui::Button::new("Run DRC").shortcut_text("Ctrl+Shift+D"),
+                        menu_gutter_button("Run DRC").shortcut_text("Ctrl+Shift+D"),
                     )
                     .clicked()
                 {
@@ -790,7 +818,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_board && !in_diff_mode && !self.physical_nets.is_extracting(),
-                        egui::Button::new("Extract Physical Nets"),
+                        menu_gutter_button("Extract Physical Nets"),
                     )
                     .clicked()
                 {
@@ -803,6 +831,7 @@ impl GerberKitApp {
 
             // ── Help ──────────────────────────────────────────────────────────────
             let help_menu_resp = ui.menu_button("Help", |ui| {
+                ui.set_min_width(190.0);
                 if ui
                     .add(egui::Button::new("Keyboard Shortcuts...").shortcut_text("F1"))
                     .clicked()

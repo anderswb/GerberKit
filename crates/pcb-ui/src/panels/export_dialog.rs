@@ -187,8 +187,8 @@ pub fn show_export_dialog(
     let mut cancel_clicked = false;
     let mut export_clicked = false;
 
-    let modal = app_modal(egui::Id::unique("export_dialog_modal")).show(ctx, |ui| {
-        ui.set_width(440.0);
+    let modal = app_modal(ctx, egui::Id::unique("export_dialog_modal")).show(ctx, |ui| {
+        ui.set_width(448.0);
         let dark = ui.visuals().dark_mode;
         let sec = secondary_text_color(dark);
 
@@ -196,6 +196,15 @@ pub fn show_export_dialog(
         ui.horizontal(|ui| {
             ui.heading("Export");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::new("×").frame(false))
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text("Close (Esc)")
+                    .clicked()
+                {
+                    cancel_clicked = true;
+                }
+                ui.add_space(4.0);
                 ui.colored_label(sec, &dctx.board.name);
             });
         });
@@ -211,47 +220,6 @@ pub fn show_export_dialog(
             ],
         );
         ui.add_space(10.0);
-
-        // Region selector (shared between PNG & SVG)
-        ui.label(egui::RichText::new("Region").strong());
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut state.region, ExportRegionKind::FullBoard, "Full Board");
-            ui.add_space(10.0);
-            ui.radio_value(
-                &mut state.region,
-                ExportRegionKind::CurrentViewport,
-                "Current Viewport",
-            );
-        });
-        if state.region == ExportRegionKind::FullBoard {
-            ui.horizontal(|ui| {
-                ui.add_space(20.0);
-                ui.colored_label(sec, "Margin:");
-                let mut margin_disp = mm_to_unit(state.margin_mm, dctx.units.primary);
-                let (max_val, step, decimals) = match dctx.units.primary {
-                    DisplayUnit::Mm => (100.0, 0.5, 2),
-                    DisplayUnit::Mil => (4000.0, 10.0, 1),
-                    DisplayUnit::Inch => (4.0, 0.05, 3),
-                };
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut margin_disp)
-                            .range(0.0..=max_val)
-                            .speed(step)
-                            .fixed_decimals(decimals)
-                            .suffix(format!(" {}", dctx.units.suffix())),
-                    )
-                    .changed()
-                {
-                    state.margin_mm = unit_to_mm(margin_disp, dctx.units.primary).clamp(0.0, 100.0);
-                }
-            });
-        }
-
-        ui.add_space(6.0);
-        ui.separator();
-        ui.add_space(6.0);
 
         let region = resolve_export_region(state, dctx.viewport_region);
         let region_dims_nm = resolve_region_dims_nm(region, dctx.full_board_bbox);
@@ -270,30 +238,106 @@ pub fn show_export_dialog(
             }
         };
 
-        match state.format {
-            ExportFormat::Png => {
-                if state.needs_pixel_seed {
-                    let seed_opts = PngExportOptions {
-                        region,
-                        sizing: PngSizing::Dpi(state.dpi.clamp(MIN_DPI, MAX_DPI)),
-                        background: state
-                            .png_bg
-                            .resolve(dctx.canvas_theme_rgb, state.custom_bg_rgb),
-                        render_mode: state.png_render_mode,
-                        realistic_style: dctx.realistic_style,
-                        flipped_x: dctx.flipped_x,
+        if state.format == ExportFormat::Svg && dctx.in_diff_mode {
+            let amber = warning_amber(dark);
+            let bg = if dark {
+                Color32::from_rgba_unmultiplied(255, 195, 80, 26)
+            } else {
+                Color32::from_rgba_unmultiplied(217, 119, 6, 24)
+            };
+            egui::Frame::NONE
+                .fill(bg)
+                .stroke(Stroke::new(1.0, amber.gamma_multiply(0.55)))
+                .corner_radius(CornerRadius::same(4))
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.colored_label(
+                        amber,
+                        "SVG export is available for single boards; exit Diff Mode or use PNG export for Revision Diff.",
+                    );
+                });
+            ui.add_space(8.0);
+        }
+
+        // Unified 2-column left-label form grid shared by Region + PNG/SVG options
+        egui::Grid::new("export_form_grid")
+            .num_columns(2)
+            .min_col_width(104.0)
+            .spacing([14.0, 8.0])
+            .show(ui, |ui| {
+                ui.colored_label(sec, "Region");
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut state.region, ExportRegionKind::FullBoard, "Full Board");
+                    ui.add_space(8.0);
+                    ui.radio_value(
+                        &mut state.region,
+                        ExportRegionKind::CurrentViewport,
+                        "Current Viewport",
+                    );
+                });
+                ui.end_row();
+
+                if state.region == ExportRegionKind::FullBoard {
+                    ui.colored_label(sec, "Margin");
+                    let mut margin_disp = mm_to_unit(state.margin_mm, dctx.units.primary);
+                    let (max_val, step, decimals) = match dctx.units.primary {
+                        DisplayUnit::Mm => (100.0, 0.5, 2),
+                        DisplayUnit::Mil => (4000.0, 10.0, 1),
+                        DisplayUnit::Inch => (4.0, 0.05, 3),
                     };
-                    if let Ok(layout) = compute_png_export_layout(dctx.full_board_bbox, &seed_opts)
+                    if ui
+                        .add(
+                            egui::DragValue::new(&mut margin_disp)
+                                .range(0.0..=max_val)
+                                .speed(step)
+                                .fixed_decimals(decimals)
+                                .suffix(format!(" {}", dctx.units.suffix())),
+                        )
+                        .changed()
                     {
-                        state.pixel_width = layout.width.clamp(1, MAX_EXPORT_DIM);
-                        state.pixel_height = layout.height.clamp(1, MAX_EXPORT_DIM);
-                        state.needs_pixel_seed = false;
+                        state.margin_mm =
+                            unit_to_mm(margin_disp, dctx.units.primary).clamp(0.0, 100.0);
+                    }
+                    ui.end_row();
+                }
+
+                match state.format {
+                    ExportFormat::Png => {
+                        if state.needs_pixel_seed {
+                            let seed_opts = PngExportOptions {
+                                region,
+                                sizing: PngSizing::Dpi(state.dpi.clamp(MIN_DPI, MAX_DPI)),
+                                background: state
+                                    .png_bg
+                                    .resolve(dctx.canvas_theme_rgb, state.custom_bg_rgb),
+                                render_mode: state.png_render_mode,
+                                realistic_style: dctx.realistic_style,
+                                flipped_x: dctx.flipped_x,
+                            };
+                            if let Ok(layout) =
+                                compute_png_export_layout(dctx.full_board_bbox, &seed_opts)
+                            {
+                                state.pixel_width = layout.width.clamp(1, MAX_EXPORT_DIM);
+                                state.pixel_height = layout.height.clamp(1, MAX_EXPORT_DIM);
+                                state.needs_pixel_seed = false;
+                            }
+                        }
+                        show_png_grid_rows(ui, state, dctx, region, region_dims_nm, sec);
+                    }
+                    ExportFormat::Svg => {
+                        show_svg_grid_rows(ui, state, dctx, sec);
                     }
                 }
-                show_png_controls(ui, state, dctx, region, region_dims_nm, sec, dark);
+            });
+
+        ui.add_space(10.0);
+        match state.format {
+            ExportFormat::Png => {
+                show_png_summary_bar(ui, state, dctx, region, region_dims_nm, dark);
             }
             ExportFormat::Svg => {
-                show_svg_controls(ui, state, dctx, sec, dark);
+                show_svg_summary_bar(ui, state, dctx, region_dims_nm, can_export, dark);
             }
         }
 
@@ -362,148 +406,145 @@ pub fn show_export_dialog(
     action
 }
 
-fn show_png_controls(
+fn show_png_grid_rows(
     ui: &mut Ui,
     state: &mut ExportDialogState,
     dctx: &ExportDialogContext<'_>,
     region: ExportRegion,
     region_dims_nm: Option<(f64, f64)>,
     sec: Color32,
+) {
+    ui.colored_label(sec, "Render Mode");
+    if dctx.in_diff_mode {
+        ui.strong("Revision Diff");
+    } else {
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut state.png_render_mode, RenderMode::CamXRay, "CAM X-Ray");
+            ui.radio_value(
+                &mut state.png_render_mode,
+                RenderMode::Realistic2D,
+                "Realistic 2D",
+            );
+        });
+    }
+    ui.end_row();
+
+    ui.colored_label(sec, "Resolution");
+    let prev_mode = state.png_sizing_mode;
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut state.png_sizing_mode, PngSizingMode::Dpi, "DPI");
+        ui.radio_value(&mut state.png_sizing_mode, PngSizingMode::Pixels, "Pixels");
+    });
+    if prev_mode != state.png_sizing_mode && state.png_sizing_mode == PngSizingMode::Pixels {
+        let seed_opts = PngExportOptions {
+            region,
+            sizing: PngSizing::Dpi(state.dpi.clamp(MIN_DPI, MAX_DPI)),
+            background: state
+                .png_bg
+                .resolve(dctx.canvas_theme_rgb, state.custom_bg_rgb),
+            render_mode: state.png_render_mode,
+            realistic_style: dctx.realistic_style,
+            flipped_x: dctx.flipped_x,
+        };
+        if let Ok(layout) = compute_png_export_layout(dctx.full_board_bbox, &seed_opts) {
+            state.pixel_width = layout.width.clamp(1, MAX_EXPORT_DIM);
+            state.pixel_height = layout.height.clamp(1, MAX_EXPORT_DIM);
+        }
+    }
+    ui.end_row();
+
+    // Sizing detail row
+    ui.label("");
+    match state.png_sizing_mode {
+        PngSizingMode::Dpi => {
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    for preset in DPI_PRESETS {
+                        let selected = state.dpi == preset;
+                        if ui
+                            .add(egui::Button::selectable(selected, format!("{preset}")))
+                            .on_hover_cursor(CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            state.dpi = preset;
+                        }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut state.dpi)
+                            .range(MIN_DPI..=MAX_DPI)
+                            .speed(10.0)
+                            .suffix(" DPI"),
+                    );
+                    state.dpi = state.dpi.clamp(MIN_DPI, MAX_DPI);
+                });
+            });
+        }
+        PngSizingMode::Pixels => {
+            let aspect = region_dims_nm
+                .map(|(w, h)| (w / h.max(1.0)).max(1e-6))
+                .unwrap_or_else(|| {
+                    f64::from(state.pixel_width.max(1)) / f64::from(state.pixel_height.max(1))
+                });
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    let w_resp = ui.add(
+                        egui::DragValue::new(&mut state.pixel_width)
+                            .range(1..=MAX_EXPORT_DIM)
+                            .speed(16.0)
+                            .suffix(" px"),
+                    );
+                    ui.colored_label(sec, "×");
+                    let h_resp = ui.add(
+                        egui::DragValue::new(&mut state.pixel_height)
+                            .range(1..=MAX_EXPORT_DIM)
+                            .speed(16.0)
+                            .suffix(" px"),
+                    );
+                    if w_resp.changed() && state.lock_aspect {
+                        state.pixel_height = ((f64::from(state.pixel_width) / aspect)
+                            .round()
+                            .clamp(1.0, f64::from(MAX_EXPORT_DIM)))
+                            as u32;
+                    } else if h_resp.changed() && state.lock_aspect {
+                        state.pixel_width = ((f64::from(state.pixel_height) * aspect)
+                            .round()
+                            .clamp(1.0, f64::from(MAX_EXPORT_DIM)))
+                            as u32;
+                    }
+                });
+                ui.checkbox(&mut state.lock_aspect, "Lock aspect ratio");
+            });
+        }
+    }
+    ui.end_row();
+
+    ui.colored_label(sec, "Background");
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("export_png_bg")
+            .selected_text(state.png_bg.label())
+            .width(140.0)
+            .show_ui(ui, |ui| {
+                for choice in ExportBgChoice::PNG_ALL {
+                    ui.selectable_value(&mut state.png_bg, choice, choice.label());
+                }
+            });
+        if state.png_bg == ExportBgChoice::Custom {
+            ui.color_edit_button_srgb(&mut state.custom_bg_rgb);
+        }
+    });
+    ui.end_row();
+}
+
+fn show_png_summary_bar(
+    ui: &mut Ui,
+    state: &ExportDialogState,
+    dctx: &ExportDialogContext<'_>,
+    region: ExportRegion,
+    region_dims_nm: Option<(f64, f64)>,
     dark: bool,
 ) {
-    // Render mode readout / quick switch
-    egui::Grid::new("export_png_grid")
-        .num_columns(2)
-        .spacing([14.0, 8.0])
-        .show(ui, |ui| {
-            ui.colored_label(sec, "Render Mode");
-            if dctx.in_diff_mode {
-                ui.strong("Revision Diff");
-            } else {
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut state.png_render_mode, RenderMode::CamXRay, "CAM X-Ray");
-                    ui.radio_value(
-                        &mut state.png_render_mode,
-                        RenderMode::Realistic2D,
-                        "Realistic 2D",
-                    );
-                });
-            }
-            ui.end_row();
-
-            ui.colored_label(sec, "Resolution");
-            let prev_mode = state.png_sizing_mode;
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut state.png_sizing_mode, PngSizingMode::Dpi, "DPI");
-                ui.radio_value(&mut state.png_sizing_mode, PngSizingMode::Pixels, "Pixels");
-            });
-            if prev_mode != state.png_sizing_mode && state.png_sizing_mode == PngSizingMode::Pixels
-            {
-                let seed_opts = PngExportOptions {
-                    region,
-                    sizing: PngSizing::Dpi(state.dpi.clamp(MIN_DPI, MAX_DPI)),
-                    background: state
-                        .png_bg
-                        .resolve(dctx.canvas_theme_rgb, state.custom_bg_rgb),
-                    render_mode: state.png_render_mode,
-                    realistic_style: dctx.realistic_style,
-                    flipped_x: dctx.flipped_x,
-                };
-                if let Ok(layout) = compute_png_export_layout(dctx.full_board_bbox, &seed_opts) {
-                    state.pixel_width = layout.width.clamp(1, MAX_EXPORT_DIM);
-                    state.pixel_height = layout.height.clamp(1, MAX_EXPORT_DIM);
-                }
-            }
-            ui.end_row();
-
-            // Sizing detail row
-            ui.label("");
-            match state.png_sizing_mode {
-                PngSizingMode::Dpi => {
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            for preset in DPI_PRESETS {
-                                let selected = state.dpi == preset;
-                                if ui
-                                    .add(egui::Button::selectable(selected, format!("{preset}")))
-                                    .on_hover_cursor(CursorIcon::PointingHand)
-                                    .clicked()
-                                {
-                                    state.dpi = preset;
-                                }
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::DragValue::new(&mut state.dpi)
-                                    .range(MIN_DPI..=MAX_DPI)
-                                    .speed(10.0)
-                                    .suffix(" DPI"),
-                            );
-                            state.dpi = state.dpi.clamp(MIN_DPI, MAX_DPI);
-                        });
-                    });
-                }
-                PngSizingMode::Pixels => {
-                    let aspect = region_dims_nm
-                        .map(|(w, h)| (w / h.max(1.0)).max(1e-6))
-                        .unwrap_or_else(|| {
-                            f64::from(state.pixel_width.max(1))
-                                / f64::from(state.pixel_height.max(1))
-                        });
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            let w_resp = ui.add(
-                                egui::DragValue::new(&mut state.pixel_width)
-                                    .range(1..=MAX_EXPORT_DIM)
-                                    .speed(16.0)
-                                    .suffix(" px"),
-                            );
-                            ui.colored_label(sec, "x");
-                            let h_resp = ui.add(
-                                egui::DragValue::new(&mut state.pixel_height)
-                                    .range(1..=MAX_EXPORT_DIM)
-                                    .speed(16.0)
-                                    .suffix(" px"),
-                            );
-                            if w_resp.changed() && state.lock_aspect {
-                                state.pixel_height = ((f64::from(state.pixel_width) / aspect)
-                                    .round()
-                                    .clamp(1.0, f64::from(MAX_EXPORT_DIM)))
-                                    as u32;
-                            } else if h_resp.changed() && state.lock_aspect {
-                                state.pixel_width = ((f64::from(state.pixel_height) * aspect)
-                                    .round()
-                                    .clamp(1.0, f64::from(MAX_EXPORT_DIM)))
-                                    as u32;
-                            }
-                        });
-                        ui.checkbox(&mut state.lock_aspect, "Lock aspect ratio");
-                    });
-                }
-            }
-            ui.end_row();
-
-            ui.colored_label(sec, "Background");
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt("export_png_bg")
-                    .selected_text(state.png_bg.label())
-                    .width(140.0)
-                    .show_ui(ui, |ui| {
-                        for choice in ExportBgChoice::PNG_ALL {
-                            ui.selectable_value(&mut state.png_bg, choice, choice.label());
-                        }
-                    });
-                if state.png_bg == ExportBgChoice::Custom {
-                    ui.color_edit_button_srgb(&mut state.custom_bg_rgb);
-                }
-            });
-            ui.end_row();
-        });
-
-    ui.add_space(10.0);
-
-    // Live output summary pill
     let preview_opts = PngExportOptions {
         region,
         sizing: match state.png_sizing_mode {
@@ -554,7 +595,7 @@ fn show_png_controls(
                         DisplayUnit::Inch => 3,
                     };
                     let summary = format!(
-                        "{} x {} px  ·  {:.dim_dec$} x {:.dim_dec$} {}  ·  ~{:.1} MB RGBA",
+                        "{} × {} px  ·  {:.dim_dec$} × {:.dim_dec$} {}  ·  ~{:.1} MB RGBA",
                         fmt_commas(u64::from(layout.width)),
                         fmt_commas(u64::from(layout.height)),
                         w_u,
@@ -595,96 +636,157 @@ fn show_png_controls(
         });
 }
 
-fn show_svg_controls(
+fn show_svg_grid_rows(
     ui: &mut Ui,
     state: &mut ExportDialogState,
     dctx: &ExportDialogContext<'_>,
     sec: Color32,
+) {
+    let enabled = !dctx.in_diff_mode;
+
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.colored_label(sec, "Background");
+    });
+    ui.add_enabled_ui(enabled, |ui| {
+        egui::ComboBox::from_id_salt("export_svg_bg")
+            .selected_text(state.svg_bg.label())
+            .width(140.0)
+            .show_ui(ui, |ui| {
+                for choice in ExportBgChoice::SVG_ALL {
+                    ui.selectable_value(&mut state.svg_bg, choice, choice.label());
+                }
+            })
+            .response
+            .on_hover_text(
+                "Choose Transparent for editable vector layers, or a preset solid fill; custom solid backgrounds are available in PNG export",
+            );
+    });
+    ui.end_row();
+
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.vertical(|ui| {
+            ui.add_space(2.0);
+            ui.colored_label(sec, "Vector Output");
+        });
+    });
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.vertical(|ui| {
+            ui.radio_value(
+                &mut state.svg_flatten_polarity,
+                false,
+                "Native SVG + Masks (smaller, editable)",
+            );
+            ui.radio_value(
+                &mut state.svg_flatten_polarity,
+                true,
+                "Flatten Polygons (CAD / laser compatible)",
+            );
+        });
+    });
+    ui.end_row();
+
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.colored_label(sec, "Hairline Width");
+    });
+    ui.add_enabled_ui(enabled, |ui| {
+        let mut hw_disp = mm_to_unit(state.svg_hairline_mm, dctx.units.primary);
+        let (max_val, step, decimals) = match dctx.units.primary {
+            DisplayUnit::Mm => (5.0, 0.01, 2),
+            DisplayUnit::Mil => (200.0, 0.5, 2),
+            DisplayUnit::Inch => (0.2, 0.001, 4),
+        };
+        if ui
+            .add(
+                egui::DragValue::new(&mut hw_disp)
+                    .range(0.0..=max_val)
+                    .speed(step)
+                    .fixed_decimals(decimals)
+                    .suffix(format!(" {}", dctx.units.suffix())),
+            )
+            .changed()
+        {
+            state.svg_hairline_mm = unit_to_mm(hw_disp, dctx.units.primary).clamp(0.0, 5.0);
+        }
+    });
+    ui.end_row();
+
+    ui.label("");
+    ui.add_enabled_ui(enabled, |ui| {
+        ui.checkbox(&mut state.svg_include_hidden, "Include hidden layers");
+    });
+    ui.end_row();
+}
+
+fn show_svg_summary_bar(
+    ui: &mut Ui,
+    state: &ExportDialogState,
+    dctx: &ExportDialogContext<'_>,
+    region_dims_nm: Option<(f64, f64)>,
+    can_export: bool,
     dark: bool,
 ) {
-    if dctx.in_diff_mode {
-        let amber = warning_amber(dark);
-        let bg = if dark {
-            Color32::from_rgba_unmultiplied(255, 195, 80, 26)
-        } else {
-            Color32::from_rgba_unmultiplied(217, 119, 6, 24)
-        };
-        egui::Frame::NONE
-            .fill(bg)
-            .stroke(Stroke::new(1.0, amber.gamma_multiply(0.55)))
-            .corner_radius(CornerRadius::same(4))
-            .inner_margin(Margin::symmetric(10, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.colored_label(
-                    amber,
-                    "SVG export is available for single boards; exit Diff Mode or use PNG export for Revision Diff.",
-                );
-            });
-        ui.add_space(8.0);
-    }
+    let pill_bg = if dark {
+        ui.visuals().extreme_bg_color
+    } else {
+        Color32::from_rgb(242, 244, 247)
+    };
+    let pill_stroke = ui.visuals().widgets.noninteractive.bg_stroke;
 
-    ui.add_enabled_ui(!dctx.in_diff_mode, |ui| {
-        egui::Grid::new("export_svg_grid")
-            .num_columns(2)
-            .spacing([14.0, 8.0])
-            .show(ui, |ui| {
-                ui.colored_label(sec, "Background");
-                egui::ComboBox::from_id_salt("export_svg_bg")
-                    .selected_text(state.svg_bg.label())
-                    .width(140.0)
-                    .show_ui(ui, |ui| {
-                        for choice in ExportBgChoice::SVG_ALL {
-                            ui.selectable_value(&mut state.svg_bg, choice, choice.label());
-                        }
-                    })
-                    .response
-                    .on_hover_text(
-                        "Choose Transparent for editable vector layers, or a preset solid fill; custom solid backgrounds are available in PNG export",
-                    );
-                ui.end_row();
+    let layer_count = if state.svg_include_hidden {
+        dctx.board.layers.len()
+    } else {
+        dctx.board
+            .layers
+            .iter()
+            .enumerate()
+            .filter(|(i, l)| {
+                dctx.layer_displays
+                    .get(*i)
+                    .map_or(l.display.visible, |d| d.visible)
+            })
+            .count()
+    };
+    let layer_word = if layer_count == 1 { "layer" } else { "layers" };
+    let layer_scope = if state.svg_include_hidden {
+        "total"
+    } else {
+        "visible"
+    };
 
-                ui.colored_label(sec, "Polarity");
-                ui.vertical(|ui| {
-                    ui.radio_value(
-                        &mut state.svg_flatten_polarity,
-                        false,
-                        "Native SVG + Masks (smaller, editable)",
-                    );
-                    ui.radio_value(
-                        &mut state.svg_flatten_polarity,
-                        true,
-                        "Flatten Polygons (CAD / laser compatible)",
-                    );
-                });
-                ui.end_row();
-
-                ui.colored_label(sec, "Hairline Width");
-                let mut hw_disp = mm_to_unit(state.svg_hairline_mm, dctx.units.primary);
-                let (max_val, step, decimals) = match dctx.units.primary {
-                    DisplayUnit::Mm => (5.0, 0.01, 2),
-                    DisplayUnit::Mil => (200.0, 0.5, 2),
-                    DisplayUnit::Inch => (0.2, 0.001, 4),
+    egui::Frame::NONE
+        .fill(pill_bg)
+        .stroke(pill_stroke)
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if let Some((w_nm, h_nm)) = region_dims_nm
+                && (can_export || dctx.in_diff_mode)
+            {
+                let w_u = mm_to_unit(w_nm / MM_NM as f64, dctx.units.primary);
+                let h_u = mm_to_unit(h_nm / MM_NM as f64, dctx.units.primary);
+                let dim_dec = match dctx.units.primary {
+                    DisplayUnit::Mm => 1,
+                    DisplayUnit::Mil => 1,
+                    DisplayUnit::Inch => 3,
                 };
-                if ui
-                    .add(
-                        egui::DragValue::new(&mut hw_disp)
-                            .range(0.0..=max_val)
-                            .speed(step)
-                            .fixed_decimals(decimals)
-                            .suffix(format!(" {}", dctx.units.suffix())),
-                    )
-                    .changed()
-                {
-                    state.svg_hairline_mm = unit_to_mm(hw_disp, dctx.units.primary).clamp(0.0, 5.0);
-                }
-                ui.end_row();
-
-                ui.label("");
-                ui.checkbox(&mut state.svg_include_hidden, "Include hidden layers");
-                ui.end_row();
-            });
-    });
+                let summary = format!(
+                    "{:.dim_dec$} × {:.dim_dec$} {}  ·  {} {} {}",
+                    w_u,
+                    h_u,
+                    dctx.units.suffix(),
+                    layer_count,
+                    layer_scope,
+                    layer_word,
+                );
+                ui.monospace(summary);
+            } else {
+                ui.colored_label(
+                    warning_amber(dark),
+                    "No visible board bounds available for this region.",
+                );
+            }
+        });
 }
 
 fn segmented_toggle<T: Copy + PartialEq>(ui: &mut Ui, current: &mut T, items: &[(T, &str)]) {

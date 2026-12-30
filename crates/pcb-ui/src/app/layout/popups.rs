@@ -271,8 +271,8 @@ impl GerberKitApp {
                 .unwrap_or_else(|| "this layer".into());
             let mut confirm_unload = false;
             let mut cancel_unload = false;
-            let modal =
-                crate::widgets::app_modal(egui::Id::unique("unload_layer_modal")).show(ctx, |ui| {
+            let modal = crate::widgets::app_modal(ctx, egui::Id::unique("unload_layer_modal"))
+                .show(ctx, |ui| {
                     ui.set_min_width(320.0);
                     ui.strong("Unload Layer?");
                     ui.add_space(4.0);

@@ -103,19 +103,22 @@ impl GerberKitApp {
                         self.toggle_flip_view();
                     }
                 }
-                if toolbar_toggle_button(
-                    ui,
-                    Icon::Grid3x3,
-                    14.0,
-                    "Grid",
-                    self.config.viewport.show_grid,
-                )
-                .on_hover_text("Toggle background grid (G)")
-                .clicked()
-                {
-                    self.config.viewport.show_grid = !self.config.viewport.show_grid;
-                    let _ = self.config.save();
-                }
+                ui.add_enabled_ui(has_board, |ui| {
+                    if toolbar_toggle_button(
+                        ui,
+                        Icon::Grid3x3,
+                        14.0,
+                        "Grid",
+                        has_board && self.config.viewport.show_grid,
+                    )
+                    .on_hover_text("Toggle background grid (G)")
+                    .on_disabled_hover_text("Load a board to toggle the grid")
+                    .clicked()
+                    {
+                        self.config.viewport.show_grid = !self.config.viewport.show_grid;
+                        let _ = self.config.save();
+                    }
+                });
                 if has_board {
                     ui.separator();
                     let is_realistic = self.render_mode == RenderMode::Realistic2D;

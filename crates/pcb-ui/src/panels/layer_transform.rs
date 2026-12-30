@@ -63,7 +63,7 @@ pub fn show_layer_transform_dialog(
         .unwrap_or("Layer");
 
     let modal =
-        crate::widgets::app_modal(egui::Id::unique("layer_transform_modal")).show(ctx, |ui| {
+        crate::widgets::app_modal(ctx, egui::Id::unique("layer_transform_modal")).show(ctx, |ui| {
             ui.set_min_width(380.0);
             ui.set_max_width(440.0);
 

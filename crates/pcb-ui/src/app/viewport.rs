@@ -260,18 +260,7 @@ impl GerberKitApp {
 
     pub(super) fn apply_theme_visuals(&mut self, ctx: &egui::Context, theme: ThemeMode) {
         self.config.appearance.theme = theme;
-        match theme {
-            ThemeMode::Dark => ctx.set_visuals(egui::Visuals::dark()),
-            ThemeMode::Light => ctx.set_visuals(egui::Visuals::light()),
-            ThemeMode::System => {
-                let visuals = match ctx.system_theme() {
-                    Some(egui::Theme::Light) => egui::Visuals::light(),
-                    _ => egui::Visuals::dark(),
-                };
-                ctx.set_visuals(visuals);
-            }
-        }
-        crate::widgets::configure_scroll_style(ctx);
+        crate::widgets::apply_theme(ctx, theme);
     }
 
     pub(super) fn apply_theme(&mut self, ctx: &egui::Context, theme: ThemeMode) {

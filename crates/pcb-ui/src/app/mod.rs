@@ -29,7 +29,7 @@ use pcb_import::{ImportMode, ImportPlan};
 use pcb_ir::{Board, Layer, LayerDisplay, LayerId, LayerRole, ParseWarning, PointNm};
 use pcb_render::{Camera2D, RealisticStyle, RenderMode};
 
-use crate::config::{ThemeMode, UserConfig};
+use crate::config::UserConfig;
 use crate::diff_mode::DiffSessionState;
 use crate::drc_dialog::DrcRulesDialog;
 use crate::import_dialog::ImportDialogState;
@@ -292,12 +292,7 @@ impl GerberKitApp {
             style.interaction.selectable_labels = false;
         });
 
-        match config.appearance.theme {
-            ThemeMode::Dark => ctx.set_visuals(egui::Visuals::dark()),
-            ThemeMode::Light => ctx.set_visuals(egui::Visuals::light()),
-            ThemeMode::System => {}
-        }
-        crate::widgets::configure_scroll_style(ctx);
+        crate::widgets::apply_theme(ctx, config.appearance.theme);
 
         let mut startup_warnings = Vec::new();
         if let Some(w) = config_warning {

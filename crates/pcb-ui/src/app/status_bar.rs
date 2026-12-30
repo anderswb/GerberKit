@@ -17,8 +17,6 @@ impl GerberKitApp {
     pub(super) fn show_status_bar(&mut self, ui: &mut egui::Ui) {
         egui::Panel::bottom("status_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                let dark = ui.visuals().dark_mode;
-                let tert_col = tertiary_text_color(dark);
                 if self.board.is_some() {
                     let origin = self.active_origin_nm();
                     let rel_pt = pcb_ir::PointNm::new(
@@ -29,15 +27,8 @@ impl GerberKitApp {
                         egui::RichText::new(self.config.units.format_xy(rel_pt))
                             .size(FONT_SIZE_BODY),
                     );
-                } else {
-                    ui.label(
-                        egui::RichText::new("—")
-                            .size(FONT_SIZE_BODY)
-                            .color(tert_col),
-                    );
+                    status_bar_divider(ui);
                 }
-
-                status_bar_divider(ui);
 
                 let origin_label = if self.picking_custom_datum {
                     "Origin: Click canvas..."
@@ -168,20 +159,14 @@ impl GerberKitApp {
                     })
                     .size(FONT_SIZE_BODY),
                 );
-                status_bar_divider(ui);
                 if self.board.is_some() {
+                    status_bar_divider(ui);
                     ui.label(
                         egui::RichText::new(format!(
                             "{:.2} µm/px",
                             self.camera.nm_per_pixel / 1000.0
                         ))
                         .size(FONT_SIZE_BODY),
-                    );
-                } else {
-                    ui.label(
-                        egui::RichText::new("—")
-                            .size(FONT_SIZE_BODY)
-                            .color(tert_col),
                     );
                 }
                 if self.ruler_mode != RulerMode::Off {

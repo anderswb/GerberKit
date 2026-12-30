@@ -147,10 +147,62 @@ pub fn centered_tool_viewport_builder(
     builder.with_position(egui::pos2(x, y))
 }
 
-/// Build an in-window [`egui::Modal`] with a unified 45% dark scrim (`alpha = 115`)
-/// covering all panels and the `wgpu` canvas uniformly in both Dark and Light themes.
-pub fn app_modal(id: egui::Id) -> egui::Modal {
-    egui::Modal::new(id).backdrop_color(Color32::from_black_alpha(115))
+/// Build an in-window [`egui::Modal`] with a theme-aware dimmed backdrop scrim
+/// (`alpha = 145` Dark / `alpha = 90` Light) and crisp elevated frame border/shadow
+/// so modals separate cleanly from dense PCB traces.
+pub fn app_modal(ctx: &egui::Context, id: egui::Id) -> egui::Modal {
+    let style = ctx.global_style();
+    let dark = style.visuals.dark_mode;
+    let scrim = if dark {
+        Color32::from_black_alpha(145)
+    } else {
+        Color32::from_black_alpha(90)
+    };
+    let border = if dark {
+        Color32::from_rgb(76, 82, 94)
+    } else {
+        Color32::from_rgb(184, 190, 202)
+    };
+    let shadow = egui::Shadow {
+        offset: [0, 8],
+        blur: 24,
+        spread: 2,
+        color: Color32::from_black_alpha(if dark { 145 } else { 55 }),
+    };
+    let frame = egui::Frame::window(&style)
+        .inner_margin(egui::Margin::same(14))
+        .corner_radius(CornerRadius::same(8))
+        .stroke(Stroke::new(1.0, border))
+        .shadow(shadow);
+    egui::Modal::new(id).backdrop_color(scrim).frame(frame)
+}
+
+/// Apply Dark, Light, or System theme visuals with calibrated dark-mode contrast for
+/// disabled widgets/labels/icons and keyboard shortcut hints, plus thin persistent scrollbars.
+pub fn apply_theme(ctx: &egui::Context, theme: crate::config::ThemeMode) {
+    let dark = match theme {
+        crate::config::ThemeMode::Dark => true,
+        crate::config::ThemeMode::Light => false,
+        crate::config::ThemeMode::System => !matches!(ctx.system_theme(), Some(egui::Theme::Light)),
+    };
+    let mut visuals = if dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    if dark {
+        // Keep disabled controls/labels clearly muted (~3:1) without vanishing on dark surfaces,
+        // and keep keyboard shortcut hints easily scannable.
+        visuals.disabled_alpha = 0.62;
+        visuals.weak_text_color = Some(Color32::from_rgb(154, 162, 174));
+        visuals.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(192, 198, 208);
+        visuals.widgets.inactive.fg_stroke.color = Color32::from_rgb(212, 218, 226);
+    } else {
+        visuals.disabled_alpha = 0.56;
+        visuals.weak_text_color = Some(Color32::from_rgb(104, 110, 120));
+    }
+    ctx.set_visuals(visuals);
+    configure_scroll_style(ctx);
 }
 
 /// Configure visible thin scrollbars across the application (`UX-03`).
@@ -268,33 +320,59 @@ pub fn primary_button_sized(ui: &mut Ui, label: impl Into<String>, min_size: Vec
 }
 
 /// Destructive outline button (theme-aware red border and red text, zero hover/active expansion) (`UX-04`).
+///
+/// When `!ui.is_enabled()`, renders with clean neutral muted styling instead of muddy dark red.
 pub fn danger_outline_button(ui: &mut Ui, label: impl Into<String>) -> Response {
     let dark = ui.visuals().dark_mode;
+    if !ui.is_enabled() {
+        let muted_fg = secondary_text_color(dark);
+        let muted_stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+        return ui
+            .scope(|ui| {
+                let w = &mut ui.style_mut().visuals.widgets;
+                w.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                w.inactive.bg_fill = Color32::TRANSPARENT;
+                w.inactive.bg_stroke = muted_stroke;
+                w.inactive.fg_stroke = Stroke::new(1.0, muted_fg);
+                w.hovered.expansion = 0.0;
+                w.active.expansion = 0.0;
+
+                let text = egui::RichText::new(label.into()).color(muted_fg);
+                ui.add(egui::Button::new(text))
+            })
+            .inner;
+    }
+
     let red_fg = if dark {
-        Color32::from_rgb(245, 115, 115)
+        Color32::from_rgb(248, 113, 113)
     } else {
         Color32::from_rgb(185, 28, 28)
     };
     let red_border = if dark {
-        Color32::from_rgb(200, 75, 75)
+        Color32::from_rgb(239, 88, 88)
     } else {
         Color32::from_rgb(185, 28, 28)
     };
-    let hover_bg = if dark {
-        Color32::from_rgba_unmultiplied(200, 60, 60, 42)
+    let base_bg = if dark {
+        Color32::from_rgba_unmultiplied(239, 68, 68, 28)
     } else {
-        Color32::from_rgba_unmultiplied(220, 38, 38, 22)
+        Color32::from_rgba_unmultiplied(220, 38, 38, 12)
+    };
+    let hover_bg = if dark {
+        Color32::from_rgba_unmultiplied(239, 68, 68, 52)
+    } else {
+        Color32::from_rgba_unmultiplied(220, 38, 38, 28)
     };
     let active_bg = if dark {
-        Color32::from_rgba_unmultiplied(200, 60, 60, 68)
+        Color32::from_rgba_unmultiplied(239, 68, 68, 76)
     } else {
-        Color32::from_rgba_unmultiplied(220, 38, 38, 38)
+        Color32::from_rgba_unmultiplied(220, 38, 38, 44)
     };
 
     ui.scope(|ui| {
         let w = &mut ui.style_mut().visuals.widgets;
-        w.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        w.inactive.bg_fill = Color32::TRANSPARENT;
+        w.inactive.weak_bg_fill = base_bg;
+        w.inactive.bg_fill = base_bg;
         w.inactive.bg_stroke = Stroke::new(1.0, red_border);
         w.inactive.fg_stroke = Stroke::new(1.0, red_fg);
         w.hovered.weak_bg_fill = hover_bg;
@@ -375,25 +453,81 @@ pub fn toolbar_toggle_button(
     .inner
 }
 
-/// Menu checkbox item with right-aligned grey shortcut text matching `Button::shortcut_text` (`UX-08`).
+/// Leading indicator gutter width for menus that mix toggle items (checkbox/radio) with plain items.
+const MENU_GUTTER_W: f32 = 16.0;
+
+/// Build a leading invisible gutter spacer atom matching [`menu_checkbox_with_shortcut`] and [`menu_radio_with_shortcut`].
+#[inline]
+pub fn menu_gutter_spacer() -> egui::Atom<'static> {
+    egui::Atom::custom(
+        egui::IdSalt::new("menu_gutter"),
+        egui::vec2(MENU_GUTTER_W, 12.0),
+    )
+}
+
+/// Plain menu button aligned with the left toggle gutter used by [`menu_checkbox_with_shortcut`] / [`menu_radio_with_shortcut`].
+pub fn menu_gutter_button<'a>(label: &'a str) -> egui::Button<'a> {
+    egui::Button::new((menu_gutter_spacer(), label))
+}
+
+/// Menu checkbox item with a consistent left gutter and right-aligned shortcut text matching `Button::shortcut_text` (`UX-08`).
 pub fn menu_checkbox_with_shortcut(
     ui: &mut Ui,
     checked: &mut bool,
     label: &str,
     shortcut: &str,
 ) -> Response {
-    let mut resp = ui
-        .horizontal(|ui| {
-            let cb = ui.checkbox(checked, label);
-            if !shortcut.is_empty() {
-                ui.add_space(16.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(shortcut).color(ui.visuals().weak_text_color()));
-                });
+    let mut btn = egui::Button::new((menu_gutter_spacer(), label));
+    if !shortcut.is_empty() {
+        btn = btn.shortcut_text(shortcut);
+    }
+    let mut resp = ui.add(btn);
+    if resp.clicked() {
+        *checked = !*checked;
+        resp.mark_changed();
+    }
+    if ui.is_rect_visible(resp.rect) {
+        let pad_x = ui.spacing().button_padding.x;
+        let box_size = 11.0;
+        let center = egui::pos2(
+            resp.rect.left() + pad_x + MENU_GUTTER_W * 0.5,
+            resp.rect.center().y,
+        );
+        let box_rect = Rect::from_center_size(center, Vec2::splat(box_size));
+        let enabled = ui.is_enabled();
+        let dark = ui.visuals().dark_mode;
+        let alpha_mul = if enabled {
+            1.0
+        } else {
+            ui.visuals().disabled_alpha
+        };
+        if *checked {
+            let fill = if dark {
+                Color32::from_rgb(56, 132, 230)
+            } else {
+                Color32::from_rgb(24, 100, 198)
             }
-            cb
-        })
-        .inner;
+            .gamma_multiply(alpha_mul);
+            ui.painter()
+                .rect_filled(box_rect, CornerRadius::same(2), fill);
+            let check_col = Color32::WHITE.gamma_multiply(alpha_mul);
+            let p1 = egui::pos2(box_rect.left() + 2.5, box_rect.center().y + 0.3);
+            let p2 = egui::pos2(box_rect.center().x - 0.8, box_rect.bottom() - 2.6);
+            let p3 = egui::pos2(box_rect.right() - 2.3, box_rect.top() + 2.7);
+            ui.painter()
+                .line_segment([p1, p2], Stroke::new(1.6, check_col));
+            ui.painter()
+                .line_segment([p2, p3], Stroke::new(1.6, check_col));
+        } else {
+            let border = tertiary_text_color(dark).gamma_multiply(alpha_mul);
+            ui.painter().rect_stroke(
+                box_rect,
+                CornerRadius::same(2),
+                Stroke::new(1.0, border),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
     if resp.hovered() {
         resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     }
@@ -436,25 +570,47 @@ pub fn paint_crosshair_icon(painter: &egui::Painter, center: egui::Pos2, r: f32,
     );
 }
 
-/// Menu radio item with right-aligned grey shortcut text matching `Button::shortcut_text` (`UX-08`).
+/// Menu radio item with a consistent left gutter and right-aligned shortcut text matching `Button::shortcut_text` (`UX-08`).
 pub fn menu_radio_with_shortcut(
     ui: &mut Ui,
     selected: bool,
     label: &str,
     shortcut: &str,
 ) -> Response {
-    let mut resp = ui
-        .horizontal(|ui| {
-            let r = ui.radio(selected, label);
-            if !shortcut.is_empty() {
-                ui.add_space(16.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(shortcut).color(ui.visuals().weak_text_color()));
-                });
+    let mut btn = egui::Button::new((menu_gutter_spacer(), label));
+    if !shortcut.is_empty() {
+        btn = btn.shortcut_text(shortcut);
+    }
+    let mut resp = ui.add(btn);
+    if ui.is_rect_visible(resp.rect) {
+        let pad_x = ui.spacing().button_padding.x;
+        let center = egui::pos2(
+            resp.rect.left() + pad_x + MENU_GUTTER_W * 0.5,
+            resp.rect.center().y,
+        );
+        let enabled = ui.is_enabled();
+        let dark = ui.visuals().dark_mode;
+        let alpha_mul = if enabled {
+            1.0
+        } else {
+            ui.visuals().disabled_alpha
+        };
+        if selected {
+            let accent = if dark {
+                Color32::from_rgb(96, 165, 250)
+            } else {
+                Color32::from_rgb(24, 100, 198)
             }
-            r
-        })
-        .inner;
+            .gamma_multiply(alpha_mul);
+            ui.painter()
+                .circle_stroke(center, 5.0, Stroke::new(1.25, accent));
+            ui.painter().circle_filled(center, 2.5, accent);
+        } else {
+            let border = tertiary_text_color(dark).gamma_multiply(alpha_mul);
+            ui.painter()
+                .circle_stroke(center, 5.0, Stroke::new(1.0, border));
+        }
+    }
     if resp.hovered() {
         resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     }

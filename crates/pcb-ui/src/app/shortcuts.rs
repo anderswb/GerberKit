@@ -216,7 +216,7 @@ impl GerberKitApp {
         if shortcut_pressed(ctx, &kb.flip_view) && self.board.is_some() {
             self.toggle_flip_view();
         }
-        if shortcut_pressed(ctx, &kb.toggle_grid) {
+        if shortcut_pressed(ctx, &kb.toggle_grid) && self.board.is_some() {
             self.config.viewport.show_grid = !self.config.viewport.show_grid;
             let _ = self.config.save();
         }

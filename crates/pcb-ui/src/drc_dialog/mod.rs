@@ -327,164 +327,179 @@ impl DrcRulesDialog {
         let mut close_requested = false;
         let mut save_requested: Option<bool> = None; // Some(run_drc)
 
-        let builder = centered_tool_viewport_builder(
-            ctx,
-            "DRC Rules & Presets",
-            [780.0, 540.0],
-            Some([640.0, 440.0]),
-            true,
-        );
-
-        ctx.show_viewport_immediate(
-            egui::ViewportId::from_hash_of("gerberkit_drc_rules_viewport"),
-            builder,
-            |ui, _class| {
-                if ui.ctx().input(|i| i.viewport().close_requested()) {
-                    close_requested = true;
+        let mut render_contents = |ui: &mut egui::Ui, close_req: &mut bool| {
+            // Escape closes an inline prompt first, otherwise discards & closes the dialog.
+            if !ui.ctx().egui_wants_keyboard_input()
+                && ui.ctx().input(|i| i.key_pressed(Key::Escape))
+            {
+                if self.has_inline_prompt() {
+                    self.clear_inline_prompts();
+                } else {
+                    *close_req = true;
                 }
+            }
 
-                // Escape closes an inline prompt first, otherwise discards & closes the dialog.
-                if !ui.ctx().egui_wants_keyboard_input()
-                    && ui.ctx().input(|i| i.key_pressed(Key::Escape))
-                {
-                    if self.has_inline_prompt() {
-                        self.clear_inline_prompts();
-                    } else {
-                        close_requested = true;
+            // Top preset toolbar
+            egui::Panel::top("drc_preset_bar")
+                .frame(
+                    egui::Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(12, 8)),
+                )
+                .show(ui, |ui| {
+                    let bar_action = self.show_preset_bar(ui, presets_dir, board_specs);
+                    if !matches!(bar_action, DrcDialogAction::None) {
+                        action = bar_action;
                     }
-                }
+                });
 
-                // Top preset toolbar
-                egui::Panel::top("drc_preset_bar")
-                    .frame(
-                        egui::Frame::side_top_panel(ui.style())
-                            .inner_margin(Margin::symmetric(12, 8)),
-                    )
-                    .show(ui, |ui| {
-                        let bar_action = self.show_preset_bar(ui, presets_dir, board_specs);
-                        if !matches!(bar_action, DrcDialogAction::None) {
-                            action = bar_action;
+            // Pinned bottom footer
+            egui::Panel::bottom("drc_dialog_footer")
+                .frame(
+                    egui::Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(12, 8)),
+                )
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let folder_resp = ui.add_enabled(
+                            presets_dir.is_some(),
+                            egui::Button::new("Open Presets Folder"),
+                        );
+                        if folder_resp
+                            .on_disabled_hover_text("Presets directory is unavailable")
+                            .clicked()
+                        {
+                            action = DrcDialogAction::OpenPresetsFolder;
                         }
-                    });
 
-                // Pinned bottom footer
-                egui::Panel::bottom("drc_dialog_footer")
-                    .frame(
-                        egui::Frame::side_top_panel(ui.style())
-                            .inner_margin(Margin::symmetric(12, 8)),
-                    )
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let folder_resp = ui.add_enabled(
-                                presets_dir.is_some(),
-                                egui::Button::new("Open Presets Folder"),
-                            );
-                            if folder_resp
-                                .on_disabled_hover_text("Presets directory is unavailable")
-                                .clicked()
-                            {
-                                action = DrcDialogAction::OpenPresetsFolder;
+                        let reset_label = match self.selected_category {
+                            DrcDialogCategory::Options => "Reset Options",
+                            _ => "Reset Section",
+                        };
+                        if ui.button(reset_label).clicked() {
+                            self.draft.reset_category(self.selected_category);
+                            self.status_note = Some((
+                                format!(
+                                    "Reset {} to preset values",
+                                    self.selected_category.label()
+                                ),
+                                false,
+                            ));
+                        }
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let run_resp = ui
+                                .add_enabled_ui(has_board, |ui| {
+                                    primary_button(ui, "Save & Run DRC")
+                                })
+                                .inner
+                                .on_disabled_hover_text("Load a board to run DRC");
+                            if has_board && run_resp.clicked() {
+                                save_requested = Some(true);
                             }
 
-                            let reset_label = match self.selected_category {
-                                DrcDialogCategory::Options => "Reset Options",
-                                _ => "Reset Section",
-                            };
-                            if ui.button(reset_label).clicked() {
-                                self.draft.reset_category(self.selected_category);
-                                self.status_note = Some((
-                                    format!(
-                                        "Reset {} to preset values",
-                                        self.selected_category.label()
-                                    ),
-                                    false,
-                                ));
+                            if ui.button("Save").clicked() {
+                                save_requested = Some(false);
                             }
 
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let run_resp = ui
-                                        .add_enabled_ui(has_board, |ui| {
-                                            primary_button(ui, "Save & Run DRC")
-                                        })
-                                        .inner
-                                        .on_disabled_hover_text("Load a board to run DRC");
-                                    if has_board && run_resp.clicked() {
-                                        save_requested = Some(true);
-                                    }
-
-                                    if ui.button("Save").clicked() {
-                                        save_requested = Some(false);
-                                    }
-
-                                    if ui.button("Cancel").clicked() {
-                                        close_requested = true;
-                                    }
-                                },
-                            );
+                            if ui.button("Cancel").clicked() {
+                                *close_req = true;
+                            }
                         });
                     });
+                });
 
-                // Left category sidebar (~165 pt)
-                egui::Panel::left("drc_category_sidebar")
-                    .resizable(false)
-                    .exact_size(165.0)
-                    .frame(
-                        egui::Frame::side_top_panel(ui.style())
-                            .fill(ui.visuals().faint_bg_color)
-                            .inner_margin(Margin::symmetric(8, 10)),
-                    )
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 3.0;
-                        let row_w = ui.available_width();
-                        for cat in DrcDialogCategory::ALL {
-                            let selected = self.selected_category == cat;
-                            let count = cat
-                                .to_drc_category()
-                                .map(|c| self.draft.deck.category_rule_counts(c));
-                            if sidebar_category_row(
-                                ui,
-                                row_w,
-                                30.0,
-                                cat.icon(),
-                                cat.label(),
-                                count,
-                                selected,
-                            )
-                            .clicked()
-                            {
-                                self.selected_category = cat;
-                            }
+            // Left category sidebar (~165 pt)
+            egui::Panel::left("drc_category_sidebar")
+                .resizable(false)
+                .exact_size(165.0)
+                .frame(
+                    egui::Frame::side_top_panel(ui.style())
+                        .fill(ui.visuals().faint_bg_color)
+                        .inner_margin(Margin::symmetric(8, 10)),
+                )
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    let row_w = ui.available_width();
+                    for cat in DrcDialogCategory::ALL {
+                        let selected = self.selected_category == cat;
+                        let count = cat
+                            .to_drc_category()
+                            .map(|c| self.draft.deck.category_rule_counts(c));
+                        if sidebar_category_row(
+                            ui,
+                            row_w,
+                            30.0,
+                            cat.icon(),
+                            cat.label(),
+                            count,
+                            selected,
+                        )
+                        .clicked()
+                        {
+                            self.selected_category = cat;
                         }
-                    });
+                    }
+                });
 
-                // Right scrollable rule editor pane
-                egui::CentralPanel::default()
-                    .frame(
-                        egui::Frame::central_panel(ui.style())
-                            .inner_margin(Margin::symmetric(16, 12)),
-                    )
-                    .show(ui, |ui| {
-                        let panel_bg = ui.visuals().panel_fill;
-                        let scroll_out = egui::ScrollArea::vertical()
-                            .id_salt(("drc_category_scroll", self.selected_category))
-                            .scroll_bar_visibility(
-                                egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
-                            )
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                categories::show_category_editor(
-                                    ui,
-                                    self.selected_category,
-                                    &mut self.draft.deck,
-                                    unit,
-                                );
-                            });
-                        paint_scroll_bottom_fade(ui, &scroll_out, panel_bg);
-                    });
-            },
-        );
+            // Right scrollable rule editor pane
+            egui::CentralPanel::default()
+                .frame(
+                    egui::Frame::central_panel(ui.style()).inner_margin(Margin::symmetric(16, 12)),
+                )
+                .show(ui, |ui| {
+                    let panel_bg = ui.visuals().panel_fill;
+                    let scroll_out = egui::ScrollArea::vertical()
+                        .id_salt(("drc_category_scroll", self.selected_category))
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                        )
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            categories::show_category_editor(
+                                ui,
+                                self.selected_category,
+                                &mut self.draft.deck,
+                                unit,
+                            );
+                            ui.add_space(12.0);
+                        });
+                    paint_scroll_bottom_fade(ui, &scroll_out, panel_bg);
+                });
+        };
+
+        if ctx.embed_viewports() {
+            let mut win_open = true;
+            egui::Window::new("DRC Rules & Presets")
+                .id(egui::Id::unique("gerberkit_drc_rules_embedded_window"))
+                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                .fixed_size([780.0, 540.0])
+                .collapsible(false)
+                .resizable(false)
+                .open(&mut win_open)
+                .show(ctx, |ui| {
+                    render_contents(ui, &mut close_requested);
+                });
+            if !win_open {
+                close_requested = true;
+            }
+        } else {
+            let builder = centered_tool_viewport_builder(
+                ctx,
+                "DRC Rules & Presets",
+                [780.0, 540.0],
+                Some([640.0, 440.0]),
+                true,
+            );
+
+            ctx.show_viewport_immediate(
+                egui::ViewportId::from_hash_of("gerberkit_drc_rules_viewport"),
+                builder,
+                |ui, _class| {
+                    if ui.ctx().input(|i| i.viewport().close_requested()) {
+                        close_requested = true;
+                    }
+                    render_contents(ui, &mut close_requested);
+                },
+            );
+        }
 
         if let Some(run_drc) = save_requested {
             match self.commit_save(presets_dir) {

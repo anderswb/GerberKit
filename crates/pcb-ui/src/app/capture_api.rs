@@ -130,11 +130,7 @@ impl GerberKitApp {
 
     pub(crate) fn set_capture_theme(&mut self, ctx: &egui::Context, theme: ThemeMode) {
         self.config.appearance.theme = theme;
-        match theme {
-            ThemeMode::Dark => ctx.set_visuals(egui::Visuals::dark()),
-            ThemeMode::Light => ctx.set_visuals(egui::Visuals::light()),
-            ThemeMode::System => {}
-        }
+        crate::widgets::apply_theme(ctx, theme);
     }
 
     pub(crate) fn capture_close_all_modals(&mut self) {

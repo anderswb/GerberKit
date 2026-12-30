@@ -58,7 +58,7 @@ pub(crate) fn kv_grid(ui: &mut egui::Ui, id: &str, add_rows: impl FnOnce(&mut eg
     egui::Grid::new(id)
         .num_columns(2)
         .min_col_width(78.0)
-        .spacing([10.0, 5.0])
+        .spacing([14.0, 5.0])
         .show(ui, add_rows);
 }
 
