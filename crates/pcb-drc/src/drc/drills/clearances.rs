@@ -66,7 +66,7 @@ pub(super) fn check_pth_to_copper(
 
                 let query = bbox_to_aabb(bbox_expanded(drill.bbox, req_nm));
                 candidates.clear();
-                for hit in cu_layer.tree.locate_in_envelope_intersecting(&query) {
+                for hit in cu_layer.tree.locate_in_envelope_intersecting(query) {
                     candidates.push(hit.idx);
                 }
                 if candidates.is_empty() {
@@ -205,7 +205,7 @@ pub(super) fn check_npth_to_copper(
 
                 let query = bbox_to_aabb(bbox_expanded(drill.bbox, req_nm));
                 candidates.clear();
-                for hit in cu_layer.tree.locate_in_envelope_intersecting(&query) {
+                for hit in cu_layer.tree.locate_in_envelope_intersecting(query) {
                     candidates.push(hit.idx);
                 }
                 if candidates.is_empty() {
@@ -308,7 +308,7 @@ pub(super) fn check_drill_to_drill(
         }
         let query = bbox_to_aabb(bbox_expanded(da.bbox, req_nm));
         candidates.clear();
-        for hit in tree.locate_in_envelope_intersecting(&query) {
+        for hit in tree.locate_in_envelope_intersecting(query) {
             if hit.idx > i {
                 candidates.push(hit.idx);
             }
@@ -446,7 +446,7 @@ pub(super) fn check_drill_to_board_edge(
             let query = bbox_to_aabb(bbox_expanded(drill.bbox, req_nm));
             let near_edge = outer_seg_tree
                 .as_ref()
-                .is_some_and(|t| t.locate_in_envelope_intersecting(&query).next().is_some());
+                .is_some_and(|t| t.locate_in_envelope_intersecting(query).next().is_some());
             let outside_board = !point_in_ring(drill.center, outer_ring);
             if near_edge || outside_board {
                 let (d, pt_wall, pt_edge, hit) = drill_to_ring_witness(drill, outer_ring, true);
@@ -571,7 +571,7 @@ pub(super) fn check_backdrill_to_copper(
 
                 let query = bbox_to_aabb(bbox_expanded(bd.bbox, req_nm));
                 candidates.clear();
-                for hit in cu_layer.tree.locate_in_envelope_intersecting(&query) {
+                for hit in cu_layer.tree.locate_in_envelope_intersecting(query) {
                     candidates.push(hit.idx);
                 }
                 if candidates.is_empty() {

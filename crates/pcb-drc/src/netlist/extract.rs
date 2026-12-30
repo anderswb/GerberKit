@@ -95,7 +95,7 @@ impl PolyIndex {
         };
         let ray = AABB::from_corners([p.x, p.y], [i64::MAX, p.y]);
         let mut inside = false;
-        for entry in tree.locate_in_envelope_intersecting(&ray) {
+        for entry in tree.locate_in_envelope_intersecting(ray) {
             let (a, b) = entry.data;
             if point_on_segment_i128(p, a, b) {
                 return true;
@@ -113,7 +113,7 @@ impl PolyIndex {
 
     fn edges_in(&self, poly: &PolygonNm, window: BBoxNm) -> Vec<(PointNm, PointNm)> {
         if let Some(tree) = &self.edges {
-            tree.locate_in_envelope_intersecting(&aabb(window))
+            tree.locate_in_envelope_intersecting(aabb(window))
                 .map(|e| e.data)
                 .collect()
         } else {
@@ -422,7 +422,7 @@ where
             .flat_map_iter(|(i, isl)| {
                 let env = aabb(isl.bbox.expand_by(touch_tol));
                 let tree = &trees[&isl.copper_layer_index];
-                tree.locate_in_envelope_intersecting(&env)
+                tree.locate_in_envelope_intersecting(env)
                     .filter(|e| e.data > i)
                     .filter(|e| {
                         polygons_within(
@@ -468,7 +468,7 @@ where
             };
             let env = aabb(bbox.expand_by(bridge_tol));
             for (_, tree) in trees.range(from..=to) {
-                for e in tree.locate_in_envelope_intersecting(&env) {
+                for e in tree.locate_in_envelope_intersecting(env) {
                     let isl = &islands[e.data].polygon;
                     let isl_idx = Some(&island_indices[e.data]);
                     if cand
@@ -736,7 +736,7 @@ fn polygons_within(
     if let Some(tree) = b_idx.and_then(|ix| ix.edges.as_ref()) {
         return a_edges.iter().any(|&(a0, a1)| {
             let seg_box = BBoxNm::from_point(a0).expand_point(a1).expand_by(tol_nm);
-            tree.locate_in_envelope_intersecting(&aabb(seg_box))
+            tree.locate_in_envelope_intersecting(aabb(seg_box))
                 .any(|entry| {
                     let (b0, b1) = entry.data;
                     let (_, _, dist_nm, hit) = segment_to_segment_closest(a0, a1, b0, b1);
@@ -751,7 +751,7 @@ fn polygons_within(
     if let Some(tree) = a_idx.and_then(|ix| ix.edges.as_ref()) {
         return b_edges.iter().any(|&(b0, b1)| {
             let seg_box = BBoxNm::from_point(b0).expand_point(b1).expand_by(tol_nm);
-            tree.locate_in_envelope_intersecting(&aabb(seg_box))
+            tree.locate_in_envelope_intersecting(aabb(seg_box))
                 .any(|entry| {
                     let (a0, a1) = entry.data;
                     let (_, _, dist_nm, hit) = segment_to_segment_closest(a0, a1, b0, b1);
@@ -805,7 +805,7 @@ fn map_source_primitives(
                 .iter()
                 .filter_map(|p| polygon_bbox(p).map(|b| (p, b, PolyIndex::build(p))))
                 .collect();
-            for e in tree.locate_in_envelope_intersecting(&aabb(pb)) {
+            for e in tree.locate_in_envelope_intersecting(aabb(pb)) {
                 if cleared[e.data] {
                     continue;
                 }
@@ -827,7 +827,7 @@ fn map_source_primitives(
             }
             continue;
         }
-        for e in tree.locate_in_envelope_intersecting(&aabb(pb)) {
+        for e in tree.locate_in_envelope_intersecting(aabb(pb)) {
             if cleared[e.data] {
                 continue;
             }
@@ -993,7 +993,7 @@ fn resolve_net_names(
             for k in targets {
                 for &li in cu_layers.get(&k).into_iter().flatten() {
                     let island_hit = trees.get(&k).and_then(|tree| {
-                        tree.locate_all_at_point(&[pos.x, pos.y]).find_map(|e| {
+                        tree.locate_all_at_point([pos.x, pos.y]).find_map(|e| {
                             let isl = &netlist.islands[e.data];
                             (isl.layer_idx == li
                                 && isl.bbox.contains_point(pos)
@@ -1003,7 +1003,7 @@ fn resolve_net_names(
                     });
                     let hit = island_hit.or_else(|| {
                         bridge_tree
-                            .locate_all_at_point(&[pos.x, pos.y])
+                            .locate_all_at_point([pos.x, pos.y])
                             .find_map(|e| {
                                 let b = &netlist.bridges[e.data];
                                 let (from, to) = b.effective_span;

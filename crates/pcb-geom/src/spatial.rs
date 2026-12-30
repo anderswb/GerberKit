@@ -78,7 +78,7 @@ impl LayerSpatialIndex {
             [bbox.min.x as f64, bbox.min.y as f64],
             [bbox.max.x as f64, bbox.max.y as f64],
         );
-        for entry in self.tree.locate_in_envelope_intersecting(&aabb) {
+        for entry in self.tree.locate_in_envelope_intersecting(aabb) {
             cb(entry);
         }
     }
@@ -100,7 +100,7 @@ impl LayerSpatialIndex {
         ];
         let mut hits: Vec<IndexedPrimitive> = self
             .tree
-            .locate_in_envelope_intersecting(&AABB::from_corners(min, max))
+            .locate_in_envelope_intersecting(AABB::from_corners(min, max))
             .copied()
             .collect();
         hits.sort_by_key(|a| std::cmp::Reverse(a.draw_order));

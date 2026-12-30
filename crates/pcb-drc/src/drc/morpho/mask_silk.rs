@@ -85,7 +85,7 @@ pub(super) fn check_min_mask_bridge(
                     let query = bbox_to_aabb(bbox_expanded(open_a.bbox, req_nm));
                     let mut candidates: Vec<usize> = mask_side
                         .tree
-                        .locate_in_envelope_intersecting(&query)
+                        .locate_in_envelope_intersecting(query)
                         .filter_map(|hit| (hit.idx > i).then_some(hit.idx))
                         .collect();
                     if candidates.is_empty() {
@@ -227,7 +227,7 @@ impl FlaggedPolySet {
         }
         if let Some(ref tree) = self.tree {
             let query = bbox_to_aabb(BBoxNm::from_point(p));
-            for hit in tree.locate_in_envelope_intersecting(&query) {
+            for hit in tree.locate_in_envelope_intersecting(query) {
                 let (ref poly, bb) = self.polys[hit.idx];
                 if bb.contains_point(p) && point_in_polygon(p, poly) {
                     return true;
@@ -1000,7 +1000,7 @@ fn find_silk_island(
     pt: PointNm,
 ) -> Option<usize> {
     let query = bbox_to_aabb(BBoxNm::from_point(pt));
-    for hit in tree.locate_in_envelope_intersecting(&query) {
+    for hit in tree.locate_in_envelope_intersecting(query) {
         let (ref poly, bbox) = polys[hit.idx];
         if bbox.contains_point(pt) && point_in_polygon(pt, poly) {
             return Some(hit.idx);

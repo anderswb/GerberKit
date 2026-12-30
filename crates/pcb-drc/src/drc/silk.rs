@@ -450,7 +450,7 @@ fn check_silk_to_pad(
                     }
                     let query = bbox_to_aabb(bbox_expanded(sp.bbox, req_nm));
                     let mut candidates: Vec<usize> = target_tree
-                        .locate_in_envelope_intersecting(&query)
+                        .locate_in_envelope_intersecting(query)
                         .map(|hit| hit.idx)
                         .collect();
                     if candidates.is_empty() {
@@ -555,7 +555,7 @@ fn eval_silk_pad_pair(
     if let Some(ref edge_tree) = sp.edge_tree {
         let window_a = bbox_to_aabb(bbox_expanded(tgt_bbox, req_nm));
         if edge_tree
-            .locate_in_envelope_intersecting(&window_a)
+            .locate_in_envelope_intersecting(window_a)
             .next()
             .is_none()
         {
@@ -719,7 +719,7 @@ fn check_silk_to_drill(
 
                 let query = bbox_to_aabb(bbox_expanded(drill.bbox, req_nm));
                 candidates.clear();
-                for hit in silk.tree.locate_in_envelope_intersecting(&query) {
+                for hit in silk.tree.locate_in_envelope_intersecting(query) {
                     candidates.push(hit.idx);
                 }
                 if candidates.is_empty() {
@@ -793,7 +793,7 @@ fn drill_is_exposed_by_mask(
     mask_tree: &RTree<IndexedBox>,
 ) -> bool {
     let query = bbox_to_aabb(drill.bbox);
-    for hit in mask_tree.locate_in_envelope_intersecting(&query) {
+    for hit in mask_tree.locate_in_envelope_intersecting(query) {
         let open = &openings[hit.idx];
         if open.bbox.contains_point(drill.center) && point_in_polygon(drill.center, &open.polygon) {
             return true;
@@ -871,7 +871,7 @@ fn check_silk_to_board_edge(
                     if let Some(outer_ring) = outer {
                         let query = bbox_to_aabb(bbox_expanded(sp.bbox, req_nm));
                         let near_edge = outer_seg_tree.as_ref().is_some_and(|t| {
-                            t.locate_in_envelope_intersecting(&query).next().is_some()
+                            t.locate_in_envelope_intersecting(query).next().is_some()
                         });
                         if near_edge
                             && let Some((d, pt_silk, pt_edge, hit)) =

@@ -102,14 +102,14 @@ impl LayerFlashFastPath {
             return false;
         }
         let pt_query = bbox_to_aabb(BBoxNm::from_point(drill.center));
-        for hit in self.flash_tree.locate_in_envelope_intersecting(&pt_query) {
+        for hit in self.flash_tree.locate_in_envelope_intersecting(pt_query) {
             let f = &self.flashes[hit.idx];
             if !f.bbox.contains_point(drill.center) {
                 continue;
             }
             if self
                 .clear_tree
-                .locate_in_envelope_intersecting(&bbox_to_aabb(f.bbox))
+                .locate_in_envelope_intersecting(bbox_to_aabb(f.bbox))
                 .next()
                 .is_some()
             {
@@ -329,7 +329,7 @@ pub(super) fn check_annular_ring(
 
                 let query = bbox_to_aabb(bbox_expanded(drill.bbox, 1));
                 candidates.clear();
-                for hit in cu_layer.tree.locate_in_envelope_intersecting(&query) {
+                for hit in cu_layer.tree.locate_in_envelope_intersecting(query) {
                     candidates.push(hit.idx);
                 }
                 candidates.sort_unstable();

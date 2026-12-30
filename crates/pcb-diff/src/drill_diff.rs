@@ -246,7 +246,7 @@ pub fn compute_drill_diff(
             ],
         );
         let mut best: Option<(usize, i128)> = None;
-        for cand in tree_b.locate_in_envelope_intersecting(&query) {
+        for cand in tree_b.locate_in_envelope_intersecting(query) {
             if matched_b[cand.idx] {
                 continue;
             }

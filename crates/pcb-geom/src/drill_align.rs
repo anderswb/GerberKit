@@ -100,7 +100,7 @@ impl CopperPadIndex {
         );
         let tol_sq = i128::from(tol_nm) * i128::from(tol_nm);
         let mut best: Option<(PointNm, i128)> = None;
-        for &[px, py] in self.tree.locate_in_envelope_intersecting(&env) {
+        for &[px, py] in self.tree.locate_in_envelope_intersecting(env) {
             let dx = i128::from(px) - i128::from(point.x);
             let dy = i128::from(py) - i128::from(point.y);
             let d2 = dx * dx + dy * dy;

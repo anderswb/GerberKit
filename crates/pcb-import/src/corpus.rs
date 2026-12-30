@@ -201,7 +201,13 @@ fn extract_single_entry(
         if entry.is_dir() {
             continue;
         }
-        let name = normalize_rel(entry.name());
+        let name = {
+            let raw = entry.name().map_err(|source| ImportError::Zip {
+                path: display_path.to_path_buf(),
+                source,
+            })?;
+            normalize_rel(&raw)
+        };
         let name_low = name.to_ascii_lowercase();
         if name_low == target_low || name_low.ends_with(&format!("/{target_low}")) {
             let mut buf = Vec::new();
@@ -237,7 +243,13 @@ fn read_zip_bytes(
         if entry.is_dir() {
             continue;
         }
-        let raw_name = normalize_rel(entry.name());
+        let raw_name = {
+            let raw = entry.name().map_err(|source| ImportError::Zip {
+                path: display_path.to_path_buf(),
+                source,
+            })?;
+            normalize_rel(&raw)
+        };
         if raw_name.is_empty() || raw_name.contains("__MACOSX/") {
             continue;
         }

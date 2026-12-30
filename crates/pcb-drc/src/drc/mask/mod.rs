@@ -286,7 +286,7 @@ pub(crate) fn collect_outer_copper_pads(
 
     for (pad_seq, pad) in raw_pads {
         overlapping_clears.clear();
-        for hit in clear_tree.locate_in_envelope_intersecting(&bbox_to_aabb(pad.bbox)) {
+        for hit in clear_tree.locate_in_envelope_intersecting(bbox_to_aabb(pad.bbox)) {
             let c = &clears[hit.idx];
             if c.seq > pad_seq {
                 overlapping_clears.push(c.polygon.clone());
@@ -557,7 +557,7 @@ fn pad_sits_on_via(
         return false;
     }
     let query = bbox_to_aabb(pad_bbox);
-    for hit in via_tree.locate_in_envelope_intersecting(&query) {
+    for hit in via_tree.locate_in_envelope_intersecting(query) {
         let via = side_vias[hit.idx];
         let tol = i128::from(via.radius_nm.max(50_000));
         if via.center.dist_sq(pad_center) <= tol * tol
@@ -575,7 +575,7 @@ fn find_pad_net(
     bbox: BBoxNm,
 ) -> Option<PhysicalNetId> {
     let query = bbox_to_aabb(bbox);
-    for hit in cu_layer.tree.locate_in_envelope_intersecting(&query) {
+    for hit in cu_layer.tree.locate_in_envelope_intersecting(query) {
         let entry = &cu_layer.polys[hit.idx];
         if entry.bbox.contains_point(center) && point_in_polygon(center, &entry.polygon) {
             return entry.net_id;

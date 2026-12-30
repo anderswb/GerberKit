@@ -108,7 +108,13 @@ pub(super) fn collect_zip(path: &Path, out: &mut Vec<RawSourceFile>) -> Result<(
             continue;
         }
         // Skip macOS AppleDouble resource forks and PDF documentation files inside zip archives
-        let name = entry.name().replace('\\', "/");
+        let name = entry
+            .name()
+            .map_err(|source| ImportError::Zip {
+                path: path.to_path_buf(),
+                source,
+            })?
+            .replace('\\', "/");
         if name.starts_with("__MACOSX/")
             || name.rsplit('/').next().is_some_and(|b| b.starts_with("._"))
             || is_ignored_name(&name)

@@ -703,7 +703,7 @@ fn edge_sets_witness_within(
         );
         for &(o0, o1, ob) in outer_edges {
             let query = bbox_to_aabb(bbox_expanded(ob, cutoff));
-            for entry in tree.locate_in_envelope_intersecting(&query) {
+            for entry in tree.locate_in_envelope_intersecting(query) {
                 let (i0, i1, ib) = indexed_edges[entry.idx];
                 if bbox_axis_distance_nm(ob, ib) > cutoff {
                     continue;

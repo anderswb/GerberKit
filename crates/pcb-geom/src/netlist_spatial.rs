@@ -67,7 +67,7 @@ impl NetlistSpatialIndex {
     pub fn padstacks_in_bbox(&self, bbox: BBoxNm) -> Vec<usize> {
         let env = AABB::from_corners([bbox.min.x, bbox.min.y], [bbox.max.x, bbox.max.y]);
         self.tree
-            .locate_in_envelope_intersecting(&env)
+            .locate_in_envelope_intersecting(env)
             .map(|item| item.padstack_idx)
             .collect()
     }
@@ -94,7 +94,7 @@ impl NetlistSpatialIndex {
 
         let mut candidates: Vec<(usize, i128)> = self
             .tree
-            .locate_in_envelope_intersecting(&env)
+            .locate_in_envelope_intersecting(env)
             .filter_map(|item| {
                 let ps = netlist.padstacks.get(item.padstack_idx)?;
                 if !padstack_matches_role(ps, layer_role, bottom) {
@@ -271,7 +271,7 @@ pub fn auto_register_netlist_to_drills(
                 let q = PointNm::new(p.x + off.x, p.y + off.y);
                 let env =
                     AABB::from_corners([q.x - tol_nm, q.y - tol_nm], [q.x + tol_nm, q.y + tol_nm]);
-                tree.locate_in_envelope_intersecting(&env)
+                tree.locate_in_envelope_intersecting(env)
                     .any(|d| dist_sq_i128(d.0, q) <= tol_sq)
             })
             .count()

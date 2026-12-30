@@ -372,7 +372,7 @@ mod tests {
         for &icon in ALL_ICONS {
             let img = rasterize_svg(icon.svg_bytes(), 24)
                 .unwrap_or_else(|err| panic!("Icon::{icon:?} SVG failed to rasterize: {err}"));
-            assert_eq!(img.size, [24, 24], "Icon::{icon:?} unexpected size");
+            assert_eq!(img.resolution(), [24, 24], "Icon::{icon:?} unexpected size");
         }
     }
 }

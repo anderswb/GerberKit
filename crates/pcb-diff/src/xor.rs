@@ -358,7 +358,7 @@ fn cluster_changes(pair_id: usize, items: &[ChangePoly], cluster_dist_nm: i64) -
     let tree = RTree::bulk_load(indexed.clone());
     let mut dsu = DisjointSet::new(items.len());
     for entry in &indexed {
-        for other in tree.locate_in_envelope_intersecting(&entry.env) {
+        for other in tree.locate_in_envelope_intersecting(entry.env) {
             if other.idx > entry.idx {
                 dsu.union(entry.idx, other.idx);
             }

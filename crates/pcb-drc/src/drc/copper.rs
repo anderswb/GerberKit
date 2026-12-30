@@ -124,7 +124,7 @@ fn check_copper_clearance(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> 
                 }
                 let query = bbox_to_aabb(bbox_expanded(entry_a.bbox, req_nm));
                 candidates.clear();
-                for hit in layer.tree.locate_in_envelope_intersecting(&query) {
+                for hit in layer.tree.locate_in_envelope_intersecting(query) {
                     if hit.idx > i {
                         candidates.push(hit.idx);
                     }
@@ -260,7 +260,7 @@ fn check_copper_to_board_edge(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcErr
                 }
                 let query = bbox_to_aabb(bbox_expanded(entry.bbox, req_nm));
                 if seg_tree
-                    .locate_in_envelope_intersecting(&query)
+                    .locate_in_envelope_intersecting(query)
                     .next()
                     .is_none()
                 {
@@ -370,7 +370,7 @@ fn check_copper_to_cutout(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> 
                 check_cancelled(ctx.cancel)?;
                 let query = bbox_to_aabb(bbox_expanded(cutout_bbox, req_nm));
                 candidates.clear();
-                for hit in layer.tree.locate_in_envelope_intersecting(&query) {
+                for hit in layer.tree.locate_in_envelope_intersecting(query) {
                     candidates.push(hit.idx);
                 }
                 candidates.sort_unstable();
@@ -833,7 +833,7 @@ fn check_copper_to_vscore(ctx: &DrcContext<'_>) -> Result<RuleResult, DrcError> 
                 }
                 let query = bbox_to_aabb(bbox_expanded(entry.bbox, req_nm));
                 seg_candidates.clear();
-                for hit in seg_tree.locate_in_envelope_intersecting(&query) {
+                for hit in seg_tree.locate_in_envelope_intersecting(query) {
                     seg_candidates.push(hit.idx);
                 }
                 if seg_candidates.is_empty() {

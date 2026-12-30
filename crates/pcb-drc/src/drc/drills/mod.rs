@@ -590,7 +590,7 @@ pub(super) fn find_enclosing_island_net(
     pt: PointNm,
 ) -> Option<PhysicalNetId> {
     let query = bbox_to_aabb(BBoxNm::from_point(pt));
-    for hit in cu.tree.locate_in_envelope_intersecting(&query) {
+    for hit in cu.tree.locate_in_envelope_intersecting(query) {
         let entry = &cu.polys[hit.idx];
         if entry.bbox.contains_point(pt) && point_in_polygon(pt, &entry.polygon) {
             return entry.net_id;

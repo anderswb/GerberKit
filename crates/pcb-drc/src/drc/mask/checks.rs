@@ -450,7 +450,7 @@ fn polygons_overlap_or_touch(
         let query = bbox_to_aabb(pad.bbox);
         let open_hits: Vec<FlatEdge> = idx
             .tree
-            .locate_in_envelope_intersecting(&query)
+            .locate_in_envelope_intersecting(query)
             .map(|h| idx.edges[h.idx])
             .collect();
         if open_hits.is_empty() {
@@ -648,7 +648,7 @@ pub(super) fn check_min_mask_expansion(
                     candidates.clear();
                     for hit in side_data
                         .opening_tree
-                        .locate_in_envelope_intersecting(&query)
+                        .locate_in_envelope_intersecting(query)
                     {
                         candidates.push(hit.idx);
                     }
@@ -860,7 +860,7 @@ fn eval_pad_in_opening(
     if let Some(ref idx) = open_prep.edge_index {
         hit_indices.clear();
         let q = bbox_to_aabb(window);
-        for hit in idx.tree.locate_in_envelope_intersecting(&q) {
+        for hit in idx.tree.locate_in_envelope_intersecting(q) {
             hit_indices.push(hit.idx);
         }
         hit_indices.sort_unstable();
@@ -1109,7 +1109,7 @@ pub(super) fn check_max_mask_expansion(
 
                     let query = bbox_to_aabb(open.bbox);
                     raw_hits.clear();
-                    for hit in side_data.pad_tree.locate_in_envelope_intersecting(&query) {
+                    for hit in side_data.pad_tree.locate_in_envelope_intersecting(query) {
                         raw_hits.push(hit.idx);
                     }
                     if raw_hits.is_empty() {
@@ -1217,7 +1217,7 @@ pub(super) fn check_max_mask_expansion(
                         // `D(k) <= cutoff_low` so this edge cannot improve `worst_edge` or exceed `max_nm`.
                         if let Some(ref tree) = cand_tree {
                             let q = bbox_to_aabb(bbox_expanded(ab_box, cutoff_low));
-                            for hit in tree.locate_in_envelope_intersecting(&q) {
+                            for hit in tree.locate_in_envelope_intersecting(q) {
                                 let cpos = hit.idx;
                                 if cpos == last_cand_pos {
                                     continue;
@@ -1385,7 +1385,7 @@ fn resolve_exact_nearest_pad(
         let mut ub_d = last_d;
         let mut nn_cached: Option<(usize, i64, PointNm, PointNm)> = None;
 
-        if let Some(nn) = tree.nearest_neighbor(&[e0.x, e0.y])
+        if let Some(nn) = tree.nearest_neighbor([e0.x, e0.y])
             && nn.idx != last_cand_pos
         {
             let nn_pidx = pad_candidates[nn.idx];
@@ -1404,7 +1404,7 @@ fn resolve_exact_nearest_pad(
 
         let mid = midpoint_nm(e0, e1);
         if mid != e0
-            && let Some(nn_mid) = tree.nearest_neighbor(&[mid.x, mid.y])
+            && let Some(nn_mid) = tree.nearest_neighbor([mid.x, mid.y])
             && nn_mid.idx != last_cand_pos
             && nn_cached.is_none_or(|(ci, _, _, _)| ci != nn_mid.idx)
         {
@@ -1424,7 +1424,7 @@ fn resolve_exact_nearest_pad(
 
         shortlist.clear();
         let q = bbox_to_aabb(bbox_expanded(ab_box, ub_d));
-        for hit in tree.locate_in_envelope_intersecting(&q) {
+        for hit in tree.locate_in_envelope_intersecting(q) {
             shortlist.push(hit.idx);
         }
         shortlist.sort_unstable();
@@ -1679,7 +1679,7 @@ pub(super) fn check_exposed_non_pad_copper(
             let query = bbox_to_aabb(open.bbox);
 
             pad_candidates.clear();
-            for hit in side_data.pad_tree.locate_in_envelope_intersecting(&query) {
+            for hit in side_data.pad_tree.locate_in_envelope_intersecting(query) {
                 let pad = &side_data.pads[hit.idx];
                 if polygon_to_polygon_witness_within(
                     &open.polygon,
@@ -1703,7 +1703,7 @@ pub(super) fn check_exposed_non_pad_copper(
                         pad_nets.insert(net);
                     }
                     let pq = bbox_to_aabb(pad.bbox);
-                    for cu_hit in cu_layer.tree.locate_in_envelope_intersecting(&pq) {
+                    for cu_hit in cu_layer.tree.locate_in_envelope_intersecting(pq) {
                         let entry = &cu_layer.polys[cu_hit.idx];
                         if entry.bbox.contains_point(pad.center)
                             && point_in_polygon(pad.center, &entry.polygon)
@@ -1718,7 +1718,7 @@ pub(super) fn check_exposed_non_pad_copper(
                 let primary_pad_net = pad_nets.iter().min().copied();
 
                 cu_candidates.clear();
-                for cu_hit in cu_layer.tree.locate_in_envelope_intersecting(&query) {
+                for cu_hit in cu_layer.tree.locate_in_envelope_intersecting(query) {
                     cu_candidates.push(cu_hit.idx);
                 }
                 cu_candidates.sort_unstable();
@@ -1785,7 +1785,7 @@ pub(super) fn check_exposed_non_pad_copper(
                     (collected, tree)
                 });
                 let mut trace_hits: Vec<usize> = trace_tree
-                    .locate_in_envelope_intersecting(&query)
+                    .locate_in_envelope_intersecting(query)
                     .map(|h| h.idx)
                     .collect();
                 trace_hits.sort_unstable();

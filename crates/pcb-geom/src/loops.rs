@@ -117,7 +117,7 @@ pub fn chain_connected_primitives(
                 [pt.x as f64 - tol_f, pt.y as f64 - tol_f],
                 [pt.x as f64 + tol_f, pt.y as f64 + tol_f],
             );
-            for cand in tree.locate_in_envelope_intersecting(&env) {
+            for cand in tree.locate_in_envelope_intersecting(env) {
                 if !visited.contains(&cand.id) && pt.dist_sq(cand.pos) <= tol_sq {
                     visited.insert(cand.id);
                     queue.push_back(cand.id);
@@ -232,7 +232,7 @@ pub fn extract_closed_loops_from_segments(
                 [pos.x as f64 - tol_f, pos.y as f64 - tol_f],
                 [pos.x as f64 + tol_f, pos.y as f64 + tol_f],
             );
-            for cand in tree.locate_in_envelope_intersecting(&env) {
+            for cand in tree.locate_in_envelope_intersecting(env) {
                 if cand.id > id && pos.dist_sq(cand.pos) <= tol_sq {
                     dsu.union(id, cand.id);
                 }
@@ -286,7 +286,7 @@ pub fn extract_closed_loops_from_segments(
         );
 
         let mut splits: Vec<(f64, usize)> = Vec::new();
-        for cand in v_tree.locate_in_envelope_intersecting(&env) {
+        for cand in v_tree.locate_in_envelope_intersecting(env) {
             let w = cand.id;
             if w == u || w == v {
                 continue;

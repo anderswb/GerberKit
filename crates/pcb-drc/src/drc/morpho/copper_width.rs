@@ -93,7 +93,7 @@ impl MaskingPolySet {
         }
         if let Some(ref tree) = self.tree {
             let query = bbox_to_aabb(BBoxNm::from_point(p));
-            for hit in tree.locate_in_envelope_intersecting(&query) {
+            for hit in tree.locate_in_envelope_intersecting(query) {
                 let m = &self.polys[hit.idx];
                 if m.bbox.contains_point(p) && point_in_polygon(p, &m.poly) {
                     return true;
@@ -313,7 +313,7 @@ fn check_layer_min_trace_width(
             intact_pad_polys.retain(|p| {
                 let query = bbox_to_aabb(p.bbox);
                 clear_tree
-                    .locate_in_envelope_intersecting(&query)
+                    .locate_in_envelope_intersecting(query)
                     .next()
                     .is_none()
             });
@@ -1107,7 +1107,7 @@ fn flatten_world_prim(
 
 fn find_containing_island(cu_layer: &PreparedCopperLayer, pt: PointNm) -> Option<usize> {
     let query = bbox_to_aabb(BBoxNm::from_point(pt));
-    for hit in cu_layer.tree.locate_in_envelope_intersecting(&query) {
+    for hit in cu_layer.tree.locate_in_envelope_intersecting(query) {
         if point_in_poly_entry(pt, &cu_layer.polys[hit.idx]) {
             return Some(hit.idx);
         }
