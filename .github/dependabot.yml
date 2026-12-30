@@ -8,6 +8,10 @@ updates:
       rust-dependencies:
         patterns:
           - "*"
+    ignore:
+      # wgpu must stay on the major version used by egui-wgpu (currently 30) to avoid duplicate wgpu versions.
+      - dependency-name: "wgpu"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
 
   - package-ecosystem: "github-actions"
