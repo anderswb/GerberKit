@@ -42,7 +42,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Geometry & spatial indexing
 i_overlay = "9"
-rstar = "0.13"
+rstar = "0.14"
 lyon_tessellation = "1"
 
 # Import & I/O
