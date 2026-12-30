@@ -25,7 +25,7 @@ jobs:
     name: Deploy site/ to Simply.com (FTPS)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Validate deployment secrets & target path
         id: validate
