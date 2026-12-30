@@ -146,16 +146,18 @@ impl GerberKitApp {
                 ui.add_space(6.0);
                 ui.label(format!("Save changes to \"{filename}\" before continuing?"));
                 ui.add_space(12.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if crate::widgets::primary_button(ui, "Save").clicked() {
-                        choice_save = true;
-                    }
+                ui.horizontal(|ui| {
                     if crate::widgets::danger_outline_button(ui, "Discard").clicked() {
                         choice_discard = true;
                     }
-                    if ui.button("Cancel").clicked() {
-                        choice_cancel = true;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if crate::widgets::primary_button(ui, "Save").clicked() {
+                            choice_save = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            choice_cancel = true;
+                        }
+                    });
                 });
             },
         );

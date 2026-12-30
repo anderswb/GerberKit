@@ -148,15 +148,15 @@ pub fn centered_tool_viewport_builder(
 }
 
 /// Build an in-window [`egui::Modal`] with a theme-aware dimmed backdrop scrim
-/// (`alpha = 145` Dark / `alpha = 90` Light) and crisp elevated frame border/shadow
+/// (`alpha = 175` Dark / `alpha = 105` Light) and crisp elevated frame border/shadow
 /// so modals separate cleanly from dense PCB traces.
 pub fn app_modal(ctx: &egui::Context, id: egui::Id) -> egui::Modal {
     let style = ctx.global_style();
     let dark = style.visuals.dark_mode;
     let scrim = if dark {
-        Color32::from_black_alpha(145)
+        Color32::from_black_alpha(175)
     } else {
-        Color32::from_black_alpha(90)
+        Color32::from_black_alpha(105)
     };
     let border = if dark {
         Color32::from_rgb(76, 82, 94)

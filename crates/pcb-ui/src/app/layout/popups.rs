@@ -206,6 +206,17 @@ impl GerberKitApp {
         if settings_outcome.open_config_file {
             self.open_config_file();
         }
+        if settings_outcome.open_sessions_folder
+            && let Some(dir) = UserConfig::sessions_dir()
+        {
+            let _ = std::fs::create_dir_all(&dir);
+            if let Err(err) = crate::app::open_path_in_os(&dir) {
+                self.show_toast(format!("Could not open sessions folder: {err}"));
+            }
+        }
+        if settings_outcome.copied_sessions_path {
+            self.show_toast("Copied auto-save folder path");
+        }
         if settings_outcome.clear_autosaves {
             self.config.clear_autosave_sessions();
             if self.project_path.is_none() {

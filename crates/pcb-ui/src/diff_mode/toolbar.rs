@@ -101,7 +101,7 @@ pub fn show_diff_controls_bar(
 
         ui.separator();
 
-        // Visibility channel chips (colored swatch dot + crisp foreground text so active blue fill stays legible)
+        // Visibility channel pills (neutral surface + semantic colored dot & border)
         let add_col = match session.style.palette {
             DiffPalette::ClassicRedGreen => Color32::from_rgb(0x22, 0xC5, 0x5E),
             DiffPalette::ColorblindBlueOrange => Color32::from_rgb(0x00, 0x72, 0xB2),
@@ -109,6 +109,11 @@ pub fn show_diff_controls_bar(
         let rem_col = match session.style.palette {
             DiffPalette::ClassicRedGreen => Color32::from_rgb(0xEF, 0x44, 0x44),
             DiffPalette::ColorblindBlueOrange => Color32::from_rgb(0xD5, 0x5E, 0x00),
+        };
+        let unchanged_col = if dark {
+            Color32::from_rgb(148, 163, 184)
+        } else {
+            Color32::from_rgb(100, 116, 139)
         };
 
         let any_diff_view = session.has_any_diff_view();
@@ -121,6 +126,7 @@ pub fn show_diff_controls_bar(
             add_col,
             "+ Added",
             "Toggle Added material (Key 1)",
+            "Switch to Overlay or Diff Only to filter Added/Removed channels",
         )
         .clicked()
         {
@@ -133,33 +139,37 @@ pub fn show_diff_controls_bar(
             rem_col,
             "- Removed",
             "Toggle Removed material (Key 2)",
+            "Switch to Overlay or Diff Only to filter Added/Removed channels",
         )
         .clicked()
         {
             session.style.show_removed = !session.style.show_removed;
         }
-        if ui
-            .add_enabled(
-                any_overlay_view,
-                egui::Button::selectable(
-                    any_overlay_view && session.style.show_unchanged,
-                    "= Unchanged",
-                ),
-            )
-            .on_hover_text("Toggle Unchanged overlap in Overlay mode (Key 3)")
-            .on_disabled_hover_text("Switch to Overlay mode to toggle Unchanged overlap")
-            .clicked()
+        if diff_channel_chip(
+            ui,
+            any_overlay_view,
+            any_overlay_view && session.style.show_unchanged,
+            unchanged_col,
+            "= Unchanged",
+            "Toggle Unchanged overlap in Overlay mode (Key 3)",
+            "Switch to Overlay mode to toggle Unchanged overlap",
+        )
+        .clicked()
         {
             session.style.show_unchanged = !session.style.show_unchanged;
         }
 
         if any_overlay_view && session.style.show_unchanged {
-            ui.add(
-                egui::Slider::new(&mut session.style.unchanged_opacity, 0.05..=0.85)
-                    .show_value(false)
-                    .custom_formatter(|v, _| format!("{:.0}%", v * 100.0)),
-            )
-            .on_hover_text("Unchanged overlap opacity");
+            ui.colored_label(sec_col, "Opacity");
+            ui.scope(|ui| {
+                ui.spacing_mut().slider_width = 72.0;
+                ui.add(
+                    egui::Slider::new(&mut session.style.unchanged_opacity, 0.05..=0.85)
+                        .show_value(false),
+                )
+                .on_hover_text("Unchanged overlap opacity");
+            });
+            ui.label(format!("{:.0}%", session.style.unchanged_opacity * 100.0));
         }
 
         // Colorblind palette toggle
@@ -388,22 +398,30 @@ pub fn show_diff_controls_bar(
     actions
 }
 
-/// Toggle chip for `+ Added` / `- Removed` with a painted colored swatch dot and standard text.
+/// Theme-aware neutral toggle pill with a semantic colored dot and border for diff channels.
 fn diff_channel_chip(
     ui: &mut egui::Ui,
     enabled: bool,
     selected: bool,
-    dot_color: Color32,
+    accent_color: Color32,
     label: &str,
     tooltip: &str,
+    disabled_tooltip: &str,
 ) -> egui::Response {
     ui.add_enabled_ui(enabled, |ui| {
+        let dark = ui.visuals().dark_mode;
+        let alpha_mul = if enabled {
+            1.0
+        } else {
+            ui.visuals().disabled_alpha
+        };
         let font = egui::TextStyle::Button.resolve(ui.style());
         let text_col = if selected {
             ui.visuals().strong_text_color()
         } else {
-            ui.visuals().text_color()
-        };
+            secondary_text_color(dark)
+        }
+        .gamma_multiply(alpha_mul);
         let galley = ui
             .painter()
             .layout_no_wrap(label.to_owned(), font, text_col);
@@ -416,23 +434,55 @@ fn diff_channel_chip(
         );
         let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
         if ui.is_rect_visible(rect) {
-            let visuals = ui.style().interact_selectable(&resp, selected);
-            if selected || resp.hovered() {
-                ui.painter().rect(
-                    rect,
-                    visuals.corner_radius,
-                    visuals.bg_fill,
-                    visuals.bg_stroke,
-                    egui::StrokeKind::Inside,
-                );
-            }
+            let corner = egui::CornerRadius::same(4);
+            let (bg_fill, border_stroke) = if selected {
+                let neutral_bg = if dark {
+                    if resp.hovered() {
+                        Color32::from_rgb(46, 51, 61)
+                    } else {
+                        Color32::from_rgb(36, 40, 48)
+                    }
+                } else if resp.hovered() {
+                    Color32::from_rgb(235, 239, 246)
+                } else {
+                    Color32::from_rgb(245, 247, 250)
+                };
+                (
+                    neutral_bg.gamma_multiply(alpha_mul),
+                    egui::Stroke::new(1.25, accent_color.gamma_multiply(alpha_mul)),
+                )
+            } else {
+                let bg = if resp.hovered() {
+                    ui.visuals().widgets.hovered.weak_bg_fill
+                } else {
+                    Color32::TRANSPARENT
+                };
+                (bg, ui.visuals().widgets.noninteractive.bg_stroke)
+            };
+            ui.painter().rect(
+                rect,
+                corner,
+                bg_fill,
+                border_stroke,
+                egui::StrokeKind::Inside,
+            );
+
             let dot_center = egui::pos2(rect.left() + pad_x + dot_d * 0.5, rect.center().y);
+            let dot_fill = if selected {
+                accent_color.gamma_multiply(alpha_mul)
+            } else {
+                accent_color.gamma_multiply(0.45 * alpha_mul)
+            };
             ui.painter()
-                .circle_filled(dot_center, dot_d * 0.5, dot_color);
+                .circle_filled(dot_center, dot_d * 0.5, dot_fill);
             ui.painter().circle_stroke(
                 dot_center,
                 dot_d * 0.5,
-                egui::Stroke::new(0.75, Color32::from_black_alpha(100)),
+                egui::Stroke::new(
+                    0.75,
+                    Color32::from_black_alpha(if dark { 110 } else { 70 })
+                        .gamma_multiply(alpha_mul),
+                ),
             );
             let text_pos = egui::pos2(
                 rect.left() + pad_x + dot_d + gap,
@@ -440,9 +490,13 @@ fn diff_channel_chip(
             );
             ui.painter().galley(text_pos, galley, text_col);
         }
-        resp.on_hover_text(tooltip).on_disabled_hover_text(
-            "Switch to Overlay or Diff Only to filter Added/Removed channels",
-        )
+        let resp = if enabled {
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            resp
+        };
+        resp.on_hover_text(tooltip)
+            .on_disabled_hover_text(disabled_tooltip)
     })
     .inner
 }

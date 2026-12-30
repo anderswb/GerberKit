@@ -22,7 +22,7 @@ impl GerberKitApp {
             let units = self.config.units.clone();
             egui::Panel::bottom("diff_changes_drawer")
                 .resizable(true)
-                .default_size(195.0)
+                .default_size(235.0)
                 .show(ui, |ui| {
                     pending_diff_actions.extend(show_changes_drawer(ui, session, &units));
                 });

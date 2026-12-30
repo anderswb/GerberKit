@@ -224,6 +224,8 @@ pub struct SettingsDialogOutcome {
     pub realistic_defaults_changed: bool,
     pub diff_defaults_changed: bool,
     pub open_config_file: bool,
+    pub open_sessions_folder: bool,
+    pub copied_sessions_path: bool,
     pub clear_autosaves: bool,
 }
 
@@ -358,6 +360,9 @@ pub fn show_settings_dialog(
                     {
                         outcome.open_config_file = true;
                     }
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(6.0);
                     if ui.button("Reset Section").clicked() {
                         match state.category {
                             SettingsCategory::General => {
@@ -393,7 +398,7 @@ pub fn show_settings_dialog(
                             }
                         }
                     }
-                    ui.separator();
+                    ui.add_space(4.0);
                     if danger_outline_button(ui, "Reset All").clicked() {
                         let recent = config.recent_sessions.clone();
                         *config = UserConfig::default();
@@ -488,19 +493,41 @@ pub fn show_settings_dialog(
             });
     };
 
-    let builder =
-        centered_tool_viewport_builder(ctx, "Settings", [760.0, 660.0], Some([600.0, 420.0]), true);
+    if ctx.embed_viewports() {
+        let mut win_open = true;
+        egui::Window::new("Settings")
+            .id(egui::Id::unique("gerberkit_settings_embedded_window"))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .fixed_size([760.0, 560.0])
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut win_open)
+            .show(ctx, |ui| {
+                render_panels(ui);
+            });
+        if !win_open {
+            open = false;
+        }
+    } else {
+        let builder = centered_tool_viewport_builder(
+            ctx,
+            "Settings",
+            [760.0, 660.0],
+            Some([600.0, 420.0]),
+            true,
+        );
 
-    ctx.show_viewport_immediate(
-        egui::ViewportId::from_hash_of("gerberkit_settings_viewport"),
-        builder,
-        |ui, _class| {
-            if ui.ctx().input(|i| i.viewport().close_requested()) {
-                open = false;
-            }
-            render_panels(ui);
-        },
-    );
+        ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("gerberkit_settings_viewport"),
+            builder,
+            |ui, _class| {
+                if ui.ctx().input(|i| i.viewport().close_requested()) {
+                    open = false;
+                }
+                render_panels(ui);
+            },
+        );
+    }
 
     if save_clicked {
         state.saved_config = None;
@@ -1043,7 +1070,31 @@ fn show_sessions_tab(
                     .as_ref()
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "Unavailable".to_owned());
-                ui.monospace(path_text);
+                ui.vertical(|ui| {
+                    ui.monospace(&path_text);
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                sessions_dir.is_some(),
+                                egui::Button::new("Open Folder").small(),
+                            )
+                            .on_disabled_hover_text("Auto-save folder is unavailable")
+                            .clicked()
+                        {
+                            outcome.open_sessions_folder = true;
+                        }
+                        if ui
+                            .add_enabled(sessions_dir.is_some(), egui::Button::new("Copy").small())
+                            .on_hover_text("Copy auto-save folder path")
+                            .on_disabled_hover_text("Auto-save folder is unavailable")
+                            .clicked()
+                        {
+                            ui.ctx().copy_text(path_text);
+                            outcome.copied_sessions_path = true;
+                        }
+                    });
+                });
                 ui.end_row();
 
                 ui.label("Stored Sessions:");

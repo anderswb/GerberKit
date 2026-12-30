@@ -101,11 +101,8 @@ impl GerberKitApp {
                         }
                     });
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                        ui.add_space(6.0);
-                        if icon_button(ui, Icon::Settings, 18.0, self.settings_dialog.open)
-                            .on_hover_text("Settings (Ctrl+,)")
-                            .clicked()
-                        {
+                        ui.add_space(4.0);
+                        if left_rail_settings_button(ui, self.settings_dialog.open).clicked() {
                             if self.settings_dialog.open {
                                 self.settings_dialog.cancel_and_close();
                             } else {
@@ -126,7 +123,11 @@ impl GerberKitApp {
 
             egui::Panel::left("left_drawer")
                 .resizable(true)
-                .default_size(275.0)
+                .default_size(if self.diff_session.is_some() {
+                    300.0
+                } else {
+                    275.0
+                })
                 .show(ui, |ui| match self.left_tab {
                     LeftTab::Layers => {
                         if let (Some(board_old), Some(session)) =
@@ -642,4 +643,44 @@ fn left_rail_icon_tab(
         resp
     };
     resp.on_hover_text(tooltip)
+}
+
+/// Bottom-left activity-rail Settings gear using the same subtle tint + left accent bar as tabs.
+fn left_rail_settings_button(ui: &mut egui::Ui, active: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(54.0, 34.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        let visuals = ui.visuals();
+        if active {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(5),
+                visuals.selection.bg_fill.gamma_multiply(0.38),
+            );
+            let bar = egui::Rect::from_min_size(
+                egui::pos2(rect.left() + 1.0, rect.top() + 6.0),
+                egui::vec2(3.0, rect.height() - 12.0),
+            );
+            ui.painter().rect_filled(
+                bar,
+                egui::CornerRadius::same(2),
+                visuals.selection.stroke.color,
+            );
+        } else if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(5),
+                visuals.widgets.hovered.weak_bg_fill,
+            );
+        }
+
+        let tint = if active {
+            visuals.strong_text_color()
+        } else {
+            visuals.text_color()
+        };
+        let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0));
+        Icon::Settings.image(18.0, tint).paint_at(ui, icon_rect);
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Settings (Ctrl+,)")
 }

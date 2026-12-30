@@ -112,6 +112,7 @@ pub fn show_diff_layers_panel(
                 let is_matched = matches!(pair.kind, LayerPairKind::Matched { .. });
 
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
                     // Expand chevron
                     let chev = if session.pair_states[idx].expanded {
                         Icon::ChevronDown
@@ -184,12 +185,26 @@ pub fn show_diff_layers_panel(
                         session.toggle_solo(idx);
                     }
 
-                    // Pair label (aligned cleanly across Matched, Only Old, and Only New rows)
-                    let label_resp = ui.add(
-                        egui::Label::new(&pair.label)
-                            .truncate()
-                            .sense(egui::Sense::click()),
-                    );
+                    // Reserve fixed right-side width for status badge (+ Auto dropdown on matched pairs)
+                    // so the layer name truncates cleanly with ellipsis and never collides.
+                    let right_reserved_w = if is_matched { 116.0 } else { 62.0 };
+                    let label_w = (ui.available_width() - right_reserved_w).max(28.0);
+                    let label_resp = ui
+                        .allocate_ui_with_layout(
+                            egui::vec2(label_w, 18.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_max_width(label_w);
+                                ui.add(
+                                    egui::Label::new(&pair.label)
+                                        .truncate()
+                                        .sense(egui::Sense::click()),
+                                )
+                            },
+                        )
+                        .inner
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(&pair.label);
                     if label_resp.clicked() {
                         if ui.input(|i| i.modifiers.alt) {
                             session.toggle_solo(idx);
@@ -242,7 +257,7 @@ pub fn show_diff_layers_panel(
                             };
                             let mode_resp = egui::ComboBox::from_id_salt(("pair_mode", pair.id))
                                 .selected_text(pill_text)
-                                .width(56.0)
+                                .width(54.0)
                                 .show_ui(ui, |ui| {
                                     ui.selectable_value(
                                         &mut session.pair_states[idx].override_mode,
@@ -531,11 +546,13 @@ pub fn show_changes_drawer(
         return actions;
     }
 
-    // Aligned column header
+    // Proportionally distributed columns across the available drawer width
     let muted_hdr = ui.visuals().text_color().gamma_multiply(0.75);
-    let col_delta = 52.0;
-    let col_layer = 210.0;
-    let col_loc = 190.0;
+    let usable_w = (ui.available_width() - 22.0).max(360.0);
+    let col_delta = 58.0;
+    let rem_w = (usable_w - col_delta).max(300.0);
+    let col_layer = (rem_w * 0.40).max(160.0);
+    let col_loc = (rem_w * 0.38).max(160.0);
     {
         let (hdr_rect, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());

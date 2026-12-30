@@ -108,8 +108,8 @@ pub(crate) fn show_inline_drill_format_card(
         .show(ui, |ui| {
             ui.label("Units:");
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut state.draft.units, CoordUnits::Millimeters, "MM");
-                ui.selectable_value(&mut state.draft.units, CoordUnits::Inches, "IN");
+                ui.radio_value(&mut state.draft.units, CoordUnits::Millimeters, "MM");
+                ui.radio_value(&mut state.draft.units, CoordUnits::Inches, "IN");
             });
             ui.end_row();
 
@@ -220,29 +220,24 @@ pub(crate) fn show_inline_drill_format_card(
         });
 
     ui.add_space(10.0);
-    ui.horizontal(|ui| {
-        if ui
-            .add_enabled(!reloading, egui::Button::new("Cancel"))
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.add_enabled_ui(!reloading, |ui| {
+            if primary_button_sized(
+                ui,
+                if reloading {
+                    "Re-parsing..."
+                } else {
+                    "Apply & Re-Check"
+                },
+                egui::vec2(126.0, 26.0),
+            )
             .clicked()
-        {
-            outcome = InlineDrillFixOutcome::Close;
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_enabled_ui(!reloading, |ui| {
-                if primary_button_sized(
-                    ui,
-                    if reloading {
-                        "Re-parsing..."
-                    } else {
-                        "Apply & Re-Check"
-                    },
-                    egui::vec2(126.0, 26.0),
-                )
-                .clicked()
-                {
-                    outcome = InlineDrillFixOutcome::ApplyAndRecheck(state.draft);
-                }
-            });
+            {
+                outcome = InlineDrillFixOutcome::ApplyAndRecheck(state.draft);
+            }
+            if ui.button("Cancel").clicked() {
+                outcome = InlineDrillFixOutcome::Close;
+            }
         });
     });
 
