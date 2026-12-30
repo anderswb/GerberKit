@@ -15,3 +15,6 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # MSRV job in ci.yml intentionally pins dtolnay/rust-toolchain to Cargo.toml's rust-version.
+      - dependency-name: "dtolnay/rust-toolchain"
