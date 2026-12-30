@@ -1,7 +1,7 @@
 # GerberKit — Codebase Module Map
 
 Quick reference for locating code without scanning the workspace.
-Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB, `pcb-drc/src/preflight/checks.rs` 51.0 KB. Near-50 KB watch list: `pcb-ui/src/capture.rs` 48.5 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-import/src/classify.rs` 48.0 KB, `pcb-ui/src/panels/layers.rs` 47.0 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB, `pcb-ui/src/capture.rs` 53.4 KB, `pcb-ui/src/panels/drc.rs` 51.7 KB, `pcb-drc/src/preflight/checks.rs` 51.0 KB. Near-50 KB watch list: `pcb-ui/src/panels/preflight.rs` 48.5 KB, `pcb-import/src/classify.rs` 48.4 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-ui/src/panels/layers.rs` 47.2 KB, `pcb-ui/src/settings_dialog.rs` 45.4 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
 
 ## Quick Index
 | Section | Lines |
@@ -165,8 +165,8 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/netlist_worker.rs` (8.9 KB) — Background `rayon` worker for physical netlist extraction & physical-vs-logical verification.
 - `src/project.rs` (37.5 KB) — Native `.gkproj` TOML project save/load, `[board_profile]`, `[diff]` session persistence, DRC rules/preset & waiver persistence, & relative path resolution.
 - `src/outline_tool.rs` (31.6 KB) — Interactive non-blocking `DefineOutline` tool (Pick Loop, From Lines, 2-click Draw Rect, Reset Auto, Clear) and floating toolbar.
-- `src/icons.rs` (6.9 KB) — Embedded Lucide SVG icons & helpers.
-- `src/widgets.rs` (14.2 KB) — Shared reusable `egui` widget helpers (`primary_button`, `danger_outline_button`, `toolbar_toggle_button`, scroll edge fade).
+- `src/icons.rs` (14.4 KB) — 54 embedded Lucide SVG icons with persistent `egui::Context` `TextureHandle` cache (immune to multi-viewport eviction) & helpers.
+- `src/widgets.rs` (26.2 KB) — Shared reusable `egui` widget helpers (`app_modal`, `apply_theme`, `primary_button`, `danger_outline_button`, `toolbar_toggle_button`, gutter-aligned menu icon/checkbox/radio helpers, scroll edge fade).
 - `src/component.rs` (15.5 KB) — Component/refdes data, body outline, & lookup helpers.
 - `src/viewport/mod.rs` (5.2 KB) — `egui-wgpu` canvas callback (`BoardViewportCallback`), GPU resource init, re-export facade.
 - `src/viewport/input.rs` (1.5 KB) — Screen ↔ world coordinate projection helpers (`screen_to_world`, `world_to_screen`).
@@ -192,7 +192,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/diff_mode/state.rs` (15.6 KB) — `DiffSessionState`, pair matching, and background `rayon` XOR worker.
 - `src/diff_mode/toolbar.rs` (16.2 KB) — Replacement single-row Diff Toolbar (Old/New names, View, Filter, Tools, Navigate, first-use coach mark).
 - `src/diff_mode/drawer.rs` (31.4 KB) — Diff Layers panel, Drill & Rout Diff panel, and bottom Changes drawer.
-- `src/capture.rs` (47.0 KB) — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`).
+- `src/capture.rs` (53.4 KB) **`[SPLIT-ON-TOUCH]`** — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`, 70 states incl. all top menus & submenus).
 - `src/capture_gallery.rs` (13.2 KB) — Generates `README.md` and offline mobile-friendly `index.html` gallery viewer (`assets/gallery_viewer.html`).
 - `src/app/mod.rs` (14.8 KB) — Core `GerberKitApp` state, DRC worker/dialog state, constructors, `eframe::App` impl, OS path launcher, and module declarations.
 - `src/app/drc_ops.rs` (26.8 KB) — Background `rayon` DRC worker dispatch, polling, waiver management (`pcb-drc-waivers.toml`), & finding jump/selection.
@@ -220,7 +220,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/app/modals.rs` (14.9 KB) — Welcome (with quick-start & sample board), About, and Keyboard Shortcuts modals.
 - `src/app/shortcuts.rs` (13.4 KB) — Global keyboard shortcut dispatch & mode/enablement guards.
 - `src/panels/mod.rs` (1.4 KB) — Panel module index.
-- `src/panels/layers.rs` (45.6 KB) — Layers rail (stackup groups + Overlays & Companions incl. Board Profile row, Top/Bottom/All presets, Shift+Click solo+adjacent, transform badges, invert/reload/unload menus, `?` legend).
+- `src/panels/layers.rs` (47.2 KB) — Layers rail (stackup groups + Overlays & Companions incl. Board Profile row, Top/Bottom/All presets, zero-shift bottom-footer Solo indicator, Shift+Click solo+adjacent, transform badges, invert/reload/unload menus, `?` legend).
 - `src/panels/layer_transform.rs` (15.4 KB) — Per-layer Transform dialog (translate, rotate, mirror, scale, active/visible scope, live preview).
 - `src/panels/code_report.rs` (17.6 KB) — Gerber & Drill Code Statistics report window (G/D/M histograms, aperture D01/D03 usage, per-tool drill breakdown, comment/machine note log).
 - `src/panels/inspector/mod.rs` (13.5 KB) — `ActiveSelection` (incl. `DrcFinding`), `InspectorAction`, `show_inspector_panel` entry point, and re-exports.
@@ -232,7 +232,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/panels/nets.rs` (22.8 KB) — Nets & test points browser panel (Named vs. auto-generated Unnamed classification, Inspector sync).
 - `src/panels/net_stackup.rs` (11.4 KB) — Net Stackup Cross-Section inspector widget (copper layers + vertical via/PTH bars).
 - `src/panels/netlist_modal.rs` (3.1 KB) — Multi-netlist source selection modal (IPC-D-356 vs. Gerber X2).
-- `src/panels/drc.rs` (27.6 KB) — Geometric DRC findings drawer/panel (filtering, severity counts, waive/unwaive, jump-to-feature).
+- `src/panels/drc.rs` (51.7 KB) **`[SPLIT-ON-TOUCH]`** — Geometric DRC findings drawer/panel (filtering, severity counts, waive/unwaive, jump-to-feature).
 - `src/panels/preflight.rs` (44.0 KB) — Pre-Flight Audit banner (6 s auto-collapse), status pill, expandable `PF001`–`PF024` checklist, findings drawer, plain-language copy, & inline fix triggers.
 - `src/panels/palette.rs` (17.6 KB) — Command Palette & Find/Jump-to modal (incl. DRC commands).
 - `src/panels/export_dialog.rs` (29.8 KB) — UI PNG/SVG export configuration modal (region, sizing/DPI, background, SVG polarity mode).

@@ -8,6 +8,7 @@ Read **with [`docs/GUI_STYLE_GUIDE.md`](../GUI_STYLE_GUIDE.md)** (visual hierarc
 - Use `egui::Id::unique(...)` / `egui::IdSalt::new(...)` (not deprecated `egui::Id::new(...)`).
 - Use `egui::Modal::new(egui::Id::unique(...)).show(ctx, |ui| ...)` for lightweight transient modals (Welcome, About) — blocks background clicks automatically; check `modal.should_close()` only if `Escape`/outside-click dismissal is wanted (omit for button-only Welcome). Reserve `show_viewport_immediate` for large/resizable tool windows (Settings, Import Review, Keyboard Shortcuts).
 - Call `full_output.textures_delta.clear()` before dropping `TexturesDelta` in headless `epaint 0.37`. Build left-aligned sidebar nav rows with `allocate_exact_size` + `painter` (not centered `egui::Button`). Avoid Unicode absent from default font (`◀`, `▶`, `↔`, `●`) — use ASCII, Lucide SVGs, or `painter.circle_filled`.
+- **Multi-viewport SVG icon cache (`icons.rs`):** Rasterize embedded Lucide SVGs via `include_bytes!` + an app-owned `HashMap<(Icon, u32), TextureHandle>` stored in `ctx.data_mut` (keyed by `(Icon, (size * pixels_per_point).round() as u32)`), never `egui::include_image!`, to avoid `egui 0.37` `DefaultTextureLoader::end_pass` evicting root textures during `show_viewport_immediate` 2-pass frames (`Missing texture: Managed(...)`).
 
 ## UI Hot Paths & Layers Panel
 - Never average reactive `egui` idle sleeps or `100 ms` MSAA settle gaps into FPS telemetry.
