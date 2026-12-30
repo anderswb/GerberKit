@@ -57,9 +57,9 @@ impl SettingsCategory {
             Self::General => Icon::SlidersHorizontal,
             Self::Navigation => Icon::MousePointer2,
             Self::Appearance => Icon::Palette,
-            Self::LayerColors => Icon::Layers,
-            Self::Netlist => Icon::CircuitBoard,
-            Self::Sessions => Icon::Copy,
+            Self::LayerColors => Icon::SwatchBook,
+            Self::Netlist => Icon::Waypoints,
+            Self::Sessions => Icon::Save,
             Self::Keybindings => Icon::Keyboard,
         }
     }

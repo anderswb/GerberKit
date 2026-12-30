@@ -18,7 +18,7 @@ impl GerberKitApp {
         egui::Panel::top("top_toolbar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 let sec_col = secondary_text_color(ui.visuals().dark_mode);
-                ui.add(Icon::CircuitBoard.image(14.0, sec_col));
+                ui.add(Icon::CircuitBoard.image(ui.ctx(), 14.0, sec_col));
                 let title = self
                     .board
                     .as_ref()
@@ -62,7 +62,7 @@ impl GerberKitApp {
                 let has_board = self.board.is_some();
                 let in_diff_mode = self.diff_session.is_some();
                 if has_board {
-                    if icon_text_button(ui, Icon::Maximize2, 14.0, "Fit", false)
+                    if icon_text_button(ui, Icon::Focus, 14.0, "Fit", false)
                         .on_hover_text("Fit board to view (F)")
                         .clicked()
                     {
@@ -125,7 +125,7 @@ impl GerberKitApp {
                     ui.add_enabled_ui(!in_diff_mode, |ui| {
                         let resp = toolbar_toggle_button(
                             ui,
-                            Icon::CircuitBoard,
+                            Icon::Contrast,
                             14.0,
                             "Realistic",
                             !in_diff_mode && is_realistic,
@@ -142,61 +142,67 @@ impl GerberKitApp {
                         );
                         let badge = format!("{} · {}", eff_mask.label(), eff_finish.label());
                         let caret_tint = ui.visuals().text_color();
-                        ui.menu_button((badge, Icon::ChevronDown.image(12.0, caret_tint)), |ui| {
-                            ui.strong("Solder Mask");
-                            if ui
-                                .radio(self.realistic_style.mask_color.is_none(), "Auto (.gbrjob)")
-                                .clicked()
-                            {
-                                self.realistic_style.mask_color = None;
-                            }
-                            for &color in SolderMaskColor::ALL {
+                        ui.menu_button(
+                            (badge, Icon::ChevronDown.image(ui.ctx(), 12.0, caret_tint)),
+                            |ui| {
+                                ui.strong("Solder Mask");
                                 if ui
                                     .radio(
-                                        self.realistic_style.mask_color == Some(color),
-                                        color.label(),
+                                        self.realistic_style.mask_color.is_none(),
+                                        "Auto (.gbrjob)",
                                     )
                                     .clicked()
                                 {
-                                    self.realistic_style.mask_color = Some(color);
+                                    self.realistic_style.mask_color = None;
                                 }
-                            }
-                            ui.separator();
-                            ui.strong("Surface Finish");
-                            if ui
-                                .radio(
-                                    self.realistic_style.surface_finish.is_none(),
-                                    "Auto (.gbrjob)",
-                                )
-                                .clicked()
-                            {
-                                self.realistic_style.surface_finish = None;
-                            }
-                            for &finish in SurfaceFinish::ALL {
+                                for &color in SolderMaskColor::ALL {
+                                    if ui
+                                        .radio(
+                                            self.realistic_style.mask_color == Some(color),
+                                            color.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.realistic_style.mask_color = Some(color);
+                                    }
+                                }
+                                ui.separator();
+                                ui.strong("Surface Finish");
                                 if ui
                                     .radio(
-                                        self.realistic_style.surface_finish == Some(finish),
-                                        finish.label(),
+                                        self.realistic_style.surface_finish.is_none(),
+                                        "Auto (.gbrjob)",
                                     )
                                     .clicked()
                                 {
-                                    self.realistic_style.surface_finish = Some(finish);
+                                    self.realistic_style.surface_finish = None;
                                 }
-                            }
-                            ui.separator();
-                            ui.strong("Silkscreen Ink");
-                            for &silk in SilkscreenColor::ALL {
-                                if ui
-                                    .radio(
-                                        self.realistic_style.silkscreen_color == silk,
-                                        silk.label(),
-                                    )
-                                    .clicked()
-                                {
-                                    self.realistic_style.silkscreen_color = silk;
+                                for &finish in SurfaceFinish::ALL {
+                                    if ui
+                                        .radio(
+                                            self.realistic_style.surface_finish == Some(finish),
+                                            finish.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.realistic_style.surface_finish = Some(finish);
+                                    }
                                 }
-                            }
-                        });
+                                ui.separator();
+                                ui.strong("Silkscreen Ink");
+                                for &silk in SilkscreenColor::ALL {
+                                    if ui
+                                        .radio(
+                                            self.realistic_style.silkscreen_color == silk,
+                                            silk.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.realistic_style.silkscreen_color = silk;
+                                    }
+                                }
+                            },
+                        );
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -226,7 +232,7 @@ impl GerberKitApp {
                         w.active.expansion = 0.0;
                         ui.add(
                             egui::Button::image_and_text(
-                                Icon::Search.image(14.0, ui.visuals().text_color()),
+                                Icon::Search.image(ui.ctx(), 14.0, ui.visuals().text_color()),
                                 job,
                             )
                             .frame_when_inactive(false),

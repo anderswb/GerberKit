@@ -1131,6 +1131,114 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                     ctx.press_escape(&mut app);
                 }
             }
+            // Nested submenus (hover to expand each submenu chain)
+            let submenus: [(&str, &[&str], bool, &str, &str); 10] = [
+                (
+                    "File",
+                    &["File/Export"],
+                    false,
+                    "60_menu_file_export.png",
+                    "Submenu — File > Export",
+                ),
+                (
+                    "File",
+                    &["File/Open Recent"],
+                    false,
+                    "61_menu_file_open_recent.png",
+                    "Submenu — File > Open Recent",
+                ),
+                (
+                    "View",
+                    &["View/Units"],
+                    false,
+                    "62_menu_view_units.png",
+                    "Submenu — View > Units",
+                ),
+                (
+                    "View",
+                    &["View/Input Device"],
+                    false,
+                    "63_menu_view_input_device.png",
+                    "Submenu — View > Input Device",
+                ),
+                (
+                    "View",
+                    &["View/Theme"],
+                    false,
+                    "64_menu_view_theme.png",
+                    "Submenu — View > Theme",
+                ),
+                (
+                    "View",
+                    &["View/Render Mode"],
+                    false,
+                    "65_menu_view_render_mode.png",
+                    "Submenu — View > Render Mode",
+                ),
+                (
+                    "View",
+                    &["View/Board Appearance"],
+                    true,
+                    "66_menu_view_board_appearance.png",
+                    "Submenu — View > Board Appearance",
+                ),
+                (
+                    "View",
+                    &["View/Board Appearance", "View/Solder Mask"],
+                    true,
+                    "67_menu_view_solder_mask.png",
+                    "Submenu — View > Board Appearance > Solder Mask",
+                ),
+                (
+                    "View",
+                    &["View/Board Appearance", "View/Surface Finish"],
+                    true,
+                    "68_menu_view_surface_finish.png",
+                    "Submenu — View > Board Appearance > Surface Finish",
+                ),
+                (
+                    "View",
+                    &["View/Board Appearance", "View/Silkscreen Ink"],
+                    true,
+                    "69_menu_view_silkscreen_ink.png",
+                    "Submenu — View > Board Appearance > Silkscreen Ink",
+                ),
+            ];
+            for (root, chain, realistic, filename, title) in submenus {
+                if realistic {
+                    app.capture_set_render_mode(pcb_render::RenderMode::Realistic2D);
+                }
+                if let Some(pos) = app.capture_menu_button_center(root) {
+                    ctx.click_at(&mut app, pos);
+                    let mut ok = true;
+                    for key in chain {
+                        if let Some(sub_pos) = app.capture_menu_button_center(key) {
+                            ctx.step_frame(&mut app, vec![egui::Event::PointerMoved(sub_pos)]);
+                            ctx.step_frame(&mut app, vec![]);
+                        } else {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if ok {
+                        save(
+                            &mut ctx,
+                            &mut app,
+                            CaptureEntry {
+                                filename,
+                                section: "Top Menus",
+                                title,
+                                description: title,
+                            },
+                            2,
+                        )?;
+                    }
+                    ctx.press_escape(&mut app);
+                }
+                if realistic {
+                    app.capture_set_render_mode(pcb_render::RenderMode::CamXRay);
+                }
+            }
             // Move simulated pointer off the menu bar so "Help" is never stuck highlighted in
             // subsequent captures or the next theme pass (§8.3).
             ctx.step_frame(
@@ -1171,6 +1279,25 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
                     },
                     3,
                 )?;
+                if let Some(pos) = app.capture_menu_button_center("View") {
+                    ctx.click_at(&mut app, pos);
+                    if let Some(sub_pos) = app.capture_menu_button_center("View/Revision Diff") {
+                        ctx.step_frame(&mut app, vec![egui::Event::PointerMoved(sub_pos)]);
+                        ctx.step_frame(&mut app, vec![]);
+                        save(
+                            &mut ctx,
+                            &mut app,
+                            CaptureEntry {
+                                filename: "70_menu_view_revision_diff.png",
+                                section: "Top Menus",
+                                title: "Submenu — View > Revision Diff",
+                                description: "Submenu — View > Revision Diff",
+                            },
+                            2,
+                        )?;
+                    }
+                    ctx.press_escape(&mut app);
+                }
                 app.capture_exit_diff();
             }
         }

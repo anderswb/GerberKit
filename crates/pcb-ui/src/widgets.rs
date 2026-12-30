@@ -421,7 +421,8 @@ pub fn toolbar_toggle_button(
 
     if !active {
         return ui.add(
-            egui::Button::image_and_text(icon.image(size, tint), label).frame_when_inactive(false),
+            egui::Button::image_and_text(icon.image(ui.ctx(), size, tint), label)
+                .frame_when_inactive(false),
         );
     }
 
@@ -455,7 +456,10 @@ pub fn toolbar_toggle_button(
         w.active.bg_stroke = Stroke::new(1.0, border);
         w.active.expansion = 0.0;
 
-        ui.add(egui::Button::image_and_text(icon.image(size, tint), label))
+        ui.add(egui::Button::image_and_text(
+            icon.image(ui.ctx(), size, tint),
+            label,
+        ))
     })
     .inner
 }
@@ -475,6 +479,60 @@ pub fn menu_gutter_spacer() -> egui::Atom<'static> {
 /// Plain menu button aligned with the left toggle gutter used by [`menu_checkbox_with_shortcut`] / [`menu_radio_with_shortcut`].
 pub fn menu_gutter_button<'a>(label: &'a str) -> egui::Button<'a> {
     egui::Button::new((menu_gutter_spacer(), label))
+}
+
+/// Paint a `13.5 px` tinted Lucide icon centered inside the left [`MENU_GUTTER_W`] gutter of a menu row.
+pub fn paint_menu_gutter_icon(ui: &Ui, rect: Rect, icon: Icon) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let pad_x = ui.spacing().button_padding.x;
+    let center = egui::pos2(rect.left() + pad_x + MENU_GUTTER_W * 0.5, rect.center().y);
+    let icon_size = 13.5;
+    let icon_rect = Rect::from_center_size(center, Vec2::splat(icon_size));
+    let alpha_mul = if ui.is_enabled() {
+        1.0
+    } else {
+        ui.visuals().disabled_alpha
+    };
+    let tint = ui.visuals().text_color().gamma_multiply(alpha_mul);
+    icon.image(ui.ctx(), icon_size, tint)
+        .paint_at(ui, icon_rect);
+}
+
+/// Menu button with a `13.5 px` Lucide icon painted in the left [`MENU_GUTTER_W`] gutter and optional right-aligned shortcut text.
+pub fn menu_icon_button(ui: &mut Ui, icon: Icon, label: &str, shortcut: &str) -> Response {
+    let mut btn = menu_gutter_button(label);
+    if !shortcut.is_empty() {
+        btn = btn.shortcut_text(shortcut);
+    }
+    let resp = ui.add(btn);
+    paint_menu_gutter_icon(ui, resp.rect, icon);
+    resp
+}
+
+/// Conditionally enabled [`menu_icon_button`] so disabled state applies consistently to both button chrome and gutter icon.
+pub fn menu_icon_button_enabled(
+    ui: &mut Ui,
+    enabled: bool,
+    icon: Icon,
+    label: &str,
+    shortcut: &str,
+) -> Response {
+    ui.add_enabled_ui(enabled, |ui| menu_icon_button(ui, icon, label, shortcut))
+        .inner
+}
+
+/// Submenu parent row aligned with the left [`MENU_GUTTER_W`] gutter, with a `13.5 px` Lucide icon painted in the gutter.
+pub fn menu_icon_submenu<R>(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    add_contents: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<Option<R>> {
+    let inner = ui.menu_button((menu_gutter_spacer(), label), add_contents);
+    paint_menu_gutter_icon(ui, inner.response.rect, icon);
+    inner
 }
 
 /// Menu checkbox item with a consistent left gutter and right-aligned shortcut text matching `Button::shortcut_text` (`UX-08`).

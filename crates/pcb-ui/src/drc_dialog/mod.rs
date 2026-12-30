@@ -62,11 +62,11 @@ impl DrcDialogCategory {
 
     const fn icon(self) -> Icon {
         match self {
-            Self::Copper => Icon::Layers,
-            Self::Drills => Icon::CircuitBoard,
-            Self::SolderMask => Icon::Palette,
-            Self::Silkscreen => Icon::Copy,
-            Self::Board => Icon::Maximize2,
+            Self::Copper => Icon::Route,
+            Self::Drills => Icon::CircleDot,
+            Self::SolderMask => Icon::PaintRoller,
+            Self::Silkscreen => Icon::Type,
+            Self::Board => Icon::Frame,
             Self::Options => Icon::Settings,
         }
     }
@@ -995,7 +995,8 @@ fn sidebar_category_row(
             egui::pos2(rect.left() + 14.0 + icon_size * 0.5, rect.center().y),
             Vec2::new(icon_size, icon_size),
         );
-        icon.image(icon_size, tint).paint_at(ui, icon_rect);
+        icon.image(ui.ctx(), icon_size, tint)
+            .paint_at(ui, icon_rect);
 
         let badge_reserve = if count.is_some() { 34.0 } else { 8.0 };
         let label_galley = egui::WidgetText::from(label).into_galley(

@@ -3,13 +3,15 @@
 use pcb_render::{DiffViewMode, RenderMode, SilkscreenColor, SolderMaskColor, SurfaceFinish};
 
 use crate::config::{DisplayUnit, InputDeviceMode, ThemeMode};
+use crate::icons::Icon;
 use crate::panels::{
     CodeReportTab, ExportFormat, LayerPanelAction, LayerPreset, ToolHighlight,
     layer_preset_available,
 };
 use crate::session::PendingBoardAction;
 use crate::widgets::{
-    menu_checkbox_with_shortcut, menu_gutter_button, menu_gutter_spacer, menu_radio_with_shortcut,
+    menu_checkbox_with_shortcut, menu_gutter_button, menu_icon_button, menu_icon_button_enabled,
+    menu_icon_submenu, menu_radio_with_shortcut,
 };
 
 use super::{GerberKitApp, RulerMode};
@@ -48,24 +50,25 @@ impl GerberKitApp {
         egui::MenuBar::new().ui(ui, |ui| {
             // ── File ──────────────────────────────────────────────────────────────
             let file_menu_resp = ui.menu_button("File", |ui| {
-                ui.set_min_width(220.0);
-                if ui.button("New Project").clicked() {
+                ui.set_min_width(236.0);
+                if menu_icon_button(ui, Icon::FilePlus, "New Project", "").clicked() {
                     ui.close();
                     self.request_board_action(PendingBoardAction::NewProject, ctx);
                 }
-                if ui
-                    .add(egui::Button::new("Open Project...").shortcut_text("Ctrl+Shift+O"))
+                if menu_icon_button(ui, Icon::FolderOpen, "Open Project...", "Ctrl+Shift+O")
                     .clicked()
                 {
                     ui.close();
                     self.request_board_action(PendingBoardAction::OpenProjectDialog, ctx);
                 }
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Save Project").shortcut_text(&kb.save_session),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_board,
+                    Icon::Save,
+                    "Save Project",
+                    &kb.save_session,
+                )
+                .clicked()
                 {
                     ui.close();
                     self.save_project(ctx.clone());
@@ -73,7 +76,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_board,
-                        egui::Button::new("Save Project As...").shortcut_text("Ctrl+Shift+S"),
+                        menu_gutter_button("Save Project As...").shortcut_text("Ctrl+Shift+S"),
                     )
                     .clicked()
                 {
@@ -82,15 +85,11 @@ impl GerberKitApp {
                 }
 
                 ui.separator();
-                if ui
-                    .add(egui::Button::new("Import...").shortcut_text("Ctrl+O"))
-                    .clicked()
-                {
+                if menu_icon_button(ui, Icon::Import, "Import...", "Ctrl+O").clicked() {
                     ui.close();
                     self.open_import_dialog();
                 }
-                if ui
-                    .add_enabled(has_board, egui::Button::new("Compare Revisions..."))
+                if menu_icon_button_enabled(ui, has_board, Icon::Diff, "Compare Revisions...", "")
                     .clicked()
                 {
                     ui.close();
@@ -98,73 +97,80 @@ impl GerberKitApp {
                 }
 
                 ui.separator();
+                let mut export_rect = None;
                 ui.add_enabled_ui(has_board, |ui| {
-                    ui.menu_button("Export", |ui| {
-                        ui.set_min_width(205.0);
-                        if ui
-                            .add(egui::Button::new("Image (PNG)...").shortcut_text("Ctrl+Shift+E"))
+                    let r = menu_icon_submenu(ui, Icon::FileOutput, "Export", |ui| {
+                        ui.set_min_width(220.0);
+                        if menu_icon_button(ui, Icon::Image, "Image (PNG)...", "Ctrl+Shift+E")
                             .clicked()
                         {
                             ui.close();
                             self.open_export_dialog(ExportFormat::Png);
                         }
-                        if ui.button("Vector (SVG)...").clicked() {
+                        if menu_icon_button(ui, Icon::PenTool, "Vector (SVG)...", "").clicked() {
                             ui.close();
                             self.open_export_dialog(ExportFormat::Svg);
                         }
                     });
+                    export_rect = Some(r.response.rect);
                 });
+                if let Some(rect) = export_rect {
+                    self.menu_button_rects.insert("File/Export", rect);
+                }
 
                 let recent = self.config.recent_sessions.clone();
-                ui.menu_button("Open Recent", |ui| {
-                    if recent.is_empty() {
-                        ui.label(
-                            egui::RichText::new("No recent projects or sessions").color(
+                let recent_resp =
+                    menu_icon_submenu(ui, Icon::Clock, "Open Recent", |ui| {
+                        if recent.is_empty() {
+                            ui.label(egui::RichText::new("No recent projects or sessions").color(
                                 crate::widgets::secondary_text_color(ui.visuals().dark_mode),
-                            ),
-                        );
-                    } else {
-                        for entry in &recent {
-                            let display_label = if entry.is_autosave {
-                                format!("{} (auto-save)", entry.label)
-                            } else {
-                                entry.label.clone()
-                            };
-                            let hover = entry.session_path.display().to_string();
-                            if ui.button(display_label).on_hover_text(hover).clicked() {
+                            ));
+                        } else {
+                            for entry in &recent {
+                                let display_label = if entry.is_autosave {
+                                    format!("{} (auto-save)", entry.label)
+                                } else {
+                                    entry.label.clone()
+                                };
+                                let hover = entry.session_path.display().to_string();
+                                if ui
+                                    .add(menu_gutter_button(&display_label))
+                                    .on_hover_text(hover)
+                                    .clicked()
+                                {
+                                    ui.close();
+                                    self.request_board_action(
+                                        PendingBoardAction::OpenRecent(entry.session_path.clone()),
+                                        ctx,
+                                    );
+                                }
+                            }
+                            ui.separator();
+                            if menu_icon_button(ui, Icon::Trash, "Clear Recent", "").clicked() {
                                 ui.close();
-                                self.request_board_action(
-                                    PendingBoardAction::OpenRecent(entry.session_path.clone()),
-                                    ctx,
-                                );
+                                self.config.clear_recent_sessions();
+                                self.session.clear_autosave_state();
+                                self.settings_dialog.invalidate_autosave_count();
                             }
                         }
-                        ui.separator();
-                        if ui.button("Clear Recent").clicked() {
-                            ui.close();
-                            self.config.clear_recent_sessions();
-                            self.session.clear_autosave_state();
-                            self.settings_dialog.invalidate_autosave_count();
-                        }
-                    }
-                });
+                    });
+                self.menu_button_rects
+                    .insert("File/Open Recent", recent_resp.response.rect);
 
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        can_reload,
-                        egui::Button::new("Reload Board").shortcut_text("Ctrl+R"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    can_reload,
+                    Icon::RefreshCw,
+                    "Reload Board",
+                    "Ctrl+R",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.reload_board(ctx.clone());
                 }
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Close Board").shortcut_text("Ctrl+W"),
-                    )
+                if menu_icon_button_enabled(ui, has_board, Icon::X, "Close Board", "Ctrl+W")
                     .clicked()
                 {
                     ui.close();
@@ -173,7 +179,7 @@ impl GerberKitApp {
 
                 ui.separator();
                 if ui
-                    .add(egui::Button::new("Exit").shortcut_text("Ctrl+Q"))
+                    .add(menu_gutter_button("Exit").shortcut_text("Ctrl+Q"))
                     .clicked()
                 {
                     ui.close();
@@ -185,58 +191,61 @@ impl GerberKitApp {
 
             // ── Edit ──────────────────────────────────────────────────────────────
             let edit_menu_resp = ui.menu_button("Edit", |ui| {
-                ui.set_min_width(250.0);
-                if ui
-                    .add(
-                        egui::Button::new("Command Palette / Find...")
-                            .shortcut_text(&kb.command_palette),
-                    )
-                    .clicked()
+                ui.set_min_width(266.0);
+                if menu_icon_button(
+                    ui,
+                    Icon::Search,
+                    "Command Palette / Find...",
+                    &kb.command_palette,
+                )
+                .clicked()
                 {
                     ui.close();
                     self.palette_open = true;
                 }
 
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        has_board,
-                        egui::Button::new("Copy Cursor Coordinates").shortcut_text("Ctrl+Shift+C"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_board,
+                    Icon::Crosshair,
+                    "Copy Cursor Coordinates",
+                    "Ctrl+Shift+C",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.copy_cursor_coords(ctx);
                 }
-                if ui
-                    .add_enabled(
-                        has_selection,
-                        egui::Button::new("Copy Selected Feature").shortcut_text("Ctrl+C"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_selection,
+                    Icon::Copy,
+                    "Copy Selected Feature",
+                    "Ctrl+C",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.copy_selected_feature(ctx);
                 }
 
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        has_clearable,
-                        egui::Button::new("Clear Selection & Tools")
-                            .shortcut_text(display_shortcut(&kb.cancel)),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_clearable,
+                    Icon::X,
+                    "Clear Selection & Tools",
+                    display_shortcut(&kb.cancel),
+                )
+                .clicked()
                 {
                     ui.close();
                     self.clear_selection_and_tools();
                 }
 
                 ui.separator();
-                if ui
-                    .add(egui::Button::new("Settings...").shortcut_text("Ctrl+,"))
-                    .clicked()
-                {
+                if menu_icon_button(ui, Icon::Settings, "Settings...", "Ctrl+,").clicked() {
                     ui.close();
                     self.settings_dialog.open = true;
                 }
@@ -248,25 +257,22 @@ impl GerberKitApp {
             let view_menu_resp = ui.menu_button("View", |ui| {
                 ui.set_min_width(230.0);
                 ui.set_max_width(265.0);
-                if ui
-                    .add_enabled(
-                        has_board,
-                        menu_gutter_button("Fit Board to View").shortcut_text(&kb.fit_view),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_board,
+                    Icon::Focus,
+                    "Fit Board to View",
+                    &kb.fit_view,
+                )
+                .clicked()
                 {
                     ui.close();
                     self.fit_board_to_view();
                 }
-                if ui
-                    .add_enabled(has_board, menu_gutter_button("Zoom In").shortcut_text("+"))
-                    .clicked()
-                {
+                if menu_icon_button_enabled(ui, has_board, Icon::ZoomIn, "Zoom In", "+").clicked() {
                     self.zoom_viewport(1.25);
                 }
-                if ui
-                    .add_enabled(has_board, menu_gutter_button("Zoom Out").shortcut_text("-"))
-                    .clicked()
+                if menu_icon_button_enabled(ui, has_board, Icon::ZoomOut, "Zoom Out", "-").clicked()
                 {
                     self.zoom_viewport(1.0 / 1.25);
                 }
@@ -325,7 +331,7 @@ impl GerberKitApp {
                     );
                 });
 
-                ui.menu_button((menu_gutter_spacer(), "Units"), |ui| {
+                let units_resp = menu_icon_submenu(ui, Icon::Ruler, "Units", |ui| {
                     if ui
                         .radio_value(
                             &mut self.config.units.primary,
@@ -360,8 +366,10 @@ impl GerberKitApp {
                         ui.close();
                     }
                 });
+                self.menu_button_rects
+                    .insert("View/Units", units_resp.response.rect);
 
-                ui.menu_button((menu_gutter_spacer(), "Input Device"), |ui| {
+                let input_resp = menu_icon_submenu(ui, Icon::MousePointer2, "Input Device", |ui| {
                     if ui
                         .radio_value(
                             &mut self.config.viewport.input_device,
@@ -385,8 +393,10 @@ impl GerberKitApp {
                         ui.close();
                     }
                 });
+                self.menu_button_rects
+                    .insert("View/Input Device", input_resp.response.rect);
 
-                ui.menu_button((menu_gutter_spacer(), "Theme"), |ui| {
+                let theme_resp = menu_icon_submenu(ui, Icon::Palette, "Theme", |ui| {
                     for (mode, label) in [
                         (ThemeMode::Dark, "Dark"),
                         (ThemeMode::Light, "Light"),
@@ -401,15 +411,22 @@ impl GerberKitApp {
                         }
                     }
                 });
+                self.menu_button_rects
+                    .insert("View/Theme", theme_resp.response.rect);
 
+                let mut rev_diff_rect = None;
                 if let Some(session) = &mut self.diff_session {
                     let mut exit_diff = false;
                     let mut swap_revs = false;
-                    ui.menu_button((menu_gutter_spacer(), "Revision Diff"), |ui| {
+                    let r = menu_icon_submenu(ui, Icon::Diff, "Revision Diff", |ui| {
                         for &mode in DiffViewMode::ALL {
-                            if ui
-                                .radio(session.global_mode == mode, mode.label())
-                                .clicked()
+                            if menu_radio_with_shortcut(
+                                ui,
+                                session.global_mode == mode,
+                                mode.label(),
+                                "",
+                            )
+                            .clicked()
                             {
                                 session.global_mode = mode;
                                 session.auto_blink_hz = None;
@@ -418,24 +435,31 @@ impl GerberKitApp {
                             }
                         }
                         ui.separator();
-                        if ui.button("Swap Old / New").clicked() {
+                        if menu_icon_button(ui, Icon::ArrowLeftRight, "Swap Old / New", "")
+                            .clicked()
+                        {
                             swap_revs = true;
                             ui.close();
                         }
-                        if ui.button("Exit Diff").clicked() {
+                        if menu_icon_button(ui, Icon::X, "Exit Diff", "").clicked() {
                             exit_diff = true;
                             ui.close();
                         }
                     });
+                    rev_diff_rect = Some(r.response.rect);
                     if swap_revs {
                         self.swap_diff_revisions(ctx.clone());
                     } else if exit_diff {
                         self.exit_diff_mode();
                     }
                 }
+                if let Some(rect) = rev_diff_rect {
+                    self.menu_button_rects.insert("View/Revision Diff", rect);
+                }
 
+                let mut render_mode_rect = None;
                 ui.add_enabled_ui(has_board && !in_diff_mode, |ui| {
-                    ui.menu_button((menu_gutter_spacer(), "Render Mode"), |ui| {
+                    let r = menu_icon_submenu(ui, Icon::Contrast, "Render Mode", |ui| {
                         ui.set_min_width(175.0);
                         if menu_radio_with_shortcut(
                             ui,
@@ -460,79 +484,108 @@ impl GerberKitApp {
                             ui.close();
                         }
                     });
+                    render_mode_rect = Some(r.response.rect);
                 });
+                if let Some(rect) = render_mode_rect {
+                    self.menu_button_rects.insert("View/Render Mode", rect);
+                }
 
+                let mut board_app_rect = None;
+                let mut mask_rect = None;
+                let mut finish_rect = None;
+                let mut silk_rect = None;
                 ui.add_enabled_ui(
                     has_board && self.render_mode == RenderMode::Realistic2D,
                     |ui| {
-                        ui.menu_button((menu_gutter_spacer(), "Board Appearance"), |ui| {
-                            ui.menu_button("Solder Mask", |ui| {
-                                if ui
-                                    .radio(
-                                        self.realistic_style.mask_color.is_none(),
-                                        "Auto (.gbrjob)",
-                                    )
-                                    .clicked()
-                                {
-                                    self.realistic_style.mask_color = None;
-                                    ui.close();
-                                }
-                                ui.separator();
-                                for &color in SolderMaskColor::ALL {
-                                    if ui
-                                        .radio(
-                                            self.realistic_style.mask_color == Some(color),
-                                            color.label(),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.realistic_style.mask_color = Some(color);
-                                        ui.close();
-                                    }
-                                }
+                        let r =
+                            menu_icon_submenu(ui, Icon::CircuitBoard, "Board Appearance", |ui| {
+                                let mr =
+                                    menu_icon_submenu(ui, Icon::PaintRoller, "Solder Mask", |ui| {
+                                        if ui
+                                            .radio(
+                                                self.realistic_style.mask_color.is_none(),
+                                                "Auto (.gbrjob)",
+                                            )
+                                            .clicked()
+                                        {
+                                            self.realistic_style.mask_color = None;
+                                            ui.close();
+                                        }
+                                        ui.separator();
+                                        for &color in SolderMaskColor::ALL {
+                                            if ui
+                                                .radio(
+                                                    self.realistic_style.mask_color == Some(color),
+                                                    color.label(),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.realistic_style.mask_color = Some(color);
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                mask_rect = Some(mr.response.rect);
+                                let fr =
+                                    menu_icon_submenu(ui, Icon::Sparkles, "Surface Finish", |ui| {
+                                        if ui
+                                            .radio(
+                                                self.realistic_style.surface_finish.is_none(),
+                                                "Auto (.gbrjob)",
+                                            )
+                                            .clicked()
+                                        {
+                                            self.realistic_style.surface_finish = None;
+                                            ui.close();
+                                        }
+                                        ui.separator();
+                                        for &finish in SurfaceFinish::ALL {
+                                            if ui
+                                                .radio(
+                                                    self.realistic_style.surface_finish
+                                                        == Some(finish),
+                                                    finish.label(),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.realistic_style.surface_finish = Some(finish);
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                finish_rect = Some(fr.response.rect);
+                                let sr =
+                                    menu_icon_submenu(ui, Icon::Type, "Silkscreen Ink", |ui| {
+                                        for &silk in SilkscreenColor::ALL {
+                                            if ui
+                                                .radio(
+                                                    self.realistic_style.silkscreen_color == silk,
+                                                    silk.label(),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.realistic_style.silkscreen_color = silk;
+                                                ui.close();
+                                            }
+                                        }
+                                    });
+                                silk_rect = Some(sr.response.rect);
                             });
-                            ui.menu_button("Surface Finish", |ui| {
-                                if ui
-                                    .radio(
-                                        self.realistic_style.surface_finish.is_none(),
-                                        "Auto (.gbrjob)",
-                                    )
-                                    .clicked()
-                                {
-                                    self.realistic_style.surface_finish = None;
-                                    ui.close();
-                                }
-                                ui.separator();
-                                for &finish in SurfaceFinish::ALL {
-                                    if ui
-                                        .radio(
-                                            self.realistic_style.surface_finish == Some(finish),
-                                            finish.label(),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.realistic_style.surface_finish = Some(finish);
-                                        ui.close();
-                                    }
-                                }
-                            });
-                            ui.menu_button("Silkscreen Ink", |ui| {
-                                for &silk in SilkscreenColor::ALL {
-                                    if ui
-                                        .radio(
-                                            self.realistic_style.silkscreen_color == silk,
-                                            silk.label(),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.realistic_style.silkscreen_color = silk;
-                                        ui.close();
-                                    }
-                                }
-                            });
-                        });
+                        board_app_rect = Some(r.response.rect);
                     },
                 );
+                if let Some(rect) = board_app_rect {
+                    self.menu_button_rects.insert("View/Board Appearance", rect);
+                }
+                if let Some(rect) = mask_rect {
+                    self.menu_button_rects.insert("View/Solder Mask", rect);
+                }
+                if let Some(rect) = finish_rect {
+                    self.menu_button_rects.insert("View/Surface Finish", rect);
+                }
+                if let Some(rect) = silk_rect {
+                    self.menu_button_rects.insert("View/Silkscreen Ink", rect);
+                }
 
                 ui.separator();
                 if menu_checkbox_with_shortcut(
@@ -565,40 +618,44 @@ impl GerberKitApp {
 
             // ── Layers ────────────────────────────────────────────────────────────
             let layers_menu_resp = ui.menu_button("Layers", |ui| {
-                ui.set_min_width(255.0);
-                for (label, preset) in [
-                    ("Top Side", LayerPreset::Top),
-                    ("Bottom Side", LayerPreset::Bottom),
-                    ("Copper Only", LayerPreset::Copper),
-                    ("Drills Only", LayerPreset::Drills),
+                ui.set_min_width(270.0);
+                for (icon, label, preset) in [
+                    (Icon::ArrowUpToLine, "Top Side", LayerPreset::Top),
+                    (Icon::ArrowDownToLine, "Bottom Side", LayerPreset::Bottom),
+                    (Icon::Route, "Copper Only", LayerPreset::Copper),
+                    (Icon::CircleDot, "Drills Only", LayerPreset::Drills),
                 ] {
                     let enabled = !in_diff_mode
                         && self.board.as_deref().is_some_and(|b| {
                             layer_preset_available(b, &self.layer_displays, preset)
                         });
-                    if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
+                    if menu_icon_button_enabled(ui, enabled, icon, label, "").clicked() {
                         ui.close();
                         self.apply_layer_actions(vec![LayerPanelAction::Preset(preset)], ctx);
                     }
                 }
 
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        has_layers && !in_diff_mode && has_any_hidden,
-                        egui::Button::new("Show All Layers"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_layers && !in_diff_mode && has_any_hidden,
+                    Icon::Eye,
+                    "Show All Layers",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::All)], ctx);
                 }
-                if ui
-                    .add_enabled(
-                        has_layers && !in_diff_mode && has_any_visible,
-                        egui::Button::new("Hide All Layers"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_layers && !in_diff_mode && has_any_visible,
+                    Icon::EyeOff,
+                    "Hide All Layers",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.apply_layer_actions(vec![LayerPanelAction::Preset(LayerPreset::Off)], ctx);
@@ -606,7 +663,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         self.solo_layer.is_some() && !in_diff_mode,
-                        egui::Button::new("Exit Solo Mode"),
+                        menu_gutter_button("Exit Solo Mode"),
                     )
                     .clicked()
                 {
@@ -617,24 +674,28 @@ impl GerberKitApp {
                 ui.separator();
                 let target_layer = self.active_layer_idx.or_else(|| has_layers.then_some(0));
                 let target_drill_layer = self.default_drill_layer_idx();
-                if ui
-                    .add_enabled(
-                        target_layer.is_some() && !in_diff_mode,
-                        egui::Button::new("Transform Layer..."),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    target_layer.is_some() && !in_diff_mode,
+                    Icon::Move,
+                    "Transform Layer...",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     if let Some(li) = target_layer {
                         self.open_layer_transform_dialog(li);
                     }
                 }
-                if ui
-                    .add_enabled(
-                        target_drill_layer.is_some() && !in_diff_mode,
-                        egui::Button::new("Auto-Align Drill to Copper"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    target_drill_layer.is_some() && !in_diff_mode,
+                    Icon::Magnet,
+                    "Auto-Align Drill to Copper",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     if let Some(li) = target_drill_layer {
@@ -644,7 +705,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         target_layer.is_some() && !in_diff_mode,
-                        egui::Button::new("Invert Display (Negative)"),
+                        menu_gutter_button("Invert Display (Negative)"),
                     )
                     .clicked()
                 {
@@ -653,12 +714,14 @@ impl GerberKitApp {
                         self.toggle_layer_inverted(li);
                     }
                 }
-                if ui
-                    .add_enabled(
-                        target_layer.is_some() && !in_diff_mode,
-                        egui::Button::new("Reload Active Layer").shortcut_text("F5"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    target_layer.is_some() && !in_diff_mode,
+                    Icon::RefreshCw,
+                    "Reload Active Layer",
+                    "F5",
+                )
+                .clicked()
                 {
                     ui.close();
                     if let Some(li) = target_layer {
@@ -668,13 +731,14 @@ impl GerberKitApp {
 
                 ui.separator();
                 let can_edit_stackup = has_board && !in_diff_mode && self.active_plan.is_some();
-                if ui
-                    .add_enabled(
-                        can_edit_stackup,
-                        egui::Button::new("Edit Stackup & Formats...")
-                            .shortcut_text("Ctrl+Shift+I"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    can_edit_stackup,
+                    Icon::Layers,
+                    "Edit Stackup & Formats...",
+                    "Ctrl+Shift+I",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.open_stackup_editor(None, None);
@@ -684,7 +748,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_layers && !in_diff_mode && has_any_collapsed,
-                        egui::Button::new("Expand All Details"),
+                        menu_gutter_button("Expand All Details"),
                     )
                     .clicked()
                 {
@@ -694,7 +758,7 @@ impl GerberKitApp {
                 if ui
                     .add_enabled(
                         has_layers && !in_diff_mode && has_any_expanded,
-                        egui::Button::new("Collapse All Details"),
+                        menu_gutter_button("Collapse All Details"),
                     )
                     .clicked()
                 {
@@ -745,45 +809,53 @@ impl GerberKitApp {
                 });
 
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        has_board && !in_diff_mode,
-                        menu_gutter_button("Define Board Outline…"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_board && !in_diff_mode,
+                    Icon::Frame,
+                    "Define Board Outline…",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.enter_define_outline_mode();
                 }
-                if ui
-                    .add_enabled(
-                        has_layers && !in_diff_mode,
-                        menu_gutter_button("Align Layer by Two Objects..."),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_layers && !in_diff_mode,
+                    Icon::Crosshair,
+                    "Align Layer by Two Objects...",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.start_two_object_align(false);
                 }
                 let tools_drill_layer = self.default_drill_layer_idx();
-                if ui
-                    .add_enabled(
-                        tools_drill_layer.is_some() && !in_diff_mode,
-                        menu_gutter_button("Auto-Align Drill to Copper"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    tools_drill_layer.is_some() && !in_diff_mode,
+                    Icon::Magnet,
+                    "Auto-Align Drill to Copper",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     if let Some(li) = tools_drill_layer {
                         self.auto_align_drill_layer(li);
                     }
                 }
-                if ui
-                    .add_enabled(
-                        has_layers,
-                        menu_gutter_button("Gerber & Drill Code Report..."),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_layers,
+                    Icon::FileCode,
+                    "Gerber & Drill Code Report...",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.code_report.open = true;
@@ -791,36 +863,44 @@ impl GerberKitApp {
                 }
 
                 ui.separator();
-                if ui
-                    .add_enabled(
-                        has_board && !in_diff_mode && self.preflight_run.is_none(),
-                        menu_gutter_button("Pre-Flight Audit"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_board && !in_diff_mode && self.preflight_run.is_none(),
+                    Icon::ClipboardCheck,
+                    "Pre-Flight Audit",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.run_preflight_audit(ctx);
                 }
-                if ui.add(menu_gutter_button("DRC Rules & Presets…")).clicked() {
+                if menu_icon_button(ui, Icon::SlidersHorizontal, "DRC Rules & Presets…", "")
+                    .clicked()
+                {
                     ui.close();
                     self.open_drc_dialog();
                 }
-                if ui
-                    .add_enabled(
-                        has_board && !in_diff_mode && self.drc_run.is_none(),
-                        menu_gutter_button("Run DRC").shortcut_text("Ctrl+Shift+D"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_board && !in_diff_mode && self.drc_run.is_none(),
+                    Icon::ShieldCheck,
+                    "Run DRC",
+                    "Ctrl+Shift+D",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.start_drc_run();
                 }
-                if ui
-                    .add_enabled(
-                        has_board && !in_diff_mode && !self.physical_nets.is_extracting(),
-                        menu_gutter_button("Extract Physical Nets"),
-                    )
-                    .clicked()
+                if menu_icon_button_enabled(
+                    ui,
+                    has_board && !in_diff_mode && !self.physical_nets.is_extracting(),
+                    Icon::Waypoints,
+                    "Extract Physical Nets",
+                    "",
+                )
+                .clicked()
                 {
                     ui.close();
                     self.reextract_physical_nets(ui.ctx());
@@ -831,25 +911,22 @@ impl GerberKitApp {
 
             // ── Help ──────────────────────────────────────────────────────────────
             let help_menu_resp = ui.menu_button("Help", |ui| {
-                ui.set_min_width(190.0);
-                if ui
-                    .add(egui::Button::new("Keyboard Shortcuts...").shortcut_text("F1"))
-                    .clicked()
-                {
+                ui.set_min_width(206.0);
+                if menu_icon_button(ui, Icon::Keyboard, "Keyboard Shortcuts...", "F1").clicked() {
                     ui.close();
                     self.shortcuts_modal_open = true;
                 }
-                if ui.button("Open Config Folder").clicked() {
+                if menu_icon_button(ui, Icon::FolderOpen, "Open Config Folder", "").clicked() {
                     ui.close();
                     self.open_config_folder();
                 }
 
                 ui.separator();
-                if ui.button("Welcome Screen").clicked() {
+                if ui.add(menu_gutter_button("Welcome Screen")).clicked() {
                     ui.close();
                     self.welcome_modal_open = true;
                 }
-                if ui.button("About GerberKit").clicked() {
+                if menu_icon_button(ui, Icon::Info, "About GerberKit", "").clicked() {
                     ui.close();
                     self.about_modal_open = true;
                 }

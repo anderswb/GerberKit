@@ -798,7 +798,9 @@ pub(crate) fn show_drc_panel(
                             egui::pos2(child.cursor().left() + 6.0, hdr_rect.center().y),
                             egui::vec2(11.0, 11.0),
                         );
-                        r_chev.image(11.0, sec_col).paint_at(&child, chev_rect);
+                        r_chev
+                            .image(child.ctx(), 11.0, sec_col)
+                            .paint_at(&child, chev_rect);
                         child.add_space(14.0);
 
                         // Painted severity dot (avoids missing Unicode circle glyph)

@@ -497,31 +497,20 @@ fn left_rail_icon_tab(
             visuals.text_color()
         };
         let icon_center = egui::pos2(rect.center().x, rect.top() + 15.0);
+        let icon_rect = egui::Rect::from_center_size(icon_center, egui::vec2(15.0, 15.0));
         match tab {
             LeftTab::Layers => {
-                let icon_rect = egui::Rect::from_center_size(icon_center, egui::vec2(15.0, 15.0));
-                Icon::Layers.image(15.0, tint).paint_at(ui, icon_rect);
+                Icon::Layers
+                    .image(ui.ctx(), 15.0, tint)
+                    .paint_at(ui, icon_rect);
             }
             LeftTab::Drills => {
-                let s = egui::Stroke::new(1.3, tint);
-                ui.painter().circle_stroke(icon_center, 5.5, s);
-                ui.painter().circle_filled(icon_center, 1.8, tint);
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(icon_center.x - 7.5, icon_center.y),
-                        egui::pos2(icon_center.x - 3.5, icon_center.y),
-                    ],
-                    s,
-                );
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(icon_center.x + 3.5, icon_center.y),
-                        egui::pos2(icon_center.x + 7.5, icon_center.y),
-                    ],
-                    s,
-                );
+                Icon::CircleDot
+                    .image(ui.ctx(), 15.0, tint)
+                    .paint_at(ui, icon_rect);
             }
             LeftTab::Apertures => {
+                // Keep custom SMD-square + round-pad glyph (Lucide's `aperture` is a camera iris).
                 let s = egui::Stroke::new(1.3, tint);
                 ui.painter().rect_stroke(
                     egui::Rect::from_center_size(
@@ -539,79 +528,19 @@ fn left_rail_icon_tab(
                 );
             }
             LeftTab::Nets => {
-                let s = egui::Stroke::new(1.3, tint);
-                let p0 = egui::pos2(icon_center.x - 5.0, icon_center.y + 3.5);
-                let p1 = egui::pos2(icon_center.x, icon_center.y - 4.0);
-                let p2 = egui::pos2(icon_center.x + 5.0, icon_center.y + 3.5);
-                ui.painter().line_segment([p0, p1], s);
-                ui.painter().line_segment([p1, p2], s);
-                ui.painter().circle_filled(p0, 2.0, tint);
-                ui.painter().circle_filled(p1, 2.0, tint);
-                ui.painter().circle_filled(p2, 2.0, tint);
+                Icon::Waypoints
+                    .image(ui.ctx(), 15.0, tint)
+                    .paint_at(ui, icon_rect);
             }
             LeftTab::PreFlight => {
-                // Clipboard outline with checkmark inside
-                let s = egui::Stroke::new(1.3, tint);
-                let cx = icon_center.x;
-                let cy = icon_center.y;
-                ui.painter().rect_stroke(
-                    egui::Rect::from_center_size(egui::pos2(cx, cy + 0.8), egui::vec2(10.0, 12.0)),
-                    1.5,
-                    s,
-                    egui::StrokeKind::Inside,
-                );
-                ui.painter().rect_stroke(
-                    egui::Rect::from_center_size(egui::pos2(cx, cy - 5.2), egui::vec2(5.0, 2.4)),
-                    1.0,
-                    s,
-                    egui::StrokeKind::Inside,
-                );
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(cx - 2.3, cy + 1.0),
-                        egui::pos2(cx - 0.5, cy + 2.8),
-                    ],
-                    s,
-                );
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(cx - 0.5, cy + 2.8),
-                        egui::pos2(cx + 2.6, cy - 0.8),
-                    ],
-                    s,
-                );
+                Icon::ClipboardCheck
+                    .image(ui.ctx(), 15.0, tint)
+                    .paint_at(ui, icon_rect);
             }
             LeftTab::Drc => {
-                // Shield outline with checkmark inside
-                let s = egui::Stroke::new(1.3, tint);
-                let cx = icon_center.x;
-                let cy = icon_center.y;
-                let pts = [
-                    egui::pos2(cx, cy - 6.5),
-                    egui::pos2(cx + 5.5, cy - 4.2),
-                    egui::pos2(cx + 4.8, cy + 1.5),
-                    egui::pos2(cx, cy + 6.2),
-                    egui::pos2(cx - 4.8, cy + 1.5),
-                    egui::pos2(cx - 5.5, cy - 4.2),
-                    egui::pos2(cx, cy - 6.5),
-                ];
-                for pair in pts.windows(2) {
-                    ui.painter().line_segment([pair[0], pair[1]], s);
-                }
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(cx - 2.3, cy + 0.2),
-                        egui::pos2(cx - 0.5, cy + 2.0),
-                    ],
-                    s,
-                );
-                ui.painter().line_segment(
-                    [
-                        egui::pos2(cx - 0.5, cy + 2.0),
-                        egui::pos2(cx + 2.7, cy - 1.8),
-                    ],
-                    s,
-                );
+                Icon::ShieldCheck
+                    .image(ui.ctx(), 15.0, tint)
+                    .paint_at(ui, icon_rect);
             }
         }
 
@@ -679,7 +608,9 @@ fn left_rail_settings_button(ui: &mut egui::Ui, active: bool) -> egui::Response 
             visuals.text_color()
         };
         let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 18.0));
-        Icon::Settings.image(18.0, tint).paint_at(ui, icon_rect);
+        Icon::Settings
+            .image(ui.ctx(), 18.0, tint)
+            .paint_at(ui, icon_rect);
     }
     resp.on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("Settings (Ctrl+,)")

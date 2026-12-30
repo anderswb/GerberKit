@@ -639,7 +639,7 @@ pub(crate) fn show_preflight_panel(
 
                     ui.add(
                         egui::Button::image_and_text(
-                            chev.image(11.0, fg),
+                            chev.image(ui.ctx(), 11.0, fg),
                             RichText::new("Checklist").size(FONT_SIZE_BODY).color(fg),
                         )
                         .corner_radius(CornerRadius::same(4)),
@@ -1003,7 +1003,8 @@ fn show_rule_group_header(
             egui::pos2(child.cursor().left() + 6.0, hdr_rect.center().y),
             egui::vec2(11.0, 11.0),
         );
-        chev.image(11.0, sec_col).paint_at(&child, chev_rect);
+        chev.image(child.ctx(), 11.0, sec_col)
+            .paint_at(&child, chev_rect);
         child.add_space(14.0);
 
         let dot_center = egui::pos2(child.cursor().left() + 4.0, hdr_rect.center().y);
