@@ -79,7 +79,7 @@ All portable release archives include the empty `portable` marker file out of th
 
 `config.toml` is human-editable TOML managed via `Edit → Settings…` and organized into:
 
-- Top-level flags: `show_welcome_on_startup`, `show_board_profile`, `seen_diff_coach_mark`
+- Top-level flags: `show_welcome_on_startup`, `show_board_profile`, `seen_diff_coach_mark`, `theme_prompt_completed`
 - `[units]` — Active display unit (`mm`, `mil`, `inch`) and coordinate decimal precision
 - `[viewport]` — Input device mode (`mouse` / `trackpad`), pan mode (`camera_roam` / `canvas_drag`), zoom/pan behavior, grid, and snapping
 - `[appearance]` — Theme (`dark` / `light` / `system`), canvas background (`auto_theme` or explicit preset), default render mode, and Realistic 2D defaults

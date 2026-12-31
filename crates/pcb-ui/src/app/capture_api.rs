@@ -135,6 +135,7 @@ impl GerberKitApp {
 
     pub(crate) fn capture_close_all_modals(&mut self) {
         self.welcome_modal_open = false;
+        self.theme_prompt_modal_open = false;
         self.about_modal_open = false;
         self.shortcuts_modal_open = false;
         self.palette_open = false;
@@ -515,6 +516,12 @@ impl GerberKitApp {
 
     pub(crate) fn capture_set_welcome(&mut self, open: bool) {
         self.welcome_modal_open = open;
+    }
+
+    pub(crate) fn capture_open_theme_prompt(&mut self) {
+        self.capture_close_all_modals();
+        self.theme_prompt_selection = self.config.appearance.theme;
+        self.theme_prompt_modal_open = true;
     }
 
     pub(crate) fn capture_set_about(&mut self, open: bool) {

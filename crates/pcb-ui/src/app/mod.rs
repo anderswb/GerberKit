@@ -29,7 +29,7 @@ use pcb_import::{ImportMode, ImportPlan};
 use pcb_ir::{Board, Layer, LayerDisplay, LayerId, LayerRole, ParseWarning, PointNm};
 use pcb_render::{Camera2D, RealisticStyle, RenderMode};
 
-use crate::config::UserConfig;
+use crate::config::{ThemeMode, UserConfig};
 use crate::diff_mode::DiffSessionState;
 use crate::drc_dialog::DrcRulesDialog;
 use crate::import_dialog::ImportDialogState;
@@ -152,6 +152,8 @@ pub struct GerberKitApp {
     pub(super) menu_button_rects: HashMap<&'static str, egui::Rect>,
     about_modal_open: bool,
     welcome_modal_open: bool,
+    theme_prompt_modal_open: bool,
+    theme_prompt_selection: ThemeMode,
     gpu_info: Option<wgpu::AdapterInfo>,
     status_toast: Option<(String, Instant)>,
 
@@ -352,6 +354,8 @@ impl GerberKitApp {
             menu_button_rects: HashMap::new(),
             about_modal_open: false,
             welcome_modal_open,
+            theme_prompt_modal_open: false,
+            theme_prompt_selection: ThemeMode::Dark,
             gpu_info,
             status_toast: None,
             overlap_stack: Vec::new(),

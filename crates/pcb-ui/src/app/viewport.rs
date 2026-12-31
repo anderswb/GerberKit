@@ -367,6 +367,7 @@ impl GerberKitApp {
             || self.shortcuts_modal_open
             || self.about_modal_open
             || self.welcome_modal_open
+            || self.theme_prompt_modal_open
             || self.palette_open
             || self.import_dialog.open
             || self.layer_transform_dialog.open

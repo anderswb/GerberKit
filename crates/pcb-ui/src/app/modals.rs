@@ -1,10 +1,10 @@
-//! Modal dialogs: Keyboard Shortcuts, First-Run Welcome, and About GerberKit.
+//! Modal dialogs: Keyboard Shortcuts, First-Run Welcome, First-Run Theme Selection, and About GerberKit.
 
-use crate::config::{InputDeviceMode, PanMode, UserConfig};
+use crate::config::{InputDeviceMode, PanMode, ThemeMode, UserConfig};
 use crate::icons::app_logo;
 use crate::widgets::{
-    app_modal, centered_tool_viewport_builder, paint_scroll_bottom_fade, primary_button,
-    secondary_text_color,
+    FONT_SIZE_BODY, FONT_SIZE_HERO, app_modal, centered_tool_viewport_builder,
+    paint_scroll_bottom_fade, primary_button, secondary_text_color,
 };
 
 use super::GerberKitApp;
@@ -259,11 +259,96 @@ impl GerberKitApp {
             });
         });
 
-        if open_sample_clicked {
+        if open_sample_clicked || ok_clicked {
             self.welcome_modal_open = false;
-            self.open_sample_board(ctx.clone());
-        } else if ok_clicked {
-            self.welcome_modal_open = false;
+            if !self.config.theme_prompt_completed {
+                self.theme_prompt_selection = ThemeMode::Dark;
+                self.theme_prompt_modal_open = true;
+            }
+            if open_sample_clicked {
+                self.open_sample_board(ctx.clone());
+            }
+        }
+    }
+
+    pub(super) fn show_theme_prompt_modal(&mut self, ctx: &egui::Context) {
+        if !self.theme_prompt_modal_open {
+            return;
+        }
+        let mut save_clicked = false;
+        let mut selection_changed = false;
+
+        app_modal(ctx, egui::Id::unique("gerberkit_theme_prompt_modal")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            let sec_col = secondary_text_color(ui.visuals().dark_mode);
+
+            ui.label(
+                egui::RichText::new("Choose Your Theme")
+                    .size(FONT_SIZE_HERO)
+                    .strong(),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new(
+                    "Select how GerberKit should look. You can change this anytime in Settings.",
+                )
+                .size(FONT_SIZE_BODY)
+                .color(sec_col),
+            );
+
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 8.0;
+                if ui
+                    .radio_value(
+                        &mut self.theme_prompt_selection,
+                        ThemeMode::Dark,
+                        "Dark (Recommended)",
+                    )
+                    .changed()
+                {
+                    selection_changed = true;
+                }
+                if ui
+                    .radio_value(&mut self.theme_prompt_selection, ThemeMode::Light, "Light")
+                    .changed()
+                {
+                    selection_changed = true;
+                }
+                if ui
+                    .radio_value(
+                        &mut self.theme_prompt_selection,
+                        ThemeMode::System,
+                        "System",
+                    )
+                    .on_hover_text("Follow your operating system theme")
+                    .changed()
+                {
+                    selection_changed = true;
+                }
+            });
+
+            ui.add_space(12.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if primary_button(ui, "Save").clicked() {
+                    save_clicked = true;
+                }
+            });
+        });
+
+        if selection_changed {
+            crate::widgets::apply_theme(ctx, self.theme_prompt_selection);
+        }
+        if save_clicked {
+            self.config.theme_prompt_completed = true;
+            self.apply_theme_visuals(ctx, self.theme_prompt_selection);
+            if let Err(err) = self.config.save() {
+                tracing::warn!("Failed to save theme preference: {err}");
+            }
+            self.theme_prompt_modal_open = false;
         }
     }
 

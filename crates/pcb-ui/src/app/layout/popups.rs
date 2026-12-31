@@ -308,6 +308,7 @@ impl GerberKitApp {
             }
         }
         self.show_welcome_modal(ctx);
+        self.show_theme_prompt_modal(ctx);
         self.show_shortcuts_modal(ctx);
         self.show_about_modal(ctx);
         self.show_netlist_verify_modal(ctx);

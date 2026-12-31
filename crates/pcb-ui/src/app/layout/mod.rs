@@ -73,7 +73,7 @@ impl GerberKitApp {
                 .collect();
             (paths, !i.raw.hovered_files.is_empty())
         });
-        if !dropped.is_empty() {
+        if !dropped.is_empty() && !self.theme_prompt_modal_open {
             self.welcome_modal_open = false;
             if dropped.len() == 1
                 && dropped[0]

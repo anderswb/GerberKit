@@ -13,8 +13,9 @@ impl GerberKitApp {
         if ctx.egui_wants_keyboard_input() || self.settings_dialog.is_capturing_key() {
             return;
         }
-        // Block main-window shortcuts while Welcome, About, Export, DRC Rules, or Unsaved Changes modal is open.
+        // Block main-window shortcuts while Welcome, Theme Prompt, About, Export, DRC Rules, or Unsaved Changes modal is open.
         if self.welcome_modal_open
+            || self.theme_prompt_modal_open
             || self.about_modal_open
             || self.export_dialog.open
             || self.drc_dialog.is_open()

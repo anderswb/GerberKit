@@ -808,6 +808,8 @@ pub struct UserConfig {
     #[serde(default = "default_true")]
     pub show_board_profile: bool,
     pub seen_diff_coach_mark: bool,
+    #[serde(default = "default_true")]
+    pub theme_prompt_completed: bool,
     pub keybindings: KeybindingsConfig,
     pub units: UnitsConfig,
     pub viewport: ViewportConfig,
@@ -826,6 +828,7 @@ impl Default for UserConfig {
             show_welcome_on_startup: true,
             show_board_profile: true,
             seen_diff_coach_mark: false,
+            theme_prompt_completed: false,
             keybindings: KeybindingsConfig::default(),
             units: UnitsConfig::default(),
             viewport: ViewportConfig::default(),
@@ -1249,7 +1252,42 @@ mod tests {
         assert!(decoded.appearance.dim_unselected_masks);
         assert!(!decoded.viewport.show_fps);
         assert!(!decoded.seen_diff_coach_mark);
+        assert!(!decoded.theme_prompt_completed);
         assert_eq!(decoded.layer_colors, LayerColorsConfig::default());
+    }
+
+    #[test]
+    fn theme_prompt_completed_legacy_upgrade_and_explicit_values() {
+        let default_cfg = UserConfig::default();
+        assert!(!default_cfg.theme_prompt_completed);
+        let encoded = toml::to_string_pretty(&default_cfg).expect("serialize default config");
+        let roundtripped: UserConfig =
+            toml::from_str(&encoded).expect("parse serialized default config");
+        assert!(!roundtripped.theme_prompt_completed);
+
+        let legacy = r#"
+show_welcome_on_startup = false
+[appearance]
+theme = "light"
+"#;
+        let upgraded: UserConfig = toml::from_str(legacy).expect("parse legacy config");
+        assert!(upgraded.theme_prompt_completed);
+        assert_eq!(upgraded.appearance.theme, ThemeMode::Light);
+
+        let explicit_false = r#"
+theme_prompt_completed = false
+[appearance]
+theme = "dark"
+"#;
+        let parsed_false: UserConfig =
+            toml::from_str(explicit_false).expect("parse explicit false");
+        assert!(!parsed_false.theme_prompt_completed);
+
+        let explicit_true = r#"
+theme_prompt_completed = true
+"#;
+        let parsed_true: UserConfig = toml::from_str(explicit_true).expect("parse explicit true");
+        assert!(parsed_true.theme_prompt_completed);
     }
 
     #[test]

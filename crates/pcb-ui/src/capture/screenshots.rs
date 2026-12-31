@@ -95,6 +95,20 @@ pub fn run_ui_capture(out_dir: &Path, options: &CaptureOptions) -> Result<(), St
         )?;
         app.capture_set_welcome(false);
 
+        app.capture_open_theme_prompt();
+        save(
+            &mut ctx,
+            &mut app,
+            CaptureEntry {
+                filename: "02b_theme_prompt_modal.png",
+                section: "Workspace & Modals",
+                title: "First-Run Theme Selection Modal",
+                description: "First-run theme selection dialog allowing new users to preview and choose Dark, Light, or System theme.",
+            },
+            3,
+        )?;
+        app.capture_close_all_modals();
+
         app.capture_set_about(true);
         save(
             &mut ctx,
