@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2]
+
+### Added
+- **First-Run Theme Selection Modal (`pcb-ui`):** Added a first-run theme chooser displayed immediately after dismissing the Welcome modal, offering `Dark (Recommended)`, `Light`, and `System` radio options with live preview and persistent `theme_prompt_completed` tracking in `config.toml` (existing configs upgrade silently).
+- **Demo Recorder & Website Video Showcase (`pcb-ui`, `site/`):** Added a scripted headless demo recorder (`--capture-demos`) and a 2×3 *In Action* video grid on the GerberKit website.
+
 ## [0.1.1]
 
 ### Changed
