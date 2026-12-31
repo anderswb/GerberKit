@@ -81,12 +81,31 @@ cp -R "${APP_DIR}" "${DMG_STAGE}/GerberKit.app"
 ln -s /Applications "${DMG_STAGE}/Applications"
 
 DMG_OUT="${DIST_DIR}/gerberkit-v${VERSION}-macos-universal.dmg"
-hdiutil create \
-    -volname "GerberKit v${VERSION}" \
-    -srcfolder "${DMG_STAGE}" \
-    -ov \
-    -format UDZO \
-    "${DMG_OUT}"
+# On macOS 15+ CI runners, Spotlight (mds) / XProtect can briefly lock the temporary
+# volume created by hdiutil, causing "hdiutil: create failed - Resource busy".
+# Using HFS+ and retrying with backoff reliably avoids this transient failure.
+sync
+DMG_CREATED=0
+for attempt in 1 2 3 4 5; do
+    rm -f "${DMG_OUT}"
+    if hdiutil create \
+        -volname "GerberKit v${VERSION}" \
+        -srcfolder "${DMG_STAGE}" \
+        -fs HFS+ \
+        -ov \
+        -format UDZO \
+        "${DMG_OUT}"; then
+        DMG_CREATED=1
+        break
+    fi
+    echo "hdiutil create attempt ${attempt} failed; detaching stale mounts and retrying..." >&2
+    hdiutil detach "/Volumes/GerberKit v${VERSION}" -force >/dev/null 2>&1 || true
+    sleep $((attempt * 5))
+done
+if [[ "${DMG_CREATED}" -ne 1 ]]; then
+    echo "hdiutil create failed after 5 attempts" >&2
+    exit 1
+fi
 
 # Future DMG notarization hook:
 # if [[ -n "${APPLE_NOTARY_PROFILE:-}" ]]; then
