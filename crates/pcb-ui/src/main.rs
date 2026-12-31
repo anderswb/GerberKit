@@ -214,6 +214,79 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    // Headless demo video/GIF recorder mode:
+    //   gerberkit --capture-demos <out_dir> [--board <path>] [--diff-new <path>]
+    //             [--theme dark|light] [--filter <csv>] [--fps <u32>]
+    //             [--mp4-dir <path>] [--gif-dir <path>]
+    if let Some(idx) = args.iter().position(|a| a == "--capture-demos") {
+        let out_dir = args
+            .get(idx + 1)
+            .filter(|a| !a.starts_with('-'))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("demo_clips"));
+        let board_path = args
+            .iter()
+            .position(|a| a == "--board")
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from);
+        let diff_new_path = args
+            .iter()
+            .position(|a| a == "--diff-new")
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from);
+        let theme = args
+            .iter()
+            .position(|a| a == "--theme")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| match v.to_ascii_lowercase().as_str() {
+                "dark" => Some(crate::config::ThemeMode::Dark),
+                "light" => Some(crate::config::ThemeMode::Light),
+                _ => None,
+            })
+            .unwrap_or(crate::config::ThemeMode::Dark);
+        let filters = args
+            .iter()
+            .position(|a| a == "--filter")
+            .and_then(|i| args.get(i + 1))
+            .map(|v| {
+                v.split(',')
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let fps = args
+            .iter()
+            .position(|a| a == "--fps")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(24);
+        let mp4_dir = args
+            .iter()
+            .position(|a| a == "--mp4-dir")
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from);
+        let gif_dir = args
+            .iter()
+            .position(|a| a == "--gif-dir")
+            .and_then(|i| args.get(i + 1))
+            .map(PathBuf::from);
+        let options = capture::DemoCaptureOptions {
+            board_path,
+            diff_new_path,
+            theme,
+            filters,
+            fps,
+            mp4_dir,
+            gif_dir,
+        };
+        if let Err(err) = capture::run_demo_capture(&out_dir, &options) {
+            eprintln!("Demo capture failed: {err}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+
     install_panic_hook();
 
     tracing_subscriber::fmt()

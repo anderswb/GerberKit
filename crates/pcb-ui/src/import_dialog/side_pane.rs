@@ -645,12 +645,17 @@ fn show_layer_info_tab(
                 } else {
                     FormatDialect::Gerber
                 };
+                let val_max_w = (ui.available_width() - 105.0).max(160.0);
                 egui::Grid::new("import_side_layer_info_kv")
                     .num_columns(2)
+                    .max_col_width(val_max_w)
                     .spacing([10.0, 5.0])
                     .show(ui, |ui| {
                         secondary_label(ui, "File:");
-                        ui.monospace(RichText::new(&sf.relative_path).strong());
+                        ui.add(
+                            egui::Label::new(RichText::new(&sf.relative_path).monospace().strong())
+                                .wrap(),
+                        );
                         ui.end_row();
 
                         secondary_label(ui, "Type:");

@@ -1,7 +1,7 @@
 # GerberKit — Codebase Module Map
 
 Quick reference for locating code without scanning the workspace.
-Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB, `pcb-ui/src/capture.rs` 53.4 KB, `pcb-ui/src/panels/drc.rs` 51.7 KB, `pcb-drc/src/preflight/checks.rs` 51.0 KB. Near-50 KB watch list: `pcb-ui/src/panels/preflight.rs` 48.5 KB, `pcb-import/src/classify.rs` 48.4 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-ui/src/panels/layers.rs` 47.2 KB, `pcb-ui/src/settings_dialog.rs` 45.4 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB, `pcb-ui/src/panels/drc.rs` 51.7 KB, `pcb-drc/src/preflight/checks.rs` 51.0 KB. Near-50 KB watch list: `pcb-ui/src/panels/preflight.rs` 48.5 KB, `pcb-import/src/classify.rs` 48.4 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-ui/src/panels/layers.rs` 47.2 KB, `pcb-ui/src/settings_dialog.rs` 45.4 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
 
 ## Quick Index
 | Section | Lines |
@@ -192,7 +192,10 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/diff_mode/state.rs` (15.6 KB) — `DiffSessionState`, pair matching, and background `rayon` XOR worker.
 - `src/diff_mode/toolbar.rs` (16.2 KB) — Replacement single-row Diff Toolbar (Old/New names, View, Filter, Tools, Navigate, first-use coach mark).
 - `src/diff_mode/drawer.rs` (31.4 KB) — Diff Layers panel, Drill & Rout Diff panel, and bottom Changes drawer.
-- `src/capture.rs` (53.4 KB) **`[SPLIT-ON-TOUCH]`** — Headless 2× HiDPI screenshot capture harness (`--capture-ui`, `--theme`, `--filter`, 70 states incl. all top menus & submenus).
+- `src/capture/mod.rs` — Headless capture options (`CaptureOptions`, `DemoCaptureOptions`) and public entrypoints (`run_ui_capture`, `run_demo_capture`).
+- `src/capture/harness.rs` — Shared `HeadlessUiContext` (`wgpu` + `egui`), reusable GPU staging readback, synthetic cursor overlay, and sample board/worker helpers.
+- `src/capture/screenshots.rs` — Headless 2× HiDPI screenshot gallery capture (`--capture-ui`, 70 states across Dark & Light themes).
+- `src/capture/demos.rs` — Scripted headless 4-clip demo recorder (`--capture-demos`) piping raw RGBA frames into `ffmpeg` for `.mp4` and `.gif` output.
 - `src/capture_gallery.rs` (13.2 KB) — Generates `README.md` and offline mobile-friendly `index.html` gallery viewer (`assets/gallery_viewer.html`).
 - `src/app/mod.rs` (14.8 KB) — Core `GerberKitApp` state, DRC worker/dialog state, constructors, `eframe::App` impl, OS path launcher, and module declarations.
 - `src/app/drc_ops.rs` (26.8 KB) — Background `rayon` DRC worker dispatch, polling, waiver management (`pcb-drc-waivers.toml`), & finding jump/selection.

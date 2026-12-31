@@ -666,6 +666,111 @@ h3 {
 }
 
 /* ==========================================================================
+   In Action Demo Video Grid (2-column, centered odd final card)
+   ========================================================================== */
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.demo-grid .demo-item:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  width: calc((100% - 18px) / 2);
+  justify-self: center;
+}
+
+.demo-item {
+  margin: 0;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 140ms ease;
+}
+
+.demo-item:hover {
+  border-color: var(--border-strong);
+}
+
+.demo-viewport {
+  position: relative;
+  background: #11161d;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+
+.demo-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.demo-controls {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  opacity: 0.86;
+  transition: opacity 140ms ease;
+}
+
+.demo-item:hover .demo-controls,
+.demo-item:focus-within .demo-controls {
+  opacity: 1;
+}
+
+.demo-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: var(--radius-sm);
+  background: rgba(17, 22, 29, 0.80);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  color: #EEF1F6;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.demo-ctrl-btn:hover {
+  background: rgba(30, 36, 46, 0.94);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.demo-item figcaption {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.demo-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.demo-desc {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* ==========================================================================
    Screenshots 2x4 Grid & Lightbox
    ========================================================================== */
 .gallery-grid {
@@ -820,12 +925,18 @@ h3 {
   overflow: hidden;
 }
 
-.lightbox-stage img {
+.lightbox-stage img,
+.lightbox-stage video {
   max-width: 100%;
   max-height: 76vh;
   width: auto;
   height: auto;
   object-fit: contain;
+  display: block;
+}
+
+.lightbox-stage video {
+  background: #11161d;
 }
 
 .lightbox-footer {
@@ -1240,8 +1351,15 @@ h3 {
     grid-template-columns: 1fr;
   }
 
-  .gallery-grid {
+  .gallery-grid,
+  .demo-grid {
     grid-template-columns: 1fr;
+  }
+
+  .demo-grid .demo-item:last-child:nth-child(odd) {
+    grid-column: auto;
+    width: auto;
+    justify-self: stretch;
   }
 
   .hero-title-row {

@@ -53,6 +53,10 @@ impl PhysicalNetState {
             .is_some_and(|(w, _)| w.kind() == JobKind::Extract)
     }
 
+    pub(crate) fn is_busy(&self) -> bool {
+        self.worker.is_some()
+    }
+
     /// Compact progress text while a worker is running (e.g. `"Extracting nets… (3/6)"`).
     pub(crate) fn status_label(&self) -> Option<String> {
         self.worker.as_ref().map(|(w, _)| w.status_label())

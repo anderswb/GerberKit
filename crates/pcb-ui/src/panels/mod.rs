@@ -42,8 +42,8 @@ pub use layers::{
 };
 pub(crate) use netlist_modal::{NetlistModalAction, NetlistModalState, show_netlist_modal};
 pub use nets::{
-    NetsPanelAction, NetsPanelFilter, NetsPanelView, PhysicalNetsInput, PhysicalNetsPanelState,
-    show_nets_panel,
+    NetsPanelAction, NetsPanelFilter, NetsPanelView, PhysicalNetsFilter, PhysicalNetsInput,
+    PhysicalNetsPanelState, is_auto_unnamed_net, show_nets_panel,
 };
 pub use palette::{PaletteAction, show_command_palette};
 pub(crate) use preflight::{

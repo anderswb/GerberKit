@@ -276,6 +276,41 @@ impl ImportDialogState {
         }
     }
 
+    /// Headless UI capture helper: select the first staged copper layer and open Layer Info.
+    pub fn capture_focus_copper_row(&mut self) {
+        if let Some(plan) = &self.plan
+            && let Some((idx, file)) = plan
+                .files
+                .iter()
+                .enumerate()
+                .find(|(_, f)| f.include && matches!(f.role, LayerRole::Copper { .. }))
+        {
+            self.focused_file = Some(file.relative_path.clone());
+            self.scroll_to_row = Some(idx);
+            self.format_popover = None;
+            self.side_pane_tab = SidePaneTab::LayerInfo;
+        }
+    }
+
+    /// Headless UI capture helper: select the first staged drill/rout file and open Layer Info.
+    pub fn capture_focus_drill_row(&mut self) {
+        if let Some(plan) = &self.plan
+            && let Some((idx, file)) = plan.files.iter().enumerate().find(|(_, f)| {
+                f.include
+                    && matches!(
+                        f.kind,
+                        pcb_import::DetectedFileKind::NcDrill
+                            | pcb_import::DetectedFileKind::NcRout
+                    )
+            })
+        {
+            self.focused_file = Some(file.relative_path.clone());
+            self.scroll_to_row = Some(idx);
+            self.format_popover = None;
+            self.side_pane_tab = SidePaneTab::LayerInfo;
+        }
+    }
+
     /// Headless UI capture helper: open the Import Advisor panel.
     pub fn capture_open_advisor(&mut self) {
         if self.plan.is_some() {
@@ -447,10 +482,13 @@ impl ImportDialogState {
         };
         if ctx.embed_viewports() {
             let mut win_open = true;
+            let avail = ctx.content_rect().size();
+            let win_w = (avail.x - 32.0).clamp(760.0, 1280.0);
+            let win_h = (avail.y - 48.0).clamp(420.0, 680.0);
             egui::Window::new(window_title)
                 .id(egui::Id::unique("gerberkit_import_embedded_window"))
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
-                .fixed_size([1280.0, 680.0])
+                .fixed_size([win_w, win_h])
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut win_open)
