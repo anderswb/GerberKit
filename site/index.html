@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GerberKit — PCB CAM Viewer, Revision Diff &amp; DRC Tool</title>
-  <meta name="description" content="Desktop viewer, revision diff tool, and DRC/CLI utility for PCB manufacturing files, written in Rust.">
+  <meta name="description" content="Desktop viewer, revision diff tool, and DRC/CLI utility for PCB manufacturing files.">
   <link rel="canonical" href="https://abrandtconsult.dk/gerberkit/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="GerberKit — PCB CAM Viewer, Revision Diff &amp; DRC Tool">
-  <meta property="og:description" content="Open-source Rust desktop viewer, realistic 2D PCB preview, revision diff tool, IPC-D-356 netlist verifier, and headless DRC/CLI utility.">
+  <meta property="og:description" content="Open-source desktop viewer, realistic 2D PCB preview, revision diff tool, IPC-D-356 netlist verifier, and headless DRC/CLI utility.">
   <meta property="og:url" content="https://abrandtconsult.dk/gerberkit/">
   <meta property="og:image" content="https://abrandtconsult.dk/gerberkit/assets/screenshots/dark/20_board_realistic_top.webp">
   <meta name="twitter:card" content="summary_large_image">
@@ -83,17 +83,15 @@
           </div>
 
           <p class="hero-summary">
-            A desktop viewer, revision diff tool, and DRC/CLI utility for PCB manufacturing files, written in Rust (<code>wgpu</code> + <code>egui</code>).
+            A desktop viewer, revision diff tool, and DRC/CLI utility for PCB manufacturing files.
           </p>
 
           <div class="hero-meta">
             <span>Windows &middot; Linux &middot; macOS</span>
             <span class="sep" aria-hidden="true">|</span>
-            <span>Rust 1.95+ / Edition 2024</span>
-            <span class="sep" aria-hidden="true">|</span>
             <span>AGPL-3.0-only</span>
             <span class="sep" aria-hidden="true">|</span>
-            <span data-version>v0.1.0</span>
+            <span data-version>v0.1.1</span>
           </div>
 
           <div class="btn-row">
@@ -148,13 +146,13 @@
         <div class="section-header">
           <h2>What it does</h2>
           <p class="section-lead">
-            All coordinates are stored as 64-bit integer nanometers across parsing, geometry checks, diffing, and rendering.
+            Inspect manufacturing packages, verify connectivity and clearances, and compare board revisions with nanometer precision.
           </p>
         </div>
 
         <div class="card-grid">
           <article class="card">
-            <span class="card-tag">pcb-import</span>
+            <span class="card-tag">Import</span>
             <h3>Import CAM &amp; Netlist Packages</h3>
             <p>
               Open <code>.zip</code> archives, folders, or individual files across Gerber RS-274X/X2/X3, Cadence Allegro <code>.art</code> with sidecar files, <code>.gbrjob</code> stackups, Excellon/XNC/<code>.rou</code> drills (with automatic PTH/NPTH splitting), Pick-and-Place centroids, and IPC-D-356/356A/356B netlists.
@@ -162,10 +160,10 @@
           </article>
 
           <article class="card">
-            <span class="card-tag">pcb-render</span>
-            <h3>2D GPU Rendering</h3>
+            <span class="card-tag">Rendering</span>
+            <h3>2D Hardware-Accelerated View</h3>
             <p>
-              Renders copper, mask, silkscreen, and drill layers on the GPU with <code>wgpu</code>, supporting aperture macros, clear/dark polarity, and tessellated <code>G36/G37</code> regions.
+              Smoothly renders copper, mask, silkscreen, and drill layers with full support for aperture macros, clear/dark polarity, and <code>G36/G37</code> regions.
             </p>
           </article>
 
@@ -178,15 +176,15 @@
           </article>
 
           <article class="card">
-            <span class="card-tag">pcb-drc</span>
+            <span class="card-tag">Verification</span>
             <h3>Pre-Flight &amp; Geometric DRC</h3>
             <p>
-              Runs load-time intake checks (<code>PF001</code>&ndash;<code>PF020</code>), checks physical copper/via connectivity against IPC-D-356 or Gerber X2 netlists, and evaluates 42 geometric DRC rules with 11 fab/IPC-2221 presets and <code>pcb-drc-waivers.toml</code> waivers.
+              Runs load-time intake checks (<code>PF001</code>&ndash;<code>PF024</code>), checks physical copper/via connectivity against IPC-D-356 or Gerber X2 netlists, and evaluates 42 geometric DRC rules with 11 fab/IPC-2221 presets and <code>pcb-drc-waivers.toml</code> waivers.
             </p>
           </article>
 
           <article class="card">
-            <span class="card-tag">pcb-diff</span>
+            <span class="card-tag">Comparison</span>
             <h3>Revision Diff</h3>
             <p>
               Matches layers between two revisions, displays overlay and A/B blink views, aligns shifted boards, compares drill sizes and counts, and groups vector XOR changes for <code>N</code>/<code>P</code> navigation.
@@ -194,7 +192,7 @@
           </article>
 
           <article class="card">
-            <span class="card-tag">pcb-ui</span>
+            <span class="card-tag">Inspection</span>
             <h3>Inspection, Export &amp; Projects</h3>
             <p>
               Includes polarity-aware selection, overlap cycling (<code>Tab</code>), marquee select, snapping, a point-to-point and edge-gap ruler, per-layer transforms, PNG/SVG export, code statistics, and <code>.gkproj</code> project files.
@@ -210,7 +208,7 @@
         <div class="section-header">
           <h2>Formats</h2>
           <p class="section-lead">
-            Inputs are normalized into a shared <code>pcb-ir</code> board representation used by both the desktop app and <code>pcb-cli</code>.
+            All supported formats work identically in both the desktop application and <code>pcb-cli</code>.
           </p>
         </div>
 
@@ -313,11 +311,11 @@
 
           <figure class="gallery-item">
             <button class="gallery-trigger" type="button" aria-label="Open CAM Intake Pre-Flight Audit screenshot">
-              <img src="assets/screenshots/dark/26_drawer_preflight.webp" data-screenshot="26_drawer_preflight" alt="Pre-Flight Audit drawer listing PF001 to PF020 findings" width="1600" height="1000" loading="lazy">
+              <img src="assets/screenshots/dark/26_drawer_preflight.webp" data-screenshot="26_drawer_preflight" alt="Pre-Flight Audit drawer listing PF001 to PF024 findings" width="1600" height="1000" loading="lazy">
             </button>
             <figcaption>
               <span class="gallery-title">Pre-Flight Audit</span>
-              <span class="gallery-desc">Load-time intake checks (PF001&ndash;PF020) with click-to-focus.</span>
+              <span class="gallery-desc">Load-time intake checks (PF001&ndash;PF024) with click-to-focus.</span>
             </figcaption>
           </figure>
 
@@ -360,7 +358,7 @@
         <div class="section-header">
           <h2>Command-line tool (<code>pcb-cli</code>)</h2>
           <p class="section-lead">
-            Headless binary with no GUI dependencies. Uses the same import, DRC, diff, and export crates as the desktop app, with exit codes <code>0</code> (pass), <code>1</code> (findings), and <code>2</code> (error).
+            Headless command-line utility for scripts and CI pipelines. Uses the same import, DRC, diff, and export engines as the desktop app, with exit codes <code>0</code> (pass), <code>1</code> (findings), and <code>2</code> (error).
           </p>
         </div>
 
@@ -412,67 +410,24 @@ pcb-cli export ./board_gerbers.zip \
       </div>
     </section>
 
-    <!-- Architecture -->
-    <section id="architecture">
+    <!-- License & Source -->
+    <section id="license">
       <div class="container">
-        <div class="section-header">
-          <h2>Architecture</h2>
-          <p class="section-lead">
-            Organized as an 8-crate Rust workspace separating parsing, geometry, checks, rendering, UI, and CLI.
+        <aside class="license-box">
+          <span class="badge">AGPL-3.0-only</span>
+          <h3>Open Source &amp; License</h3>
+          <p>
+            GerberKit is free and open-source software released under the GNU Affero General Public License v3.0 (<code>AGPL-3.0-only</code>).
           </p>
-        </div>
-
-        <div class="arch-grid">
-          <div class="crate-list">
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-ir</div>
-              <p class="crate-desc">Board data model: <code>i64</code> nm coordinates, contours, stackup, and logical netlist.</p>
-            </div>
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-geom</div>
-              <p class="crate-desc">2D integer geometry, polygon normalization/offsetting, R-trees, hit-testing, snapping, and edge-gap queries.</p>
-            </div>
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-import</div>
-              <p class="crate-desc">Gerber, Allegro, <code>.gbrjob</code>, Excellon/XNC, Pick-and-Place, and IPC-D-356 parsers plus <code>.zip</code>/folder staging.</p>
-            </div>
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-drc</div>
-              <p class="crate-desc">Pre-flight intake checks, physical netlist extraction, geometric DRC rules, presets, and waivers.</p>
-            </div>
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-diff</div>
-              <p class="crate-desc">Layer matching, drill diffing, and vector XOR change clustering.</p>
-            </div>
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-render</div>
-              <p class="crate-desc"><code>wgpu</code> 2D renderer (X-Ray, Realistic 2D, Diff overlay) and headless PNG/SVG export.</p>
-            </div>
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-ui</div>
-              <p class="crate-desc">Desktop application (<code>gerberkit</code>, <code>eframe</code>/<code>egui</code>), <code>.gkproj</code> projects, and <code>config.toml</code>.</p>
-            </div>
-            <div class="crate-item">
-              <div class="crate-name">crates/pcb-cli</div>
-              <p class="crate-desc">Headless CLI (<code>pcb-cli check | diff | export</code>) with no GUI dependencies.</p>
-            </div>
+          <p>
+            Download prebuilt binaries for Windows, Linux, and macOS or inspect the source code on GitHub.
+          </p>
+          <div class="btn-row">
+            <a class="btn btn-primary btn-sm" href="downloads.html">Downloads</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/anderswb/GerberKit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">LICENSE &#8599;</a>
+            <a class="btn btn-secondary btn-sm" href="https://github.com/anderswb/GerberKit/blob/main/CONTRIBUTING.md" data-gh="contributing" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md &#8599;</a>
           </div>
-
-          <aside class="license-box">
-            <span class="badge">AGPL-3.0-only</span>
-            <h3>License &amp; Source</h3>
-            <p>
-              Released under the GNU Affero General Public License v3.0 (<code>AGPL-3.0-only</code>).
-            </p>
-            <p>
-              Build locally with Rust <code>1.95+</code> or download prebuilt binaries from the releases page.
-            </p>
-            <div class="btn-row">
-              <a class="btn btn-secondary btn-sm" href="https://github.com/anderswb/GerberKit/blob/main/LICENSE" data-gh="license" target="_blank" rel="noopener noreferrer">LICENSE &#8599;</a>
-              <a class="btn btn-secondary btn-sm" href="https://github.com/anderswb/GerberKit/blob/main/CONTRIBUTING.md" data-gh="contributing" target="_blank" rel="noopener noreferrer">CONTRIBUTING.md &#8599;</a>
-            </div>
-          </aside>
-        </div>
+        </aside>
       </div>
     </section>
   </main>

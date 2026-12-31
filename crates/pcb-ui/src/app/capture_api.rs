@@ -152,6 +152,9 @@ impl GerberKitApp {
         self.overlap_popup_pos = None;
         self.input_mode = InputMode::Normal;
         self.outline_tool.reset_transient();
+        if self.ruler_mode != RulerMode::Off {
+            self.needs_fit_on_next_frame = true;
+        }
         self.ruler_mode = RulerMode::Off;
         self.p2p_start = None;
         self.p2p_end = None;
@@ -304,25 +307,54 @@ impl GerberKitApp {
         if let Some(rep) = &self.drc_report
             && !rep.violations.is_empty()
         {
-            // Expand one compact rule group (<= 6 findings) if available so the capture
-            // showcases both expanded findings and collapsed violation types together.
-            let mut counts: std::collections::HashMap<pcb_drc::DrcRuleId, (usize, usize)> =
+            // Expand one compact rule group (<= 15 findings) if available so the capture
+            // showcases both expanded findings and collapsed violation types together,
+            // preferring a rule with a clearance/edge witness segment.
+            let mut counts: std::collections::HashMap<pcb_drc::DrcRuleId, (usize, usize, bool)> =
                 std::collections::HashMap::new();
             for (idx, v) in rep.violations.iter().enumerate() {
+                let has_witness = v.witness_segment_nm.is_some();
                 counts
                     .entry(v.rule_id)
-                    .and_modify(|(c, _)| *c += 1)
-                    .or_insert((1, idx));
+                    .and_modify(|(c, first, w)| {
+                        *c += 1;
+                        if has_witness && !*w {
+                            *first = idx;
+                            *w = true;
+                        }
+                    })
+                    .or_insert((1, idx, has_witness));
             }
-            if let Some((rule_id, (_, first_idx))) = counts
+            let picked_idx = if let Some((rule_id, (_, first_idx, _))) = counts
                 .into_iter()
-                .filter(|(_, (c, _))| *c <= 6)
-                .min_by_key(|(r, _)| *r)
+                .filter(|(_, (c, _, _))| *c <= 15)
+                .min_by_key(|(r, (c, _, has_w))| (!*has_w, *c > 6, *r))
             {
                 self.drc_filter.expanded_rules.insert(rule_id);
-                self.active_selection = ActiveSelection::DrcViolation(first_idx);
+                first_idx
             } else {
-                self.active_selection = ActiveSelection::DrcViolation(0);
+                0
+            };
+            self.active_selection = ActiveSelection::DrcViolation(picked_idx);
+            if let Some(v) = rep.violations.get(picked_idx) {
+                let center = if let Some((a, b)) = v.witness_segment_nm {
+                    PointNm::new(a.x.saturating_add(b.x) / 2, a.y.saturating_add(b.y) / 2)
+                } else {
+                    v.location_nm
+                };
+                let half_nm = 2_500_000_i64;
+                let frame = pcb_ir::BBoxNm::new(
+                    PointNm::new(
+                        center.x.saturating_sub(half_nm),
+                        center.y.saturating_sub(half_nm),
+                    ),
+                    PointNm::new(
+                        center.x.saturating_add(half_nm),
+                        center.y.saturating_add(half_nm),
+                    ),
+                );
+                self.needs_fit_on_next_frame = false;
+                self.fit_bbox_to_view(frame);
             }
         }
     }
@@ -356,20 +388,100 @@ impl GerberKitApp {
     }
 
     pub(crate) fn capture_show_sample_ruler(&mut self) {
-        let Some(board) = &self.board else {
+        let Some(board) = self.board.clone() else {
             return;
         };
-        let Some(bb) = board.bbox else {
+        let Some(bb) = Self::profile_or_board_bbox(&board) else {
             return;
         };
-        let w = bb.max.x - bb.min.x;
-        let h = bb.max.y - bb.min.y;
+        let bc = bb.center();
+
+        // Find two real nearby pads/flashes on Top Copper (or any copper layer) near the
+        // center of the board profile so the close-up measurement shows crisp real geometry.
+        let mut flashes: Vec<PointNm> = Vec::new();
+        let copper_layer = board
+            .layers
+            .iter()
+            .find(|l| {
+                matches!(
+                    l.role,
+                    pcb_ir::LayerRole::Copper {
+                        side: pcb_ir::CopperSide::Top,
+                        ..
+                    }
+                )
+            })
+            .or_else(|| {
+                board
+                    .layers
+                    .iter()
+                    .find(|l| matches!(l.role, pcb_ir::LayerRole::Copper { .. }))
+            });
+        if let Some(layer) = copper_layer {
+            for prim in &layer.primitives {
+                if let pcb_ir::PrimitiveKind::Flash { position, .. } = prim.kind
+                    && position.x >= bb.min.x
+                    && position.x <= bb.max.x
+                    && position.y >= bb.min.y
+                    && position.y <= bb.max.y
+                {
+                    flashes.push(position);
+                }
+            }
+        }
+
+        // Keep up to 160 flashes closest to the board center to pick a clean ~2-4 mm pair.
+        flashes.sort_by_key(|p| {
+            let dx = (p.x - bc.x) as i128;
+            let dy = (p.y - bc.y) as i128;
+            dx * dx + dy * dy
+        });
+        flashes.truncate(160);
+
+        let mut best_pair: Option<(PointNm, PointNm, f64)> = None;
+        for i in 0..flashes.len() {
+            for j in (i + 1)..flashes.len() {
+                let a = flashes[i];
+                let b = flashes[j];
+                let dx = (b.x - a.x) as f64;
+                let dy = (b.y - a.y) as f64;
+                let dist = dx.hypot(dy);
+                // Ideal close-up measurement span: 1.5 mm to 4.5 mm
+                if !(1_500_000.0..=4_500_000.0).contains(&dist) {
+                    continue;
+                }
+                let target_dist = 2_800_000.0;
+                let score = (dist - target_dist).abs();
+                if best_pair.is_none_or(|(_, _, s)| score < s) {
+                    let (p0, p1) = if a.x <= b.x { (a, b) } else { (b, a) };
+                    best_pair = Some((p0, p1, score));
+                }
+            }
+        }
+
+        let (p0, p1) = if let Some((p0, p1, _)) = best_pair {
+            (p0, p1)
+        } else {
+            let span = (bb.width().min(bb.height()) as i64 / 8).clamp(1_500_000, 3_500_000);
+            (
+                PointNm::new(bc.x - span / 2, bc.y - span / 4),
+                PointNm::new(bc.x + span / 2, bc.y + span / 4),
+            )
+        };
+
         self.ruler_mode = RulerMode::PointToPoint;
-        self.p2p_start = Some(PointNm::new(bb.min.x + w / 4, bb.min.y + (h * 2) / 5));
-        self.p2p_end = Some(PointNm::new(
-            bb.min.x + (w * 11) / 20,
-            bb.min.y + (h * 3) / 5,
-        ));
+        self.p2p_start = Some(p0);
+        self.p2p_end = Some(p1);
+
+        let dist_nm = ((p1.x - p0.x) as f64).hypot((p1.y - p0.y) as f64);
+        let half_nm = (dist_nm * 1.15).round().max(2_200_000.0) as i64;
+        let mid = PointNm::new(p0.x.saturating_add(p1.x) / 2, p0.y.saturating_add(p1.y) / 2);
+        let frame = pcb_ir::BBoxNm::new(
+            PointNm::new(mid.x.saturating_sub(half_nm), mid.y.saturating_sub(half_nm)),
+            PointNm::new(mid.x.saturating_add(half_nm), mid.y.saturating_add(half_nm)),
+        );
+        self.needs_fit_on_next_frame = false;
+        self.fit_bbox_to_view(frame);
     }
 
     pub(crate) fn capture_clear_drc_and_reset_selection(&mut self) {
@@ -377,6 +489,7 @@ impl GerberKitApp {
         self.drc_stale = false;
         self.diagnostics_open = false;
         self.physical_nets.highlighted = None;
+        self.needs_fit_on_next_frame = true;
         self.capture_select_sample_feature();
     }
 
@@ -472,6 +585,98 @@ impl GerberKitApp {
     pub(crate) fn capture_set_left_tab(&mut self, tab: LeftTab) {
         self.left_drawer_open = true;
         self.left_tab = tab;
+        if tab == LeftTab::Layers
+            && let Some(session) = &mut self.diff_session
+        {
+            let profile_bb = self.board.as_deref().and_then(Self::profile_or_board_bbox);
+            // Solo Top Copper (if present) so inner-layer ground pours do not obscure
+            // individual moved/rerouted traces in the close-up diff capture.
+            let top_cu_idx = session
+                .pairs
+                .iter()
+                .position(|p| p.label.contains("Top Copper"));
+            if let Some(ti) = top_cu_idx {
+                for (i, st) in session.pair_states.iter_mut().enumerate() {
+                    st.visible = i == ti;
+                }
+            }
+
+            // Focus on a localized Modified copper region (both added and removed geometry,
+            // e.g. a moved/rerouted trace) inside the board profile.
+            let mut best: Option<(usize, usize, pcb_ir::BBoxNm, u128, bool, bool, bool)> = None;
+            for pair in &session.pairs {
+                let is_top_cu = pair.label.contains("Top Copper");
+                let is_copper = pair.label.contains("Copper");
+                if !is_copper {
+                    continue;
+                }
+                if let Some(res) = session.layer_results.get(&pair.id) {
+                    for (r_idx, reg) in res.regions.iter().enumerate() {
+                        let w = reg.bbox.width();
+                        let h = reg.bbox.height();
+                        if w < 300_000 && h < 300_000 {
+                            continue;
+                        }
+                        if let Some(pbb) = profile_bb {
+                            let c = reg.bbox.center();
+                            if c.x < pbb.min.x
+                                || c.x > pbb.max.x
+                                || c.y < pbb.min.y
+                                || c.y > pbb.max.y
+                            {
+                                continue;
+                            }
+                        }
+                        let is_localized = w <= 10_000_000 && h <= 10_000_000;
+                        let is_both = reg.added_polygon_count > 0 && reg.removed_polygon_count > 0;
+                        let area = reg.added_area_nm2.saturating_add(reg.removed_area_nm2);
+                        let better = match best {
+                            None => true,
+                            Some((_, _, _, best_area, best_top, best_loc, best_both)) => {
+                                (is_top_cu, is_localized, is_both, area)
+                                    > (best_top, best_loc, best_both, best_area)
+                            }
+                        };
+                        if better {
+                            best = Some((
+                                pair.id,
+                                r_idx,
+                                reg.bbox,
+                                area,
+                                is_top_cu,
+                                is_localized,
+                                is_both,
+                            ));
+                        }
+                    }
+                }
+            }
+            let frame = if let Some((pair_id, r_idx, bbox, _, _, _, _)) = best {
+                session.selected_region = Some((pair_id, r_idx));
+                session.highlight_bbox = Some(bbox);
+                let c = bbox.center();
+                let half_x = (bbox.width() as i64 / 2).clamp(3_000_000, 5_500_000);
+                let half_y = (bbox.height() as i64 / 2).clamp(2_500_000, 4_500_000);
+                Some(pcb_ir::BBoxNm::new(
+                    PointNm::new(c.x.saturating_sub(half_x), c.y.saturating_sub(half_y)),
+                    PointNm::new(c.x.saturating_add(half_x), c.y.saturating_add(half_y)),
+                ))
+            } else {
+                profile_bb.map(|bb| {
+                    let c = bb.center();
+                    let half_x = (bb.width() as i64 / 6).clamp(4_000_000, 7_000_000);
+                    let half_y = (bb.height() as i64 / 8).clamp(3_000_000, 5_500_000);
+                    pcb_ir::BBoxNm::new(
+                        PointNm::new(c.x.saturating_sub(half_x), c.y.saturating_sub(half_y)),
+                        PointNm::new(c.x.saturating_add(half_x), c.y.saturating_add(half_y)),
+                    )
+                })
+            };
+            if let Some(frame) = frame {
+                self.needs_fit_on_next_frame = false;
+                self.fit_bbox_to_view(frame);
+            }
+        }
     }
 
     pub(crate) fn capture_select_sample_feature(&mut self) {

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Changed
+- **Website & README Screenshots (`site/`, `README.md`, `pcb-ui`):** Replaced all Dark and Light website screenshots and the README hero image with captures of the public TI `LAUNCHXL-CC1352P` reference design (`SWRC349` / `SWRC350`), added tight close-up framing for the Measurement Ruler, Geometric DRC, and Top Copper Revision Diff views, and removed internal implementation details from the user-facing site copy.
+- **Dependencies & CI:** Updated `rstar` to `0.14`, updated GitHub Actions (`upload-artifact` v7, `download-artifact` v8, `macos-15-intel` CI runner), and configured Dependabot to ignore breaking `wgpu` major updates.
+
 ## [0.1.0] — Initial Public Release
 
 ### Added
