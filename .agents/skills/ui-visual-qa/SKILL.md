@@ -23,9 +23,11 @@ Supported flags:
 - `--filter <csv>`: Case-insensitive substring filter matched against filename or view title (e.g. `import`, `settings`, `diff`, `realistic`, `menu`). Omit only when a full gallery is explicitly requested.
 - `--theme dark|light`: Capture only one theme (default captures both).
 - `--board <path>` and `--diff-new <path>`: Optional sample overrides (defaults to `reference/samples/3305546-12 - old` and `... - new` when present).
-- Standalone wrapper script: `scripts/capture_ui_screenshots.ps1` (`-OutDir`, `-Board`, `-DiffNew`, `-Theme`, `-Filter`).
+- Standalone wrapper scripts:
+  - Windows (and WSL): `scripts/capture_ui_screenshots.ps1` (`-OutDir`, `-Board`, `-DiffNew`, `-Theme`, `-Filter`, plus `-Wsl`, `-WslDistro`, `-WslSetup`, `-Offline`).
+  - Linux / WSL: `./scripts/capture_ui_screenshots.sh` (`--out-dir`, `--board`, `--diff-new`, `--theme`, `--filter`, `--offline`, `--setup`). Uses `CARGO_TARGET_DIR=~/.cache/gerberkit-target` automatically under WSL to avoid colliding with Windows `target/`.
 
-## 2. Capture Harness Invariants (`crates/pcb-ui/src/capture.rs`)
+## 2. Capture Harness Invariants (`crates/pcb-ui/src/capture/`)
 - Renders at **2× HiDPI** (`2880×1800`, `pixels_per_point = 2.0`).
 - Advances `RawInput::time` on every warm-up frame so `egui` modal/window fade-in animations settle at 100% opacity.
 - Forces opaque alpha (`255`) during RGBA PNG readback and calls `full_output.textures_delta.clear()` after applying texture deltas.
