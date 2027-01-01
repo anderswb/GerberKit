@@ -117,7 +117,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run workspace test suite
+        if: runner.os != 'Linux'
         run: cargo test --workspace
+
+      - name: Run workspace test suite (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --workspace --exclude pcb-render
+          # Serialize pcb-render GPU tests on Mesa lavapipe to avoid concurrent LLVM/Vulkan SIGSEGV flakes.
+          cargo test -p pcb-render -- --test-threads=1
 
   msrv:
     name: MSRV (1.95.0)
