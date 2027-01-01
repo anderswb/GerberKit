@@ -39,6 +39,36 @@ pub(super) fn is_zip(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
 }
 
+pub(super) fn is_tar_archive(path: &Path) -> bool {
+    let lower = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    lower.ends_with(".tgz") || lower.ends_with(".tar.gz") || lower.ends_with(".tar")
+}
+
+/// Fast O(N) check whether `raw_files` might contain an ODB++ product model
+/// (`matrix/matrix[.Z|.gz]` or a nested archive that may wrap one).
+pub(super) fn has_odb_candidate(raw_files: &[RawSourceFile]) -> bool {
+    raw_files.iter().any(|rf| {
+        let lower = rf.relative_path.replace('\\', "/").to_ascii_lowercase();
+        let trimmed = lower.trim_start_matches("./").trim_start_matches('/');
+        trimmed == "matrix/matrix"
+            || trimmed == "matrix/matrix.z"
+            || trimmed == "matrix/matrix.gz"
+            || trimmed.ends_with("/matrix/matrix")
+            || trimmed.ends_with("/matrix/matrix.z")
+            || trimmed.ends_with("/matrix/matrix.gz")
+            || trimmed.ends_with(".tgz")
+            || trimmed.ends_with(".tar.gz")
+            || trimmed.ends_with(".tar")
+            || trimmed.ends_with(".zip")
+            || rf.bytes.starts_with(&[0x1f, 0x8b])
+            || rf.bytes.starts_with(&[0x50, 0x4b])
+    })
+}
+
 pub(super) fn is_ignored_path(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())

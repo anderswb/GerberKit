@@ -47,6 +47,8 @@ fn dummy_plan(files: Vec<StagedFile>) -> ImportPlan {
         provenance: Default::default(),
         advisor_notes: Vec::new(),
         warnings: Vec::new(),
+        odb_job: None,
+        odb_step: None,
     }
 }
 

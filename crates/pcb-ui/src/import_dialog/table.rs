@@ -31,7 +31,11 @@ pub(super) struct TableActions {
 pub(super) fn is_fabrication_file(kind: DetectedFileKind) -> bool {
     matches!(
         kind,
-        DetectedFileKind::Gerber | DetectedFileKind::NcDrill | DetectedFileKind::NcRout
+        DetectedFileKind::Gerber
+            | DetectedFileKind::NcDrill
+            | DetectedFileKind::NcRout
+            | DetectedFileKind::OdbLayer
+            | DetectedFileKind::OdbDrill
     )
 }
 

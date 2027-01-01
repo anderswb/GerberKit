@@ -24,7 +24,7 @@ impl ImportDialogState {
             if ui
                 .button("+ Add Files / Archive...")
                 .on_hover_text(
-                    "Pick one or more Gerber, Excellon/XNC, .gbrjob, IPC-D-356, or .zip files",
+                    "Pick one or more Gerber, Excellon/XNC, ODB++ (.zip, .tgz, .tar.gz, .tar), .gbrjob, or IPC-D-356 files",
                 )
                 .clicked()
                 && let Some(files) = rfd::FileDialog::new()
@@ -35,7 +35,9 @@ impl ImportDialogState {
             }
             if ui
                 .button("+ Add Folder...")
-                .on_hover_text("Pick a manufacturing folder (searches subfolders automatically)")
+                .on_hover_text(
+                    "Pick a Gerber or ODB++ manufacturing folder (searches subfolders automatically)",
+                )
                 .clicked()
                 && let Some(folder) = rfd::FileDialog::new()
                     .set_title("Add Manufacturing Folder")

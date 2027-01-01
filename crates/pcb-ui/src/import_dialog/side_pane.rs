@@ -68,12 +68,19 @@ impl MiniPreviewCache {
     fn compute_fingerprint(plan: &ImportPlan) -> u64 {
         let mut h = DefaultHasher::new();
         plan.files.len().hash(&mut h);
+        plan.odb_job.is_some().hash(&mut h);
+        plan.odb_step.hash(&mut h);
         for f in &plan.files {
             let is_outline = f.include
                 && f.kind == DetectedFileKind::Gerber
                 && matches!(f.role, LayerRole::Outline { .. } | LayerRole::Cutout);
-            let is_drill =
-                f.include && matches!(f.kind, DetectedFileKind::NcDrill | DetectedFileKind::NcRout);
+            let is_drill = f.include
+                && matches!(
+                    f.kind,
+                    DetectedFileKind::NcDrill
+                        | DetectedFileKind::NcRout
+                        | DetectedFileKind::OdbDrill
+                );
             if is_outline || is_drill {
                 f.relative_path.hash(&mut h);
                 f.include.hash(&mut h);
@@ -101,6 +108,95 @@ impl MiniPreviewCache {
         let mut interner = SymbolInterner::new();
         let mut meta = MetaTable::new();
         let mut warnings = Vec::new();
+
+        // 0. ODB++ fast path: profile + included ODB++ drill layers
+        if let Some(job) = plan.odb_job.as_deref() {
+            let step = plan
+                .odb_step
+                .as_deref()
+                .or_else(|| job.matrix.steps.first().map(|s| s.name.as_str()));
+            if let Some(step_name) = step {
+                if let Ok(Some(prof)) = job.parse_step_profile(step_name, &mut warnings) {
+                    let all_contours = std::iter::once(&prof.outer).chain(prof.cutouts.iter());
+                    for contour in all_contours {
+                        for seg in &contour.segments {
+                            let (start, end) = match *seg {
+                                pcb_ir::ContourSegment::Line { start, end }
+                                | pcb_ir::ContourSegment::Arc { start, end, .. } => (start, end),
+                            };
+                            self.outline_bbox = Some(match self.outline_bbox {
+                                Some(cur) => cur.expand_point(start).expand_point(end),
+                                None => BBoxNm::from_point(start).expand_point(end),
+                            });
+                            if self.outline_segments.len() < 2_500 {
+                                self.outline_segments.push((start, end));
+                            }
+                        }
+                    }
+                }
+                for f in &plan.files {
+                    if !f.include || f.kind != DetectedFileKind::OdbDrill {
+                        continue;
+                    }
+                    let Some(mlayer) = job.matrix.layer_by_name(&f.relative_path) else {
+                        continue;
+                    };
+                    let Ok(Some(out)) = job.parse_drill_layer(
+                        step_name,
+                        mlayer,
+                        LayerId(0),
+                        &mut interner,
+                        &mut meta,
+                    ) else {
+                        continue;
+                    };
+                    for prim in &out.layer.primitives {
+                        let pt = match &prim.kind {
+                            PrimitiveKind::DrillHit { center, .. } => Some(*center),
+                            PrimitiveKind::DrillSlot { path, .. } => {
+                                path.first().map(|seg| match *seg {
+                                    pcb_ir::ContourSegment::Line { start, end }
+                                    | pcb_ir::ContourSegment::Arc { start, end, .. } => {
+                                        PointNm::new(
+                                            start.x / 2 + end.x / 2,
+                                            start.y / 2 + end.y / 2,
+                                        )
+                                    }
+                                })
+                            }
+                            _ => None,
+                        };
+                        if let Some(p) = pt {
+                            self.hits_total += 1;
+                            if let Some(ob) = self.outline_bbox
+                                && ob.expand_by(500_000).contains_point(p)
+                            {
+                                self.hits_inside += 1;
+                            }
+                            self.drill_bbox = Some(match self.drill_bbox {
+                                Some(cur) => cur.expand_point(p),
+                                None => BBoxNm::from_point(p),
+                            });
+                            if self.drill_hits.len() < 4_000 {
+                                self.drill_hits.push(p);
+                            }
+                        }
+                    }
+                }
+            }
+            if let (Some(ob), Some(db)) = (self.outline_bbox, self.drill_bbox) {
+                let ow = ob.width().max(1) as f64;
+                let oh = ob.height().max(1) as f64;
+                let o_diag = (ow * ow + oh * oh).sqrt();
+                let dw = db.width().max(1) as f64;
+                let dh = db.height().max(1) as f64;
+                let d_diag = (dw * dw + dh * dh).sqrt();
+                if o_diag > 1.0 {
+                    self.bbox_ratio = Some((d_diag / o_diag) as f32);
+                }
+            }
+            return;
+        }
 
         // 1. Lightweight outline contour & bbox extraction (no copper parsing)
         for f in &plan.files {

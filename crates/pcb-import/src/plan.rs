@@ -1,6 +1,7 @@
 //! Staged import planning, parallel `rayon` execution (`import_plan`), and board merging (`merge_board`).
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use pcb_ir::{
     AperFunction, ApertureShape, BBoxNm, Board, BoardProfile, BoardSpecs, ComponentMeta, Contour,
@@ -36,6 +37,8 @@ pub enum ImportError {
     },
     #[error("no importable files found")]
     EmptyInput,
+    #[error("ODB++ error: {0}")]
+    Odb(#[from] crate::odb::OdbError),
 }
 
 pub use pcb_ir::{CoordUnits as Units, CoordinateFormat, FormatOrigin, ZeroSuppression};
@@ -52,6 +55,8 @@ pub enum DetectedFileKind {
     GerberJob,
     NetlistIpc356,
     CompanionParam,
+    OdbLayer,
+    OdbDrill,
     Unknown,
 }
 
@@ -63,6 +68,7 @@ pub enum DetectionSource {
     AllegroG04,
     AllegroNcParam,
     Ipc356Header,
+    OdbMatrix,
     AutoBBox,
     Filename,
     UserOverride,
@@ -251,6 +257,10 @@ pub struct ImportPlan {
     pub advisor_notes: Vec<ImportAdvisorNote>,
     pub files: Vec<StagedFile>,
     pub warnings: Vec<ParseWarning>,
+    /// Opened ODB++ product model when the staged package is an ODB++ job.
+    pub odb_job: Option<Arc<crate::odb::OdbJob>>,
+    /// Selected ODB++ step name (defaults to primary board step in `odb_job.matrix.steps`).
+    pub odb_step: Option<String>,
 }
 
 impl ImportPlan {
@@ -419,6 +429,10 @@ struct ParsedLayerBatch {
 
 /// Execute an approved [`ImportPlan`] in parallel via `rayon` into a unified [`Board`].
 pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
+    if plan.odb_job.is_some() {
+        return crate::odb::import_odb_plan(plan);
+    }
+
     let included: Vec<(usize, &StagedFile)> = plan
         .files
         .iter()
@@ -991,7 +1005,7 @@ fn find_matching_layer_index(existing: &[Layer], incoming: &Layer) -> Option<usi
 /// If a drill/rout layer contains both plated (`PTH`) and non-plated (`NPTH`) primitives,
 /// split it into two independently toggleable layers (`<name> (PTH)` and `<name> (NPTH)`)
 /// so the user can show, hide, and style plated vs. non-plated holes separately.
-fn split_mixed_drill_layer(mut layer: Layer) -> Vec<Layer> {
+pub(crate) fn split_mixed_drill_layer(mut layer: Layer) -> Vec<Layer> {
     let LayerRole::Drill { span, kind, .. } = layer.role else {
         return vec![layer];
     };
@@ -1065,7 +1079,7 @@ fn layer_display_name(relative_path: &str) -> String {
 
 /// Remap all [`SymbolId`]s and [`MetaId`]s inside `layer` from its local parallel parse tables
 /// into the unified [`Board`] tables.
-fn remap_layer_tables(
+pub(crate) fn remap_layer_tables(
     layer: &mut Layer,
     src_interner: &SymbolInterner,
     src_meta: &MetaTable,

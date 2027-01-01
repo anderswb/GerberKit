@@ -17,9 +17,15 @@ use crate::project::{ChangedProjectFile, GkProject, MissingProjectFile, ProjectL
 use super::*;
 
 pub(super) fn is_zip_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+    let lower = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    lower.ends_with(".zip")
+        || lower.ends_with(".tgz")
+        || lower.ends_with(".tar.gz")
+        || lower.ends_with(".tar")
 }
 
 pub(super) fn canonical_key(path: &Path) -> PathBuf {

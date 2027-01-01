@@ -408,3 +408,56 @@ fn pads_offset_drills_pf003_and_auto_align() {
         );
     }
 }
+
+#[test]
+fn local_odb_archives_pass_preflight_without_panics() {
+    let dir = repo_root().join("reference/samples/packages");
+    if !dir.is_dir() {
+        eprintln!("Skipping ODB++ preflight test: reference/samples/packages absent");
+        return;
+    }
+    let mut archives: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+            let name = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            name.contains("odb") && name.ends_with(".zip")
+        })
+        .collect();
+    archives.sort();
+    if archives.is_empty() {
+        eprintln!("Skipping ODB++ preflight test: no *ODB*.zip archives found");
+        return;
+    }
+
+    for archive in &archives {
+        let name = archive
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("<unknown>");
+        let plan = stage_paths(std::slice::from_ref(archive))
+            .unwrap_or_else(|e| panic!("'{name}': stage_paths failed: {e}"));
+        let board =
+            import_plan(&plan).unwrap_or_else(|e| panic!("'{name}': import_plan failed: {e}"));
+        let spatial: Vec<LayerSpatialIndex> = board
+            .layers
+            .par_iter()
+            .map(LayerSpatialIndex::from_layer)
+            .collect();
+        let report = run_preflight(&board, &spatial);
+        let pf003 = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == pcb_drc::PreflightRuleId::PF003DrillRegistrationMismatch)
+            .count();
+        eprintln!(
+            "[ODB++ Pre-Flight] {name}: layers={}, findings={}, pf003={pf003}",
+            board.layers.len(),
+            report.findings.len(),
+        );
+    }
+}

@@ -30,12 +30,24 @@ use advisor::{
     summarize_nc_param, units_label,
 };
 use sources::{
-    collect_dir, collect_zip, extract_drill_layer_pair, is_ignored_name, is_ignored_path, is_zip,
+    collect_dir, collect_zip, extract_drill_layer_pair, has_odb_candidate, is_ignored_name,
+    is_ignored_path, is_tar_archive, is_zip,
 };
 
 pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
     let mut raw_files = Vec::new();
     let mut board_name = String::from("Untitled Board");
+
+    // Fast path: standalone ODB++ `.tgz` / `.tar.gz` / `.tar` archive
+    if paths.len() == 1 && paths[0].is_file() && is_tar_archive(&paths[0]) {
+        let stem = paths[0]
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled Board")
+            .to_owned();
+        let job = crate::odb::OdbJob::open_path(&paths[0])?;
+        return Ok(crate::odb::stage_odb_job(stem, job, 0));
+    }
 
     for path in paths {
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str())
@@ -47,6 +59,9 @@ pub fn stage_paths(paths: &[PathBuf]) -> Result<ImportPlan, ImportError> {
             collect_dir(path, path, &mut raw_files)?;
         } else if is_zip(path) {
             collect_zip(path, &mut raw_files)?;
+        } else if is_tar_archive(path) && path.is_file() {
+            let job = crate::odb::OdbJob::open_path(path)?;
+            return Ok(crate::odb::stage_odb_job(board_name, job, 0));
         } else if path.is_file() {
             if is_ignored_path(path) {
                 continue;
@@ -85,6 +100,37 @@ pub fn stage_raw_files(
         .collect();
     if raw_files.is_empty() {
         return Err(ImportError::EmptyInput);
+    }
+
+    // Pass 0: Auto-detect ODB++ product models (`matrix/matrix` or nested ODB++ archive).
+    // Mixed ODB++ + Gerber archives (e.g. TI dual packages) load the ODB++ model cleanly
+    // without double-importing duplicate loose Gerber files.
+    if has_odb_candidate(&raw_files) {
+        let entries: Vec<(String, Vec<u8>)> = raw_files
+            .iter()
+            .map(|rf| (rf.relative_path.clone(), rf.bytes.clone()))
+            .collect();
+        if let Ok(vfs) = crate::odb::OdbVfs::from_entries(entries)
+            && let Ok(job) = crate::odb::OdbJob::open_vfs(vfs)
+        {
+            let mixed_gerber_count = raw_files
+                .iter()
+                .filter(|rf| {
+                    let kind = classify::detect_file_kind(&rf.relative_path, &rf.bytes);
+                    matches!(
+                        kind,
+                        DetectedFileKind::Gerber
+                            | DetectedFileKind::NcDrill
+                            | DetectedFileKind::NcRout
+                    )
+                })
+                .count();
+            return Ok(crate::odb::stage_odb_job(
+                board_name,
+                job,
+                mixed_gerber_count,
+            ));
+        }
     }
 
     let mut warnings: Vec<ParseWarning> = Vec::new();
@@ -338,6 +384,12 @@ pub fn stage_raw_files(
                 DetectionSource::Filename,
                 Some("EDA companion parameter/log file".into()),
             ),
+            DetectedFileKind::OdbLayer | DetectedFileKind::OdbDrill => (
+                LayerRole::Unknown,
+                FilePolarity::Positive,
+                DetectionSource::OdbMatrix,
+                Some("ODB++ layer".into()),
+            ),
             DetectedFileKind::Unknown => (
                 LayerRole::Unknown,
                 FilePolarity::Positive,
@@ -567,6 +619,8 @@ pub fn stage_raw_files(
         advisor_notes,
         files,
         warnings,
+        odb_job: None,
+        odb_step: None,
     };
     crate::plan::sort_plan_by_stackup(&mut plan);
     crate::plan::refresh_advisor_file_indices(&mut plan);

@@ -1,7 +1,7 @@
 # GerberKit — Codebase Module Map
 
 Quick reference for locating code without scanning the workspace.
-Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-ui/src/config.rs` 53.5 KB, `pcb-ui/src/panels/drc.rs` 51.7 KB, `pcb-drc/src/preflight/checks.rs` 51.0 KB. Near-50 KB watch list: `pcb-ui/src/panels/preflight.rs` 48.5 KB, `pcb-import/src/classify.rs` 48.4 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-ui/src/panels/layers.rs` 47.2 KB, `pcb-ui/src/settings_dialog.rs` 45.4 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
+Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the user before making non-trivial edits and ask if they want to decompose them into submodules while touching them. *(`[SPLIT-ON-TOUCH]` list: `pcb-import/src/odb/symbols.rs` 59.4 KB, `pcb-ui/src/config.rs` 53.5 KB, `pcb-ui/src/panels/drc.rs` 51.7 KB, `pcb-import/src/odb/features.rs` 51.2 KB, `pcb-drc/src/preflight/checks.rs` 51.0 KB. Near-50 KB watch list: `pcb-ui/src/panels/preflight.rs` 48.5 KB, `pcb-import/src/classify.rs` 48.4 KB, `pcb-import/src/plan.rs` 48.0 KB, `pcb-ui/src/panels/layers.rs` 47.2 KB, `pcb-ui/src/settings_dialog.rs` 45.4 KB, `pcb-render/src/mesh.rs` 45.3 KB.)*
 
 ## Quick Index
 | Section | Lines |
@@ -51,10 +51,10 @@ Single source of truth for geometry operations shared by `pcb-ui`, `pcb-render`,
 Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP, and IPC-D-356 into `pcb-ir`. Never touches `wgpu`.
 - `src/lib.rs` (1.2 KB) — Thin re-export facade.
 - `src/lines.rs` (2.1 KB) — Unified line-ending normalizer (`\r\n`, `\n\r`, `\r`, `\n`) with 1-based line tracking.
-- `src/plan.rs` (48.0 KB) — Import staging, `ImportPlan`, provenance, row-linked advisor notes, mixed PTH/NPTH split, primary outline selection.
-- `src/loader/mod.rs` (22.7 KB) — `stage_paths` and `stage_raw_files` multi-pass staging orchestration, parallel (`rayon`) board loading, and single-layer reload.
+- `src/plan.rs` (48.5 KB) — Import staging, `ImportPlan` (incl. `odb_job`/`odb_step`), provenance, row-linked advisor notes, mixed PTH/NPTH split, primary outline selection.
+- `src/loader/mod.rs` (24.9 KB) — `stage_paths` (incl. `.tgz`/`.tar.gz`/`.tar` ODB++) and `stage_raw_files` multi-pass staging orchestration with ODB++ auto-detection, parallel (`rayon`) board loading, and single-layer reload.
 - `src/loader/advisor.rs` (17.4 KB) — `collect_staging_advisor_notes` and companion summary builders (`gbrjob`, `art_param`, `nc_param`, `ipc356`).
-- `src/loader/sources.rs` (4.0 KB) — Directory/ZIP source collection, ignored-file filters, and drill layer-pair extraction.
+- `src/loader/sources.rs` (5.3 KB) — Directory/ZIP/tar source collection, ODB++ candidate sniffing, ignored-file filters, and drill layer-pair extraction.
 - `src/loader/tests.rs` (6.2 KB) — Unit tests for staging, Allegro provenance, and PADS `.rep` detection.
 - `src/classify.rs` (48.4 KB) — Multi-EDA filename & whole-file content classification (KiCad, Altium, Allegro, PADS, Eagle, Mentor, RF) with binary guard.
 - `src/gerber/mod.rs` (24.0 KB) — Gerber RS-274X / RS-274D / X2 / X3 parser orchestration, state, coordinate decoding, `%IF` include files.
@@ -87,13 +87,24 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/ipc356/pass3.rs` (19.6 KB) — Pass-3 finalization (alias resolution, bottom-layer/mask-convention inference, net/bbox construction).
 - `src/ipc356/records.rs` (29.1 KB) — 3-level tolerant record parser (fixed-column → anchor fallback → raw capture).
 - `src/ipc356/tests.rs` (6.8 KB) — Unit tests for IPC-356.
-- `src/odb/mod.rs` (3.5 KB) — ODB++ module facade, `OdbError`, and top-level `OdbJob` metadata container.
+- `src/odb/mod.rs` (18.1 KB) — ODB++ module facade, `OdbError`, and top-level `OdbJob` metadata & layer-parsing entrypoints (incl. user symbols, stroke text/barcodes, `STEP-REPEAT`, components, `eda/data`, `cadnet`, `zones`, and `stackup.xml`).
 - `src/odb/lzw.rs` (12.9 KB) — Pure-Rust Unix `.Z` (LZW `0x1f 0x9d`, 9–16 bit + block-mode clear code 256) decoder.
 - `src/odb/vfs.rs` (18.7 KB) — `OdbVfs` for directories, `.zip` (incl. nested `.tgz`/`.tar.gz`), `.tgz`/`.tar.gz`/`.tar`, root detection (`matrix/matrix`), and transparent `.Z`/`.gz` reads.
 - `src/odb/structured.rs` (5.9 KB) — ODB++ structured text (`KEY=VAL` + `SECTION { ... }`) parser.
 - `src/odb/matrix.rs` (32.5 KB) — `misc/info`, `matrix/matrix` (`LayerRole`/`FilePolarity`/`LayerSpan` resolution), and `steps/<step>/stephdr` (`STEP-REPEAT`) parsers.
+- `src/odb/plan.rs` (35.2 KB) — ODB++ `ImportPlan` staging (`stage_odb_job`, step selection, matrix-ordered rows, `STEP-REPEAT`-aware layer discovery, EDA/zones/stackup provenance) and parallel (`rayon`) `import_odb_plan` board loading (incl. components, `LogicalNetlist`, & per-primitive net `MetaId`s).
+- `src/odb/symbols.rs` (59.4 KB) **`[SPLIT-ON-TOUCH]`** — Appendix A standard symbol parser & lowering (`r`, `s`, `rect`, `oval`, donuts, thermals, stencil shapes, `hole`, `moire`) + pad resize.
+- `src/odb/user_symbols.rs` (9.8 KB) — Recursive `symbols/<name>/features` parser (with cycle & depth guard) lowering into `BlockDef` + `BlockInstance`.
+- `src/odb/text.rs` (40.0 KB) — `fonts/standard` (and custom `fonts/<name>`) stroke font parser with built-in ASCII fallback, `T` text record lowering to `TraceSegment`s, and `B` barcode (`UPC39`/Code 39 + fallback) lowering.
+- `src/odb/step_repeat.rs` (28.5 KB) — Recursive `stephdr` `STEP-REPEAT` array instancing (`X`/`Y`/`DX`/`DY`/`NX`/`NY`/`ANGLE`/`FLIP`/`MIRROR`, cycle guard) for graphic (`BlockDef`/`BlockInstance`) and drill/rout layers.
+- `src/odb/features.rs` (51.2 KB) **`[SPLIT-ON-TOUCH]`** — Graphic `features` parser (`UNITS=`, `$n` `I`/`M` overrides, `@n`/`&n` tables, `L`/`P`/`A`/`S`/`T`/`B` with batched `I`/`H` surfaces, `orient_def` 0–9, user-symbol resolution, and per-feature `f_num` net/pin `MetaId` attachment).
+- `src/odb/profile.rs` (4.0 KB) — Step `profile` (`S` surface `OB`/`OS`/`OC`/`OE`/`SE`) → `BoardProfile` (outer + cutouts).
+- `src/odb/drill.rs` (29.7 KB) — `DRILL`/`ROUT` `tools` + `features` parser → `DrillHit`/`DrillSlot` with `.rout_plated`/`.drill`/`hole`/`tools` plating resolution, mixed PTH/NPTH split, and per-feature `f_num` net/pin `MetaId` attachment.
+- `src/odb/eda.rs` (32.1 KB) — `steps/<step>/eda/data` parser (`HDR`, `LYR`, `@`/`&` + `#@`/`#&`, `NET`, `SNT`, `FID`, `PKG`, `PIN`, outlines `RC`/`CR`/`SQ`/`CT`) and per-layer `f_num` → net/pin binding index.
+- `src/odb/components.rs` (25.9 KB) — `comp_+_top`/`comp_+_bot` `components` parser (`CMP`, `PRP`, `TOP`, BOM) and `LayerRole::Component` emitter (`ComponentMain`/`ComponentOutline`/`ComponentPin` + `ComponentMeta` with `PKG` outlines).
+- `src/odb/netlist.rs` (26.7 KB) — `steps/<step>/netlists/cadnet/netlist` parser, unified `LogicalNetlist` (`NetlistSourceKind::OdbPP`) builder, and optional `steps/<step>/zones` + `matrix/stackup.xml` metadata helpers.
 - `src/corpus.rs` (16.7 KB) — Corpus ground-truth JSON manifest schema & verifier.
-- `examples/corpus_runner.rs` (5.1 KB), `tests/corpus.rs` (2.1 KB), `tests/excellon_parity.rs` (20.4 KB), `tests/gerber_parity.rs` (15.0 KB), `tests/odb_reference.rs` (5.9 KB), `tests/reference_suites.rs` (14.4 KB) — Corpus, synthetic parity, & reference regression tests.
+- `examples/corpus_runner.rs` (5.1 KB), `tests/corpus.rs` (2.1 KB), `tests/excellon_parity.rs` (20.4 KB), `tests/gerber_parity.rs` (15.0 KB), `tests/odb_reference.rs` (15.1 KB), `tests/reference_suites.rs` (14.4 KB) — Corpus, synthetic parity, & reference regression tests.
 
 ## `crates/pcb-drc` — Pre-Flight Audit & DRC
 - `src/lib.rs` (1.7 KB) — Thin re-export facade (preflight, netlist, geometric DRC, rules, presets, waivers).

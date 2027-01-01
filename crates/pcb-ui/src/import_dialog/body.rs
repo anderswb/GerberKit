@@ -47,7 +47,7 @@ impl ImportDialogState {
                                 egui::RichText::new(if hovering_here {
                                     "Release to add files, folders, or archives"
                                 } else {
-                                    "Drop files, folders, or .zip archives here"
+                                    "Drop files, folders, or .zip / .tgz archives here"
                                 })
                                 .size(16.0)
                                 .strong(),
@@ -55,7 +55,7 @@ impl ImportDialogState {
                             ui.add_space(6.0);
                             secondary_label(
                                 ui,
-                                "Gerber (RS-274X / X2) · Excellon / XNC drills & routs · .gbrjob · IPC-D-356 netlists",
+                                "Gerber (RS-274X / X2) · ODB++ (.zip / .tgz / folder) · Excellon / XNC · .gbrjob · IPC-D-356",
                             );
                         });
                     });
@@ -101,6 +101,38 @@ impl ImportDialogState {
             {
                 ui.separator();
                 secondary_label(ui, format!("{cu}-layer stackup detected"));
+            }
+            if let Some(odb_job) = plan.odb_job.clone()
+                && odb_job.matrix.steps.len() > 1
+            {
+                ui.separator();
+                ui.label("Step:");
+                let current_step = plan
+                    .odb_step
+                    .as_deref()
+                    .unwrap_or_else(|| odb_job.matrix.steps[0].name.as_str())
+                    .to_owned();
+                let mut chosen_step: Option<String> = None;
+                egui::ComboBox::from_id_salt("odb_step_selector")
+                    .selected_text(&current_step)
+                    .show_ui(ui, |ui| {
+                        for step in &odb_job.matrix.steps {
+                            if ui
+                                .selectable_label(
+                                    step.name.eq_ignore_ascii_case(&current_step),
+                                    &step.name,
+                                )
+                                .clicked()
+                                && !step.name.eq_ignore_ascii_case(&current_step)
+                            {
+                                chosen_step = Some(step.name.clone());
+                            }
+                        }
+                    });
+                if let Some(new_step) = chosen_step {
+                    pcb_import::odb::set_odb_plan_step(plan, &new_step);
+                    self.preview_cache.clear();
+                }
             }
         });
         ui.add_space(2.0);

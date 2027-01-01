@@ -80,12 +80,19 @@ pub(super) fn choose_smart_mode(
         return ImportMode::Replace;
     };
 
-    let has_folder_or_archive = sources.iter().any(|p| {
-        p.is_dir()
-            || p.extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
-    });
+    let has_folder_or_archive = plan.odb_job.is_some()
+        || sources.iter().any(|p| {
+            let lower = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            p.is_dir()
+                || lower.ends_with(".zip")
+                || lower.ends_with(".tgz")
+                || lower.ends_with(".tar.gz")
+                || lower.ends_with(".tar")
+        });
     let has_gbrjob = plan
         .files
         .iter()
@@ -106,6 +113,8 @@ pub(super) fn choose_smart_mode(
                         | DetectedFileKind::NcDrill
                         | DetectedFileKind::NcRout
                         | DetectedFileKind::PickAndPlace
+                        | DetectedFileKind::OdbLayer
+                        | DetectedFileKind::OdbDrill
                 )
         })
         .count();
@@ -171,6 +180,8 @@ pub(crate) fn file_kind_label(kind: DetectedFileKind) -> &'static str {
         DetectedFileKind::GerberJob => "Job (.gbrjob)",
         DetectedFileKind::NetlistIpc356 => "Netlist (IPC-D-356)",
         DetectedFileKind::CompanionParam => "Param",
+        DetectedFileKind::OdbLayer => "ODB++ Layer",
+        DetectedFileKind::OdbDrill => "ODB++ Drill",
         DetectedFileKind::Unknown => "Unknown",
     }
 }
@@ -183,6 +194,7 @@ pub(crate) fn source_badge(src: DetectionSource) -> &'static str {
         DetectionSource::AllegroG04 => "Allegro G04",
         DetectionSource::AllegroNcParam => "nc_param",
         DetectionSource::Ipc356Header => "IPC-D-356",
+        DetectionSource::OdbMatrix => "ODB++ Matrix",
         DetectionSource::AutoBBox => "Auto-bbox",
         DetectionSource::Filename => "Filename",
         DetectionSource::UserOverride => "Override",
@@ -201,6 +213,8 @@ pub(super) fn auto_link_staged_files(plan: &mut ImportPlan, old_board: &Board) {
                     | DetectedFileKind::NcDrill
                     | DetectedFileKind::NcRout
                     | DetectedFileKind::PickAndPlace
+                    | DetectedFileKind::OdbLayer
+                    | DetectedFileKind::OdbDrill
             )
         })
         .map(|(i, _)| i)

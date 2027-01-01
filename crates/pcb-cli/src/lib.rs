@@ -120,7 +120,7 @@ pub fn load_board(paths: &[PathBuf]) -> Result<Board, CliError> {
     let board = pcb_import::import_plan(&plan)?;
     if board.layers.is_empty() && board.netlist.is_none() {
         return Err(CliError::InvalidArgs(format!(
-            "no Gerber, Excellon, or IPC-D-356 layers could be imported from '{}'",
+            "no Gerber, ODB++, Excellon, or IPC-D-356 layers could be imported from '{}'",
             paths[0].display()
         )));
     }

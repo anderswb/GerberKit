@@ -31,7 +31,7 @@ pub enum Commands {
 /// Arguments for `pcb-cli check <INPUT>...`.
 #[derive(Debug, Clone, Args)]
 pub struct CheckArgs {
-    /// Board directory, `.zip` archive, or individual Gerber/Excellon/IPC-356 file path(s).
+    /// Board directory, `.zip`/`.tgz`/`.tar.gz`/`.tar` archive (Gerber or ODB++), or individual Gerber/Excellon/IPC-356 file path(s).
     #[arg(required = true, num_args = 1.., value_name = "INPUT")]
     pub input: Vec<PathBuf>,
 
@@ -83,11 +83,11 @@ pub struct CheckArgs {
 /// Arguments for `pcb-cli diff <OLD> <NEW>`.
 #[derive(Debug, Clone, Args)]
 pub struct DiffArgs {
-    /// Baseline revision (`Rev A`) directory, `.zip` archive, or file path.
+    /// Baseline revision (`Rev A`) directory, `.zip`/`.tgz`/`.tar.gz`/`.tar` archive (Gerber or ODB++), or file path.
     #[arg(value_name = "OLD")]
     pub old: PathBuf,
 
-    /// Target revision (`Rev B`) directory, `.zip` archive, or file path.
+    /// Target revision (`Rev B`) directory, `.zip`/`.tgz`/`.tar.gz`/`.tar` archive (Gerber or ODB++), or file path.
     #[arg(value_name = "NEW")]
     pub new: PathBuf,
 
@@ -115,7 +115,7 @@ pub struct DiffArgs {
 /// Arguments for `pcb-cli export <INPUT>...`.
 #[derive(Debug, Clone, Args)]
 pub struct ExportArgs {
-    /// Board directory, `.zip` archive, or individual Gerber/Excellon file path(s).
+    /// Board directory, `.zip`/`.tgz`/`.tar.gz`/`.tar` archive (Gerber or ODB++), or individual Gerber/Excellon file path(s).
     #[arg(required = true, num_args = 1.., value_name = "INPUT")]
     pub input: Vec<PathBuf>,
 
