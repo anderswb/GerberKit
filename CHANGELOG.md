@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3]
+
+### Changed
+- **Windows Installer (`packaging/windows/`):** Polished the Inno Setup installer and added branded 100%/150%/200% HiDPI wizard header and sidebar graphics.
+
+### Added
+- **Screenshot Capture Script (`scripts/`):** Added a Linux/WSL headless UI screenshot capture wrapper (`scripts/capture_ui_screenshots.sh`).
+
 ## [0.1.2]
 
 ### Added
