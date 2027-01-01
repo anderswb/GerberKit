@@ -159,7 +159,7 @@ Before ending any phase session:
 
 ### Phase Progress Tracker
 - [x] **Phase 0:** Spec written (`docs/ODB_IMPORTER_SPEC.md`) on branch `feat/odb-importer`
-- [ ] **Phase 1:** Container VFS (`.zip`/`.tgz`/`.tar.gz`/dir + `.Z` LZW), `matrix/matrix`, `stephdr`, `misc/info`
+- [x] **Phase 1:** Container VFS (`.zip`/`.tgz`/`.tar.gz`/dir + `.Z` LZW), `matrix/matrix`, `stephdr`, `misc/info`
 - [ ] **Phase 2:** Standard symbols, `features` (`L`/`P`/`A`/`S`), `profile`, `DRILL`/`ROUT` + `tools`
 - [ ] **Phase 3:** `ImportPlan`, loader, UI/CLI wiring (end-to-end loadable boards)
 - [ ] **Phase 4:** User-defined symbols, stroke text (`T`), barcodes (`B`), `STEP-REPEAT`

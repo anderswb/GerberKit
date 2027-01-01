@@ -87,8 +87,13 @@ Parses Gerber RS-274X/RS-274D/X2/X3, Excellon/XNC, Allegro, PADS, `.gbrjob`, PnP
 - `src/ipc356/pass3.rs` (19.6 KB) — Pass-3 finalization (alias resolution, bottom-layer/mask-convention inference, net/bbox construction).
 - `src/ipc356/records.rs` (29.1 KB) — 3-level tolerant record parser (fixed-column → anchor fallback → raw capture).
 - `src/ipc356/tests.rs` (6.8 KB) — Unit tests for IPC-356.
+- `src/odb/mod.rs` (3.5 KB) — ODB++ module facade, `OdbError`, and top-level `OdbJob` metadata container.
+- `src/odb/lzw.rs` (12.9 KB) — Pure-Rust Unix `.Z` (LZW `0x1f 0x9d`, 9–16 bit + block-mode clear code 256) decoder.
+- `src/odb/vfs.rs` (18.7 KB) — `OdbVfs` for directories, `.zip` (incl. nested `.tgz`/`.tar.gz`), `.tgz`/`.tar.gz`/`.tar`, root detection (`matrix/matrix`), and transparent `.Z`/`.gz` reads.
+- `src/odb/structured.rs` (5.9 KB) — ODB++ structured text (`KEY=VAL` + `SECTION { ... }`) parser.
+- `src/odb/matrix.rs` (32.5 KB) — `misc/info`, `matrix/matrix` (`LayerRole`/`FilePolarity`/`LayerSpan` resolution), and `steps/<step>/stephdr` (`STEP-REPEAT`) parsers.
 - `src/corpus.rs` (16.7 KB) — Corpus ground-truth JSON manifest schema & verifier.
-- `examples/corpus_runner.rs` (5.1 KB), `tests/corpus.rs` (2.1 KB), `tests/excellon_parity.rs` (20.4 KB), `tests/gerber_parity.rs` (15.0 KB), `tests/reference_suites.rs` (14.4 KB) — Corpus, synthetic parity, & reference regression tests.
+- `examples/corpus_runner.rs` (5.1 KB), `tests/corpus.rs` (2.1 KB), `tests/excellon_parity.rs` (20.4 KB), `tests/gerber_parity.rs` (15.0 KB), `tests/odb_reference.rs` (5.9 KB), `tests/reference_suites.rs` (14.4 KB) — Corpus, synthetic parity, & reference regression tests.
 
 ## `crates/pcb-drc` — Pre-Flight Audit & DRC
 - `src/lib.rs` (1.7 KB) — Thin re-export facade (preflight, netlist, geometric DRC, rules, presets, waivers).
@@ -256,6 +261,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `REFERENCE.md` — User-facing reference for `pcb-cli`, `config.toml` & Portable Mode, DRC presets & `pcb-drc-waivers.toml`, and `.gkproj` files.
 - `GUI_STYLE_GUIDE.md` — Authoritative desktop UI visual hierarchy, typography, spacing, & palette.
 - `CODEBASE_MAP.md` — Workspace crate and module index (this file).
+- `ODB_IMPORTER_SPEC.md` — Phased ODB++ importer specification and progress tracker.
 - `RELEASING.md` — Release artifacts, GitHub Actions `.github/workflows/release.yml` workflow, Draft release flow, & `site/` deployment.
 - `SAMPLE_PACKAGES.md` / `SAMPLE_SOURCES.md` — Local sample archive indexes.
 - `agent-notes/` — On-demand subsystem engineering invariants (`import-and-formats.md`, `ipc356-and-drc.md`, `geometry-and-render.md`, `ui-and-egui.md`).

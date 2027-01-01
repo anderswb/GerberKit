@@ -18,6 +18,7 @@ pub mod gerber_macro;
 pub mod ipc356;
 pub mod lines;
 pub mod loader;
+pub mod odb;
 pub mod plan;
 pub mod pnp;
 pub mod profile;

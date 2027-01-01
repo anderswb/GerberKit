@@ -47,6 +47,8 @@ lyon_tessellation = "1"
 
 # Import & I/O
 clap = { version = "4", features = ["derive"] }
+flate2 = "1"
+tar = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 directories = "6"
 rfd = "0.18"
