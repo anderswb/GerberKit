@@ -12,9 +12,10 @@ Files marked **`[SPLIT-ON-TOUCH]`** exceed 50 KB — per `AGENTS.md`, remind the
 | `pcb-drc` | L91-L120 |
 | `pcb-diff` | L121-L129 |
 | `pcb-render` | L130-L156 |
-| `pcb-ui` | L157-L235 |
-| `pcb-cli` | L236-L246 |
-| `docs/` | L247-L256 |
+| `pcb-update` | L157-L168 |
+| `pcb-ui` | L169-L248 |
+| `pcb-cli` | L249-L260 |
+| `docs/` | L261-L271 |
 
 ---
 
@@ -172,11 +173,23 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/pipeline/diff_pass.rs` (37.1 KB) — Overlay & A/B Blink GPU diff pass.
 - `tests/golden_render.rs` (38.6 KB), `tests/diff_render.rs` (11.8 KB) — Ucamco golden PNG & multi-adapter GPU pipeline tests.
 
+## `crates/pcb-update` — Shared Version Check, SHA-256 & Self-Update Core
+UI-free workspace crate shared by `pcb-ui` and `pcb-cli` (`ureq` + `rustls`, pure-Rust SHA-256, zero `wgpu`/`egui`).
+- `src/lib.rs` (1.1 KB) — Thin re-export facade.
+- `src/error.rs` (1.9 KB) — `UpdateError` unified error enum.
+- `src/version.rs` (3.1 KB) — `ReleaseVersion` (`major.minor.patch`) `vX.Y.Z` parser and `Ord`.
+- `src/config.rs` (4.5 KB) — `UpdatesConfig`, 24-hour startup throttle, and post-upgrade cache invalidation.
+- `src/sha256.rs` (7.4 KB) — Pure-Rust FIPS 180-4 streaming `Sha256`, `hash_bytes`, `hash_file`, and `SHA256SUMS.txt` verifier.
+- `src/install.rs` (9.3 KB) — Runtime `InstallKind` detection and asset filename mapping across all 11 release packages.
+- `src/github.rs` (4.2 KB) — GitHub Releases API client (`releases/latest`, draft/prerelease filtering, short timeouts).
+- `src/download.rs` (4.2 KB) — 64 KiB streaming download with progress callback, cooperative cancel flag, and `SHA256SUMS.txt` verification.
+- `src/apply.rs` (14.4 KB) — Platform-safe extraction (`.zip`/`.tar.gz`), Windows Installer/Portable `.old` swap + rollback, Unix atomic swap, and startup `.old` cleanup.
+
 ## `crates/pcb-ui` — Native `egui` Desktop Application (`gerberkit`)
 - `build.rs` (0.6 KB) — Windows executable icon resource embedding.
 - `src/main.rs` (8.9 KB) — Entry point, CLI `--capture-ui` & positional startup path parsing (`.gkproj`/CAM files, macOS `-psn_*` filter), panic hook, `eframe` bootstrap.
 - `src/config.rs` (53.5 KB) **`[SPLIT-ON-TOUCH]`** — `UserConfig`, `config.toml` persistence, portable mode (`portable` marker / `GERBERKIT_DATA_DIR` / AppImage / `.app`), `DisplayUnit` (`Mm`/`Mil`/`Inch`), theme & `CanvasBgPreset::AutoTheme`, `LoadLayerPreset`, `SessionsConfig`, `DrcConfig`, session-based `recent_sessions`, layer palette, keybindings.
-- `src/hash.rs` (9.6 KB) — Pure-Rust FIPS 180-4 streaming SHA-256 hasher (`hash_file`, `session_key_for_sources`).
+- `src/hash.rs` (2.3 KB) — Re-exports `pcb_update::sha256` (`Sha256`, `hash_file`) plus deterministic `session_key_for_sources`.
 - `src/session.rs` (8.1 KB) — Auto-save session state, deterministic session path helper, safe deletion guard, and `PendingBoardAction`.
 - `src/netlist_worker.rs` (8.9 KB) — Background `rayon` worker for physical netlist extraction & physical-vs-logical verification.
 - `src/project.rs` (37.5 KB) — Native `.gkproj` TOML project save/load, `[board_profile]`, `[diff]` session persistence, DRC rules/preset & waiver persistence, & relative path resolution.
@@ -233,6 +246,7 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 - `src/app/export_ops.rs` (16.7 KB) — Background PNG/SVG export worker dispatch, progress pill, and Export modal integration.
 - `src/app/sample_board.rs` (2.9 KB) — Built-in synthetic 2-layer demo board for Welcome / Empty workspace quick start.
 - `src/app/toolbar.rs` (9.0 KB) — Compact top action toolbar (`View → Toolbar`), board W×H display, `Compare` button, Realistic finish selector.
+- `src/app/update_ops.rs` (16.5 KB) — Background version check, streaming download/verify worker, `PendingBoardAction::ApplyUpdate` handoff, and right-aligned Menu Bar update pill.
 - `src/app/status_bar.rs` (18.5 KB) — Bottom status bar (origin datum selector, coordinates, `mm`/`mil`/`in` units, input mode, render mode, zoom, Pre-Flight & DRC pills, optional debug FPS).
 - `src/app/menu.rs` (31.9 KB) — Classic top `MenuBar` (`File | Edit | View | Layers | Tools | Help`) with right-aligned shortcuts.
 - `src/app/import.rs` (28.4 KB) — Background board/netlist import worker wiring & drag-and-drop handling.
@@ -259,16 +273,18 @@ Single-pass reverse-order `Stencil8` renderer, Realistic 2D Preview, Diff GPU ov
 ## `crates/pcb-cli` — Headless CI/CD CLI (`pcb-cli`)
 - `src/main.rs` (0.4 KB) — CLI binary entry point.
 - `src/lib.rs` (4.6 KB) — Public CLI runner entrypoints & exit-code mapping.
-- `src/cli.rs` (6.3 KB) — `clap` argument parser (`check`, `diff`, `export` subcommands & output flags).
+- `src/cli.rs` (6.8 KB) — `clap` argument parser (`check`, `diff`, `export`, `update` subcommands & output flags).
 - `src/check.rs` (8.6 KB) — Headless DRC check runner (`pcb-drc`, presets, `pcb-drc-waivers.toml`, deterministic exit codes).
 - `src/diff.rs` (4.4 KB) — Headless revision diff runner (`pcb-diff`).
 - `src/export.rs` (8.4 KB) — Headless PNG/SVG board export (`pcb-render`).
+- `src/update.rs` (4.5 KB) — Opt-in `pcb-cli update [--check] [--yes]` self-updater (`pcb-update`).
 - `src/thumbnails.rs` (13.0 KB) — Cropped headless PNG violation & diff thumbnail generator.
 - `src/format/mod.rs` (1.7 KB), `csv.rs` (6.6 KB), `markdown.rs` (13.4 KB), `sarif.rs` (27.2 KB) — Deterministic JSON, SARIF, CSV, & Markdown PR summary formatters.
 - `tests/cli_e2e.rs` (19.1 KB) — End-to-end CLI integration tests.
 
 ## `docs/` — Living Documentation & Guides
 - `ARCHITECTURE.md` — High-level crate architecture, coordinate/geometry/polarity invariants, and `wgpu` rendering design.
+- `AUTO_UPDATE_SPEC.md` — Auto-update & version check architecture specification (`pcb-update`, `pcb-ui`, `pcb-cli`).
 - `REFERENCE.md` — User-facing reference for `pcb-cli`, `config.toml` & Portable Mode, DRC presets & `pcb-drc-waivers.toml`, and `.gkproj` files.
 - `GUI_STYLE_GUIDE.md` — Authoritative desktop UI visual hierarchy, typography, spacing, & palette.
 - `CODEBASE_MAP.md` — Workspace crate and module index (this file).

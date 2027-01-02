@@ -367,6 +367,7 @@ pub fn show_settings_dialog(
                         match state.category {
                             SettingsCategory::General => {
                                 config.show_welcome_on_startup = true;
+                                config.updates.check_on_startup = true;
                                 config.units = UnitsConfig::default();
                                 config.viewport.magnetic_snap =
                                     ViewportConfig::default().magnetic_snap;
@@ -459,6 +460,7 @@ pub fn show_settings_dialog(
                             show_general_tab(
                                 ui,
                                 &mut config.show_welcome_on_startup,
+                                &mut config.updates.check_on_startup,
                                 &mut config.units,
                                 &mut config.viewport,
                             );
@@ -583,6 +585,7 @@ fn settings_card(ui: &mut egui::Ui, title: &str, add_contents: impl FnOnce(&mut 
 fn show_general_tab(
     ui: &mut egui::Ui,
     show_welcome_on_startup: &mut bool,
+    check_updates_on_startup: &mut bool,
     units: &mut UnitsConfig,
     vp: &mut ViewportConfig,
 ) {
@@ -593,6 +596,7 @@ fn show_general_tab(
             show_welcome_on_startup,
             "Show Welcome & Disclaimer screen on startup",
         );
+        ui.checkbox(check_updates_on_startup, "Check for updates on startup");
     });
 
     settings_card(ui, "Units & Precision", |ui| {

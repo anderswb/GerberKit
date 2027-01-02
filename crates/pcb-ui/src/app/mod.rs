@@ -14,6 +14,7 @@ mod sample_board;
 mod shortcuts;
 mod status_bar;
 mod toolbar;
+mod update_ops;
 mod viewport;
 
 use std::collections::{HashMap, HashSet};
@@ -258,6 +259,9 @@ pub struct GerberKitApp {
     pub(crate) profile_override_none: bool,
     pub(crate) input_mode: InputMode,
     pub(crate) outline_tool: crate::outline_tool::OutlineToolState,
+
+    // Background version check & self-update state
+    update: update_ops::UpdateState,
 }
 
 impl GerberKitApp {
@@ -265,13 +269,16 @@ impl GerberKitApp {
         let gpu_info = init_gpu_resource(cc);
         let (mut config, config_warning) = UserConfig::load();
         config.prune_recent_sessions_on_startup();
-        Self::new_with_config(
+        let mut app = Self::new_with_config(
             &cc.egui_ctx,
             gpu_info,
             config,
             config_warning,
             initial_paths,
-        )
+            false,
+        );
+        app.init_startup_update_check(&cc.egui_ctx);
+        app
     }
 
     pub(crate) fn new_headless(
@@ -279,7 +286,7 @@ impl GerberKitApp {
         gpu_info: Option<wgpu::AdapterInfo>,
         config: UserConfig,
     ) -> Self {
-        Self::new_with_config(ctx, gpu_info, config, None, Vec::new())
+        Self::new_with_config(ctx, gpu_info, config, None, Vec::new(), true)
     }
 
     fn new_with_config(
@@ -288,6 +295,7 @@ impl GerberKitApp {
         config: UserConfig,
         config_warning: Option<ParseWarning>,
         initial_paths: Vec<PathBuf>,
+        is_headless: bool,
     ) -> Self {
         egui_extras::install_image_loaders(ctx);
         ctx.all_styles_mut(|style| {
@@ -438,6 +446,7 @@ impl GerberKitApp {
             profile_override_none: false,
             input_mode: InputMode::Normal,
             outline_tool: crate::outline_tool::OutlineToolState::default(),
+            update: update_ops::UpdateState::new(is_headless),
         }
     }
 

@@ -22,6 +22,7 @@ pub(super) enum PendingBoardAction {
     OpenProject(PathBuf),
     OpenRecent(PathBuf),
     ImportFresh(Vec<PathBuf>),
+    ApplyUpdate,
 }
 
 /// Result sent back by the background auto-save writer thread.

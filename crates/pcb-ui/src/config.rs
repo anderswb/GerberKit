@@ -819,6 +819,8 @@ pub struct UserConfig {
     pub sessions: SessionsConfig,
     #[serde(default)]
     pub drc: DrcConfig,
+    #[serde(default)]
+    pub updates: pcb_update::UpdatesConfig,
     pub recent_sessions: Vec<RecentSession>,
 }
 
@@ -837,6 +839,7 @@ impl Default for UserConfig {
             netlist: NetlistConfig::default(),
             sessions: SessionsConfig::default(),
             drc: DrcConfig::default(),
+            updates: pcb_update::UpdatesConfig::default(),
             recent_sessions: Vec::new(),
         }
     }

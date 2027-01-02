@@ -26,6 +26,8 @@ pub enum Commands {
     Diff(DiffArgs),
     /// Export a board package headlessly to PNG (`wgpu`) or 1:1 physical-scale SVG.
     Export(ExportArgs),
+    /// Check for or install a newer GerberKit `pcb-cli` release from GitHub Releases.
+    Update(UpdateArgs),
 }
 
 /// Arguments for `pcb-cli check <INPUT>...`.
@@ -150,6 +152,18 @@ pub struct ExportArgs {
     /// Override the board profile from a `.gkproj` file's `[board_profile]` section.
     #[arg(long, value_name = "PATH")]
     pub profile_from: Option<PathBuf>,
+}
+
+/// Arguments for `pcb-cli update [--check] [--yes]`.
+#[derive(Debug, Clone, Args)]
+pub struct UpdateArgs {
+    /// Check whether a newer release is available without downloading or modifying the binary.
+    #[arg(long)]
+    pub check: bool,
+
+    /// Skip the interactive confirmation prompt and install the update immediately.
+    #[arg(short = 'y', long)]
+    pub yes: bool,
 }
 
 /// Report format for `pcb-cli check`.

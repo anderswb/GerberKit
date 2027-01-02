@@ -24,6 +24,7 @@ pcb-diff.workspace = true
 pcb-drc.workspace = true
 pcb-import.workspace = true
 pcb-render.workspace = true
+pcb-update.workspace = true
 lyon_tessellation.workspace = true
 rayon.workspace = true
 directories.workspace = true

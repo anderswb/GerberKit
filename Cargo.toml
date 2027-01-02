@@ -7,6 +7,7 @@ members = [
     "crates/pcb-drc",
     "crates/pcb-import",
     "crates/pcb-render",
+    "crates/pcb-update",
     "crates/pcb-ui",
     "crates/pcb-cli",
 ]
@@ -29,6 +30,7 @@ pcb-diff = { path = "crates/pcb-diff" }
 pcb-drc = { path = "crates/pcb-drc" }
 pcb-import = { path = "crates/pcb-import" }
 pcb-render = { path = "crates/pcb-render" }
+pcb-update = { path = "crates/pcb-update" }
 
 # Core data & parallelism
 smallvec = { version = "1", features = ["serde"] }
@@ -52,6 +54,8 @@ tar = "0.4"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 directories = "6"
 rfd = "0.18"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 
 # GPU rendering & UI
 wgpu = "30"

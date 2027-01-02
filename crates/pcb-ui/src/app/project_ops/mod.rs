@@ -109,6 +109,7 @@ impl GerberKitApp {
                 self.open_project_from_path(path, ctx.clone());
             }
             PendingBoardAction::ImportFresh(paths) => self.stage_import_paths(&paths),
+            PendingBoardAction::ApplyUpdate => self.apply_ready_update(ctx),
         }
     }
 
@@ -170,7 +171,12 @@ impl GerberKitApp {
                     }
                 }
                 Err(err) => {
-                    self.session.pending_unsaved_action = None;
+                    if matches!(
+                        self.session.pending_unsaved_action.take(),
+                        Some(PendingBoardAction::ApplyUpdate)
+                    ) {
+                        self.cancel_pending_apply_update();
+                    }
                     self.show_toast(err);
                 }
             }
@@ -182,7 +188,10 @@ impl GerberKitApp {
                 self.execute_board_action(action, ctx);
             }
         } else if choice_cancel || modal.should_close() {
-            self.session.pending_unsaved_action = None;
+            let cancelled = self.session.pending_unsaved_action.take();
+            if matches!(cancelled, Some(PendingBoardAction::ApplyUpdate)) {
+                self.cancel_pending_apply_update();
+            }
         }
     }
 

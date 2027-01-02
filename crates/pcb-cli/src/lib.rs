@@ -10,6 +10,7 @@ pub mod diff;
 pub mod export;
 pub mod format;
 pub mod thumbnails;
+pub mod update;
 
 use std::fs;
 use std::io::{self, Write};
@@ -24,11 +25,12 @@ use thiserror::Error;
 pub use check::{CheckSummaryReport, CheckTotals, NetlistSummary, execute_check, run_check};
 pub use cli::{
     CheckArgs, CheckFormat, Cli, Commands, DiffArgs, DiffFormat, ExportArgs, ExportBg,
-    ExportFormat, ExportMode, ExportSide, FailOn,
+    ExportFormat, ExportMode, ExportSide, FailOn, UpdateArgs,
 };
 pub use diff::{DiffSummaryReport, execute_diff, run_diff};
 pub use export::run_export;
 pub use thumbnails::ThumbnailArtifact;
+pub use update::run_update;
 
 /// Exit code `0`: check passed (or diff/export completed without threshold failure).
 pub const EXIT_PASS: u8 = 0;
@@ -54,6 +56,8 @@ pub enum CliError {
     Drc(#[from] pcb_drc::DrcError),
     #[error("headless render error: {0}")]
     Render(#[from] pcb_render::HeadlessRenderError),
+    #[error("update error: {0}")]
+    Update(#[from] pcb_update::UpdateError),
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
     #[error("JSON serialization error: {0}")]
@@ -89,6 +93,7 @@ where
         Commands::Check(check_args) => run_check(check_args),
         Commands::Diff(diff_args) => run_diff(diff_args),
         Commands::Export(export_args) => run_export(export_args),
+        Commands::Update(update_args) => run_update(update_args),
     };
 
     match result {

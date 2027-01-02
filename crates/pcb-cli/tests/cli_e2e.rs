@@ -716,3 +716,30 @@ outer = [
     );
     assert!(override_json["totals"]["active_errors"].as_u64().unwrap() > 0);
 }
+
+#[test]
+fn cli_update_subcommand_help_and_flags_are_offline_safe() {
+    let top_help = run_pcb_cli(&["--help"]);
+    assert_eq!(top_help.status.code(), Some(0));
+    let top_str = String::from_utf8_lossy(&top_help.stdout);
+    assert!(
+        top_str.contains("update"),
+        "expected 'update' subcommand in --help:\n{top_str}"
+    );
+
+    let update_help = run_pcb_cli(&["update", "--help"]);
+    assert_eq!(update_help.status.code(), Some(0));
+    let help_str = String::from_utf8_lossy(&update_help.stdout);
+    assert!(
+        help_str.contains("--check"),
+        "expected --check in `pcb-cli update --help`:\n{help_str}"
+    );
+    assert!(
+        help_str.contains("--yes") && help_str.contains("-y"),
+        "expected -y/--yes in `pcb-cli update --help`:\n{help_str}"
+    );
+
+    // Invalid flag must fail deterministically with exit code 2 without network access
+    let bad = run_pcb_cli(&["update", "--definitely-invalid-flag"]);
+    assert_eq!(bad.status.code(), Some(2));
+}

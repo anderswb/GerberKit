@@ -287,6 +287,8 @@ fn main() -> eframe::Result {
         return Ok(());
     }
 
+    pcb_update::cleanup_old_executables();
+
     install_panic_hook();
 
     tracing_subscriber::fmt()

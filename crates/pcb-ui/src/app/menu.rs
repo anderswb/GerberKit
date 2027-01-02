@@ -926,6 +926,18 @@ impl GerberKitApp {
                     ui.close();
                     self.welcome_modal_open = true;
                 }
+                if menu_icon_button_enabled(
+                    ui,
+                    !self.update.is_busy(),
+                    Icon::RefreshCw,
+                    "Check for Updates",
+                    "",
+                )
+                .clicked()
+                {
+                    ui.close();
+                    self.start_update_check(true, ctx);
+                }
                 if menu_icon_button(ui, Icon::Info, "About GerberKit", "").clicked() {
                     ui.close();
                     self.about_modal_open = true;
@@ -933,6 +945,9 @@ impl GerberKitApp {
             });
             self.menu_button_rects
                 .insert("Help", help_menu_resp.response.rect);
+
+            // Right-aligned non-intrusive update pill (`docs/AUTO_UPDATE_SPEC.md` §6.1–6.2)
+            self.show_menu_bar_update_pill(ui, ctx);
         });
     }
 }
