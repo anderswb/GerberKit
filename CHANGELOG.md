@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+- **ODB++ Importer (`pcb-import`, `pcb-ui`, `pcb-cli`):** Native support for ODB++ directories and archives (`.zip`, `.tgz`, `.tar.gz`, `.tar`, and Unix `.Z` LZW-compressed files), including `matrix`/`stephdr` parsing, Appendix A standard & recursive user symbols, stroke text and Code 39 barcodes, recursive `STEP-REPEAT` arrays, drill/rout layers with mixed PTH/NPTH splitting, step board profiles, components & package outlines, `eda/data` per-feature net/pin bindings, `cadnet` netlists, zones, and `stackup.xml`.
+- **Automatic Version Check & Auto-Updater (`pcb-update`, `pcb-ui`, `pcb-cli`):** Silent background startup check against GitHub Releases (throttled to once per 24 hours, configurable in `Settings → General`, manual `Help → Check for Updates`) with a non-intrusive top-right Menu Bar notice, inline download/progress, strict `SHA256SUMS.txt` verification, safe per-platform apply (Windows Inno Setup installer, portable & AppImage self-replace preserving `data/` and `portable`, browser fallback for `.deb`/`.rpm`), unsaved `.gkproj` guard, and an opt-in `pcb-cli update [--check] [--yes]` subcommand.
+
+### Fixed
+- **Reference-Audit Tooling (`pcb-import`, `pcb-drc`):** Resolved 7 edge-case bugs uncovered during reference-suite auditing.
+- **Linux CI GPU Tests (`.github/workflows/`):** Serialized `pcb-render` GPU tests on Linux Mesa lavapipe runners to prevent flaky concurrent failures.
+
+### Changed
+- **Website (`site/`):** Added SEO metadata, JSON-LD `SoftwareApplication` schema, `sitemap.xml`, and PNG `og:image`.
+
 ## [0.1.3]
 
 ### Changed

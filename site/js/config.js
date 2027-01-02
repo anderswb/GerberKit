@@ -10,7 +10,7 @@ window.GERBERKIT_CONFIG = {
   githubRepo: "GerberKit",
 
   // Bump on each release (used as static fallback when offline or on file://).
-  version: "0.1.3",
+  version: "0.2.0",
 
   // Default branch for repository file links (CHANGELOG.md, LICENSE, README.md).
   defaultBranch: "main",
