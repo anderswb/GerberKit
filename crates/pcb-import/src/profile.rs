@@ -15,11 +15,19 @@ use pcb_ir::{
 const PROFILE_SNAP_TOL_NM: i64 = 5_000;
 /// Fallback snap tolerance (`50 µm`) when rounding between metric/imperial leaves tiny gaps.
 const PROFILE_FALLBACK_SNAP_TOL_NM: i64 = 50_000;
+/// Upper bound on stroke-width-aware fallback snap tolerance (`350 µm`) on dedicated
+/// `Outline` layers when coarse board-outline strokes leave small endpoint gaps.
+const PROFILE_MAX_STROKE_SNAP_TOL_NM: i64 = 350_000;
 /// Minimum enclosed area (`1 mm²` in `2*area` units = `2 * 10^12 nm²`) so stray vector text
 /// letters like `'o'` or `'O'` on an outline layer are never mistaken for the board profile.
 const MIN_OUTER_AREA2_NM2: i128 = 2_000_000_000_000;
 /// Minimum enclosed area for an internal cutout (`0.25 mm²` in `2*area` units).
 const MIN_CUTOUT_AREA2_NM2: i128 = 500_000_000_000;
+/// Minimum fraction of board content bbox area that a `Guessed` profile must cover so
+/// tiny/degenerate loops on non-outline layers never become sliver profiles.
+const MIN_GUESSED_CONTENT_AREA_RATIO: f64 = 0.15;
+/// Minimum fraction of board content bbox width/height that a `Guessed` profile must span.
+const MIN_GUESSED_CONTENT_SPAN_RATIO: f64 = 0.25;
 /// Cap on content sample points for fast sub-millisecond scoring on large boards.
 const MAX_CONTENT_SAMPLES: usize = 2_000;
 
@@ -28,6 +36,7 @@ const MAX_CONTENT_SAMPLES: usize = 2_000;
 struct BoardContentSamples {
     copper_samples: Vec<PointNm>,
     drill_samples: Vec<PointNm>,
+    content_bbox: Option<BBoxNm>,
 }
 
 impl BoardContentSamples {
@@ -61,9 +70,18 @@ impl BoardContentSamples {
             }
         }
 
+        let mut content_bbox: Option<BBoxNm> = None;
+        for &pt in raw_copper.iter().chain(raw_drills.iter()) {
+            content_bbox = Some(match content_bbox {
+                Some(bb) => bb.expand_point(pt),
+                None => BBoxNm::from_point(pt),
+            });
+        }
+
         Self {
             copper_samples: downsample_points(raw_copper, MAX_CONTENT_SAMPLES),
             drill_samples: downsample_points(raw_drills, MAX_CONTENT_SAMPLES),
+            content_bbox,
         }
     }
 
@@ -192,7 +210,7 @@ pub fn reconstruct_board_profile_for_board(
     ];
 
     for (matches_role, include_regions) in buckets {
-        let mut best_guess: Option<(ScoredLoop, Vec<Contour>, &Layer)> = None;
+        let mut best_guess: Option<(ScoredLoop, &Layer)> = None;
 
         for layer in &board.layers {
             if !matches_role(layer.role) {
@@ -200,24 +218,26 @@ pub fn reconstruct_board_profile_for_board(
             }
             let extracted = extract_loops_with_fallback(layer, include_regions);
             let scored = score_candidate_loops(extracted.closed, Some(&content));
-            let Some((best_idx, best_loop)) = select_best_guessed_loop(&scored) else {
+            let Some(best_loop) = select_best_guessed_loop(&scored, &content) else {
                 continue;
             };
 
             let replace = match &best_guess {
                 None => true,
-                Some((prev, _, _)) => is_better_outer(best_loop, prev),
+                Some((prev, _)) => is_better_outer(best_loop, prev),
             };
             if replace {
-                let cutouts = collect_internal_cutouts(&scored, best_idx, Some(&content));
-                best_guess = Some((best_loop.clone(), cutouts, layer));
+                best_guess = Some((best_loop.clone(), layer));
             }
         }
 
-        if let Some((best_loop, cutouts, layer)) = best_guess {
+        if let Some((best_loop, layer)) = best_guess {
+            // Never promote interior closed shapes (vector text letters, component boxes,
+            // copper pours) on non-outline layers into board cutouts; only dedicated
+            // `LayerRole::Cutout` layers may contribute cutouts to a guessed profile.
             let mut profile = BoardProfile {
                 outer: best_loop.contour,
-                cutouts,
+                cutouts: Vec::new(),
                 is_closed: true,
                 source: ProfileSource::Guessed {
                     layer_name: layer.name.clone(),
@@ -248,51 +268,102 @@ fn reconstruct_from_outline_layer(
     content: Option<&BoardContentSamples>,
     warnings: &mut Vec<ParseWarning>,
 ) -> Option<BoardProfile> {
-    let extracted = extract_loops_with_fallback(outline_layer, true);
-
-    if extracted.closed.is_empty() {
-        if extracted.open_chains > 0 {
-            warnings.push(ParseWarning {
-                file: outline_layer.source_filename.clone(),
-                line: None,
-                severity: WarningSeverity::Warning,
-                category: WarningCategory::ProfileGap,
-                message: format!(
-                    "Board outline has {} unclosed chain(s); no closed board profile found",
-                    extracted.open_chains
-                ),
-                location_nm: extracted.first_open_endpoint,
-            });
-        }
-        return None;
+    let mut tolerances = Vec::with_capacity(3);
+    tolerances.push(PROFILE_SNAP_TOL_NM);
+    tolerances.push(PROFILE_FALLBACK_SNAP_TOL_NM);
+    if let Some(stroke_tol_nm) = outline_stroke_snap_tol_nm(outline_layer) {
+        tolerances.push(stroke_tol_nm);
     }
 
-    let scored = score_candidate_loops(extracted.closed, content);
-    let (best_idx, best_loop) = select_best_outer_loop(&scored, content)?;
-    let cutouts = collect_internal_cutouts(&scored, best_idx, content);
+    let mut primary_open: Option<(usize, Option<PointNm>)> = None;
+    for (idx, tol_nm) in tolerances.into_iter().enumerate() {
+        let extracted = extract_closed_loops_from_layer(outline_layer, tol_nm, true);
+        if idx == 0 && extracted.open_chains > 0 {
+            primary_open = Some((extracted.open_chains, extracted.first_open_endpoint));
+        }
+        if extracted.closed.is_empty() {
+            continue;
+        }
+        let open_chains = extracted.open_chains;
+        let scored = score_candidate_loops(extracted.closed, content);
+        if let Some((best_idx, best_loop)) = select_best_outer_loop(&scored, content) {
+            let cutouts = collect_internal_cutouts(&scored, best_idx, content);
+            if open_chains > 0 {
+                warnings.push(ParseWarning {
+                    file: outline_layer.source_filename.clone(),
+                    line: None,
+                    severity: WarningSeverity::Info,
+                    category: WarningCategory::ProfileGap,
+                    message: format!(
+                        "Reconstructed closed board outline; ignored {open_chains} non-closed stroke chain(s) on outline layer"
+                    ),
+                    location_nm: None,
+                });
+            }
 
-    if extracted.open_chains > 0 {
+            return Some(BoardProfile {
+                outer: best_loop.contour.clone(),
+                cutouts,
+                is_closed: true,
+                source: ProfileSource::Auto {
+                    layer_name: Some(outline_layer.name.clone()),
+                },
+            });
+        }
+    }
+
+    if let Some((open_chains, first_open_endpoint)) = primary_open {
         warnings.push(ParseWarning {
             file: outline_layer.source_filename.clone(),
             line: None,
-            severity: WarningSeverity::Info,
+            severity: WarningSeverity::Warning,
             category: WarningCategory::ProfileGap,
             message: format!(
-                "Reconstructed closed board outline; ignored {} non-closed stroke chain(s) on outline layer",
-                extracted.open_chains
+                "Board outline has {open_chains} unclosed chain(s); no closed board profile found"
             ),
-            location_nm: None,
+            location_nm: first_open_endpoint,
         });
     }
+    None
+}
 
-    Some(BoardProfile {
-        outer: best_loop.contour.clone(),
-        cutouts,
-        is_closed: true,
-        source: ProfileSource::Auto {
-            layer_name: Some(outline_layer.name.clone()),
-        },
-    })
+fn outline_stroke_snap_tol_nm(layer: &Layer) -> Option<i64> {
+    let max_stroke_nm = collect_max_stroke_width_nm(&layer.primitives, layer, 0);
+    if max_stroke_nm <= 0 {
+        return None;
+    }
+    let tol_nm = ((i128::from(max_stroke_nm) * 3) / 2)
+        .min(i128::from(PROFILE_MAX_STROKE_SNAP_TOL_NM)) as i64;
+    (tol_nm > PROFILE_FALLBACK_SNAP_TOL_NM).then_some(tol_nm)
+}
+
+fn collect_max_stroke_width_nm(primitives: &[Primitive], layer: &Layer, depth: u8) -> i64 {
+    if depth >= 8 {
+        return 0;
+    }
+    let mut max_w = 0_i64;
+    for prim in primitives {
+        if prim.polarity != Polarity::Dark {
+            continue;
+        }
+        match &prim.kind {
+            PrimitiveKind::TraceSegment { width_nm, .. }
+            | PrimitiveKind::TraceArc { width_nm, .. } => {
+                max_w = max_w.max(*width_nm);
+            }
+            PrimitiveKind::BlockInstance { block_id, .. } => {
+                if let Some(block) = layer.blocks.get(block_id.0 as usize) {
+                    max_w = max_w.max(collect_max_stroke_width_nm(
+                        &block.primitives,
+                        layer,
+                        depth + 1,
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+    max_w
 }
 
 fn extract_loops_with_fallback(layer: &Layer, include_regions: bool) -> ExtractedLoops {
@@ -452,17 +523,36 @@ fn select_best_outer_loop<'a>(
         .max_by(|(_, a), (_, b)| compare_outer_preference(a, b))
 }
 
-fn select_best_guessed_loop(scored: &[ScoredLoop]) -> Option<(usize, &ScoredLoop)> {
-    let eligible: Vec<(usize, &ScoredLoop)> = scored
+fn select_best_guessed_loop<'a>(
+    scored: &'a [ScoredLoop],
+    content: &BoardContentSamples,
+) -> Option<&'a ScoredLoop> {
+    let content_bb = content.content_bbox;
+    let eligible: Vec<&ScoredLoop> = scored
         .iter()
-        .enumerate()
-        .filter(|(_, s)| {
+        .filter(|s| {
             if s.area2 < MIN_OUTER_AREA2_NM2 || s.covered_ratio < 0.90 || s.fill_tightness < 0.35 {
                 return false;
             }
             let Some(in_bb) = s.inside_bbox else {
                 return false;
             };
+            if let Some(cbb) = content_bb {
+                let cbb_w = cbb.width() as f64;
+                let cbb_h = cbb.height() as f64;
+                let cbb_area = cbb_w * cbb_h;
+                let loop_area = (s.area2 as f64) * 0.5;
+                if cbb_area > 0.0 && loop_area < MIN_GUESSED_CONTENT_AREA_RATIO * cbb_area {
+                    return false;
+                }
+                if cbb_w > 0.0 && (s.bbox.width() as f64) < MIN_GUESSED_CONTENT_SPAN_RATIO * cbb_w {
+                    return false;
+                }
+                if cbb_h > 0.0 && (s.bbox.height() as f64) < MIN_GUESSED_CONTENT_SPAN_RATIO * cbb_h
+                {
+                    return false;
+                }
+            }
             let max_w = 1.5 * (in_bb.width().max(i128::from(MM_NM)) as f64);
             let max_h = 1.5 * (in_bb.height().max(i128::from(MM_NM)) as f64);
             (s.bbox.width() as f64) <= max_w && (s.bbox.height() as f64) <= max_h
@@ -471,7 +561,7 @@ fn select_best_guessed_loop(scored: &[ScoredLoop]) -> Option<(usize, &ScoredLoop
 
     eligible
         .into_iter()
-        .max_by(|(_, a), (_, b)| compare_outer_preference(a, b))
+        .max_by(|a, b| compare_outer_preference(a, b))
 }
 
 fn compare_outer_preference(a: &ScoredLoop, b: &ScoredLoop) -> std::cmp::Ordering {
@@ -923,6 +1013,169 @@ mod tests {
             warnings
                 .iter()
                 .any(|w| w.message.contains("guessed board outline from 'fab1.art'"))
+        );
+    }
+
+    #[test]
+    fn guessed_fallback_ignores_non_outline_interior_shapes_but_merges_cutout_layers() {
+        let mut board = Board::new("guessed_no_spurious_cutouts");
+        let mut silk = Layer::new(
+            LayerId(0),
+            "TopSilk.GTO".into(),
+            "TopSilk.GTO".into(),
+            LayerRole::Silkscreen {
+                side: Side::Top,
+                index: 1,
+            },
+        );
+        // Outer 80x50 mm silkscreen board border
+        push_rect_strokes(&mut silk, 0, 0, 80, 50);
+        // Interior closed silkscreen shapes (e.g. component courtyard box + vector letter 'O')
+        push_rect_strokes(&mut silk, 10, 10, 22, 20);
+        push_rect_strokes(&mut silk, 55, 30, 59, 34);
+
+        let mut cutout = Layer::new(
+            LayerId(3),
+            "BoardCutout.GKO".into(),
+            "BoardCutout.GKO".into(),
+            LayerRole::Cutout,
+        );
+        // Dedicated 8x6 mm mechanical cutout inside the board
+        push_rect_strokes(&mut cutout, 35, 20, 43, 26);
+
+        let (copper, drill) = make_copper_and_drill_layers(0, 0, 80, 50);
+        board.layers = vec![silk, copper, drill, cutout];
+
+        let mut warnings = Vec::new();
+        let prof =
+            reconstruct_board_profile_for_board(&board, &mut warnings).expect("guessed profile");
+        assert!(prof.is_guessed());
+        assert_eq!(
+            prof.source,
+            ProfileSource::Guessed {
+                layer_name: "TopSilk.GTO".into()
+            }
+        );
+        assert_eq!(
+            contour_abs_area2(&prof.outer),
+            2 * i128::from(80 * MM_NM) * i128::from(50 * MM_NM)
+        );
+        // Only the dedicated LayerRole::Cutout loop should appear, never silkscreen boxes/letters.
+        assert_eq!(
+            prof.cutouts.len(),
+            1,
+            "interior silkscreen shapes must not become cutouts, while dedicated Cutout layers are preserved"
+        );
+        assert_eq!(
+            contour_abs_area2(&prof.cutouts[0]),
+            2 * i128::from(8 * MM_NM) * i128::from(6 * MM_NM)
+        );
+    }
+
+    #[test]
+    fn outline_stroke_width_fallback_closes_wide_stroke_endpoint_gaps() {
+        let mut board = Board::new("wide_stroke_outline_gaps");
+        let mut outline = Layer::new(
+            LayerId(0),
+            "Board.GML".into(),
+            "Board.GML".into(),
+            LayerRole::Outline { edge_plated: false },
+        );
+        // 60x40 mm outline drawn with 203 µm (8 mil) stroke and 250 µm endpoint gaps at each corner
+        // (> 50 µm standard fallback, but <= min(1.5 * 203 µm, 350 µm) = 304.5 µm).
+        let gap = 250_000_i64;
+        let width_nm = 203_000_i64;
+        let segs = [
+            (PointNm::new(gap, 0), PointNm::new(60 * MM_NM, 0)),
+            (
+                PointNm::new(60 * MM_NM, gap),
+                PointNm::new(60 * MM_NM, 40 * MM_NM),
+            ),
+            (
+                PointNm::new(60 * MM_NM - gap, 40 * MM_NM),
+                PointNm::new(0, 40 * MM_NM),
+            ),
+            (PointNm::new(0, 40 * MM_NM - gap), PointNm::new(0, 0)),
+        ];
+        for (i, (start, end)) in segs.into_iter().enumerate() {
+            outline.primitives.push(Primitive {
+                polarity: Polarity::Dark,
+                draw_order: i as u32,
+                meta_id: MetaId::NONE,
+                kind: PrimitiveKind::TraceSegment {
+                    start,
+                    end,
+                    width_nm,
+                    cap_style: CapStyle::Round,
+                },
+            });
+        }
+
+        let (copper, drill) = make_copper_and_drill_layers(0, 0, 60, 40);
+        board.layers = vec![outline, copper, drill];
+
+        let mut warnings = Vec::new();
+        let prof = reconstruct_board_profile_for_board(&board, &mut warnings)
+            .expect("stroke-width fallback should close 250 µm gaps on 203 µm outline");
+        assert!(prof.is_closed);
+        assert_eq!(
+            prof.source,
+            ProfileSource::Auto {
+                layer_name: Some("Board.GML".into())
+            }
+        );
+        assert_eq!(prof.outer.segments.len(), 4);
+    }
+
+    #[test]
+    fn guessed_fallback_rejects_tiny_degenerate_sliver_loop() {
+        let mut board = Board::new("degenerate_sliver_guess");
+        let mut copper = Layer::new(
+            LayerId(1),
+            "Bottom.GBL".into(),
+            "Bottom.GBL".into(),
+            LayerRole::Copper {
+                index: 2,
+                side: CopperSide::Bottom,
+                kind: None,
+            },
+        );
+        // Tiny 4x4 mm closed trace loop near the origin containing a dense cluster of pads,
+        // while the actual board copper spans 100x80 mm.
+        push_rect_strokes(&mut copper, 0, 0, 4, 4);
+        for i in 0..20 {
+            let x = 1_000_000 + (i % 5) * 400_000;
+            let y = 1_000_000 + (i / 5) * 400_000;
+            copper.primitives.push(Primitive {
+                polarity: Polarity::Dark,
+                draw_order: copper.primitives.len() as u32,
+                meta_id: MetaId::NONE,
+                kind: PrimitiveKind::Flash {
+                    aperture_id: ApertureId(0),
+                    position: PointNm::new(x, y),
+                    transform: ApertureTransform::IDENTITY,
+                },
+            });
+        }
+        // One distant copper pad establishing the 100x80 mm board content bbox.
+        copper.primitives.push(Primitive {
+            polarity: Polarity::Dark,
+            draw_order: copper.primitives.len() as u32,
+            meta_id: MetaId::NONE,
+            kind: PrimitiveKind::Flash {
+                aperture_id: ApertureId(0),
+                position: PointNm::new(100 * MM_NM, 80 * MM_NM),
+                transform: ApertureTransform::IDENTITY,
+            },
+        });
+
+        board.layers = vec![copper];
+
+        let mut warnings = Vec::new();
+        let prof = reconstruct_board_profile_for_board(&board, &mut warnings);
+        assert!(
+            prof.is_none(),
+            "tiny 4x4 mm sliver loop on a 100x80 mm copper bbox must be rejected: {prof:?}"
         );
     }
 

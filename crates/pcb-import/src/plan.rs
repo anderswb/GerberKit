@@ -518,18 +518,33 @@ pub fn import_plan(plan: &ImportPlan) -> Result<Board, ImportError> {
         })
         .collect();
 
-    // Compute reference bbox from parsed Gerber layers for Excellon AutoBBox fallback
-    let mut ref_bbox: Option<BBoxNm> = None;
+    // Compute reference bbox from physical board layers (Copper + Outline) for Excellon AutoBBox,
+    // excluding Drawing/Fab frames that can inflate extents far beyond the actual PCB.
+    // Fall back to all non-drill Gerber layers only if no Copper/Outline bbox exists.
+    let mut physical_bbox: Option<BBoxNm> = None;
+    let mut fallback_bbox: Option<BBoxNm> = None;
     for batch in &parsed_batches {
         for layer in &batch.layers {
             if let Some(bb) = layer.bbox {
-                ref_bbox = Some(match ref_bbox {
-                    Some(acc) => acc.union(bb),
-                    None => bb,
-                });
+                if matches!(
+                    layer.role,
+                    LayerRole::Copper { .. } | LayerRole::Outline { .. }
+                ) {
+                    physical_bbox = Some(match physical_bbox {
+                        Some(acc) => acc.union(bb),
+                        None => bb,
+                    });
+                }
+                if !matches!(layer.role, LayerRole::Drill { .. }) {
+                    fallback_bbox = Some(match fallback_bbox {
+                        Some(acc) => acc.union(bb),
+                        None => bb,
+                    });
+                }
             }
         }
     }
+    let ref_bbox = physical_bbox.or(fallback_bbox);
 
     // Stage 2: Parse Excellon/XNC/`.rou` files in parallel
     let parsed_drills: Vec<ParsedLayerBatch> = drill_files

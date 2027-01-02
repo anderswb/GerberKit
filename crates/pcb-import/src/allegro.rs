@@ -175,9 +175,21 @@ pub fn parse_nc_param(bytes: &[u8]) -> AllegroNcParam {
 }
 
 /// Parse Allegro `nc_tools_auto.txt` (`<dia> <P|N> <Tnn> <+tol> <-tol>`).
+///
+/// When `units` is `Units::Inches`, Allegro English-mode exports often write diameters and
+/// tolerances in **mils** (thousandths of an inch, e.g. `10.00`, `40.00`, `125.00`) without
+/// a unit suffix. If any diameter in the table is `>= 2.0`, the table is interpreted as mils.
 pub fn parse_nc_tools_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroToolRecord> {
+    struct RawToolRow {
+        tool_num: u32,
+        dia: f64,
+        plated: Option<bool>,
+        tol_plus: Option<f64>,
+        tol_minus: Option<f64>,
+    }
+
     let text = String::from_utf8_lossy(bytes);
-    let mut map = HashMap::new();
+    let mut rows: Vec<RawToolRow> = Vec::new();
     for line in text.lines() {
         let cols: Vec<&str> = line.split_whitespace().collect();
         if cols.len() < 3 {
@@ -186,6 +198,9 @@ pub fn parse_nc_tools_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroTo
         let Ok(dia) = cols[0].parse::<f64>() else {
             continue;
         };
+        if !dia.is_finite() || dia <= 0.0 {
+            continue;
+        }
         let plated = match cols[1].to_ascii_uppercase().as_str() {
             "P" => Some(true),
             "N" => Some(false),
@@ -197,22 +212,36 @@ pub fn parse_nc_tools_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroTo
         else {
             continue;
         };
-        let tol_plus_nm = cols
-            .get(3)
-            .and_then(|s| s.parse::<f64>().ok())
-            .map(|v| to_nm(v, units));
-        let tol_minus_nm = cols
-            .get(4)
-            .and_then(|s| s.parse::<f64>().ok())
-            .map(|v| to_nm(v, units));
-        map.insert(
+        let tol_plus = cols.get(3).and_then(|s| s.parse::<f64>().ok());
+        let tol_minus = cols.get(4).and_then(|s| s.parse::<f64>().ok());
+        rows.push(RawToolRow {
             tool_num,
+            dia,
+            plated,
+            tol_plus,
+            tol_minus,
+        });
+    }
+
+    let is_mils = units == Units::Inches && rows.iter().any(|r| r.dia >= 2.0);
+    let conv = |v: f64| -> i64 {
+        if is_mils {
+            inch_to_nm(v * 0.001)
+        } else {
+            to_nm(v, units)
+        }
+    };
+
+    let mut map = HashMap::with_capacity(rows.len());
+    for row in rows {
+        map.insert(
+            row.tool_num,
             AllegroToolRecord {
-                tool_number: tool_num,
-                diameter_nm: to_nm(dia, units),
-                plated,
-                tol_plus_nm,
-                tol_minus_nm,
+                tool_number: row.tool_num,
+                diameter_nm: conv(row.dia),
+                plated: row.plated,
+                tol_plus_nm: row.tol_plus.map(conv),
+                tol_minus_nm: row.tol_minus.map(conv),
             },
         );
     }
@@ -220,9 +249,11 @@ pub fn parse_nc_tools_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroTo
 }
 
 /// Parse Allegro `ncroutebits_auto.txt` (`<dia> <Tnn>`).
+///
+/// Applies the same English-mils detection as [`parse_nc_tools_auto`].
 pub fn parse_ncroutebits_auto(bytes: &[u8], units: Units) -> HashMap<u32, AllegroToolRecord> {
     let text = String::from_utf8_lossy(bytes);
-    let mut map = HashMap::new();
+    let mut rows: Vec<(u32, f64)> = Vec::new();
     for line in text.lines() {
         let cols: Vec<&str> = line.split_whitespace().collect();
         if cols.len() < 2 {
@@ -231,17 +262,31 @@ pub fn parse_ncroutebits_auto(bytes: &[u8], units: Units) -> HashMap<u32, Allegr
         let Ok(dia) = cols[0].parse::<f64>() else {
             continue;
         };
+        if !dia.is_finite() || dia <= 0.0 {
+            continue;
+        }
         let Some(tool_num) = cols[1]
             .strip_prefix(['T', 't'])
             .and_then(|n| n.parse::<u32>().ok())
         else {
             continue;
         };
+        rows.push((tool_num, dia));
+    }
+
+    let is_mils = units == Units::Inches && rows.iter().any(|r| r.1 >= 2.0);
+    let mut map = HashMap::with_capacity(rows.len());
+    for (tool_num, dia) in rows {
+        let diameter_nm = if is_mils {
+            inch_to_nm(dia * 0.001)
+        } else {
+            to_nm(dia, units)
+        };
         map.insert(
             tool_num,
             AllegroToolRecord {
                 tool_number: tool_num,
-                diameter_nm: to_nm(dia, units),
+                diameter_nm,
                 plated: None,
                 tol_plus_nm: None,
                 tol_minus_nm: None,
@@ -677,5 +722,34 @@ mod tests {
         };
         let (_, pol_neg) = classify_allegro_g04(&neg_film).unwrap();
         assert_eq!(pol_neg, FilePolarity::Positive);
+    }
+
+    #[test]
+    fn parse_nc_tools_auto_english_mils_scales_to_mils_not_inches() {
+        let english_mils =
+            b"10.00 P T01 0.00 0.00\n40.00 P T02 1.00 1.00\n52.00 P T03 0.00 0.00\n125.00 N T04 2.00 2.00\n";
+        let tools = parse_nc_tools_auto(english_mils, Units::Inches);
+        assert_eq!(tools.len(), 4);
+        assert_eq!(tools[&1].diameter_nm, 254_000); // 10 mil = 0.254 mm
+        assert_eq!(tools[&1].plated, Some(true));
+        assert_eq!(tools[&2].diameter_nm, 1_016_000); // 40 mil = 1.016 mm
+        assert_eq!(tools[&2].tol_plus_nm, Some(25_400)); // 1 mil
+        assert_eq!(tools[&2].tol_minus_nm, Some(25_400));
+        assert_eq!(tools[&3].diameter_nm, 1_320_800); // 52 mil = 1.3208 mm
+        assert_eq!(tools[&4].diameter_nm, 3_175_000); // 125 mil = 3.175 mm
+        assert_eq!(tools[&4].plated, Some(false));
+        assert_eq!(tools[&4].tol_plus_nm, Some(50_800)); // 2 mil
+
+        // Small inch values stay in inches
+        let english_inches = b"0.010 P T01 0.001 0.001\n0.125 N T02 0.002 0.002\n";
+        let inch_tools = parse_nc_tools_auto(english_inches, Units::Inches);
+        assert_eq!(inch_tools[&1].diameter_nm, 254_000);
+        assert_eq!(inch_tools[&2].diameter_nm, 3_175_000);
+
+        // Metric values stay in millimeters (even >= 2.0 mm)
+        let metric = b"0.300 P T01 0.05 0.05\n3.200 N T02 0.10 0.10\n";
+        let mm_tools = parse_nc_tools_auto(metric, Units::Millimeters);
+        assert_eq!(mm_tools[&1].diameter_nm, 300_000);
+        assert_eq!(mm_tools[&2].diameter_nm, 3_200_000);
     }
 }

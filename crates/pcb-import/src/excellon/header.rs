@@ -134,18 +134,43 @@ pub(super) fn tool_from_allegro(rec: &AllegroToolRecord) -> ToolInfo {
     }
 }
 
+/// Extract coordinate units from an Allegro `;Holesize ... MILS|INCH|MM` comment.
+pub(super) fn parse_holesize_comment_units(
+    comment_after_semi: &str,
+) -> Option<(Units, &'static str)> {
+    let upper = comment_after_semi.to_ascii_uppercase();
+    if !upper.contains("HOLESIZE") {
+        return None;
+    }
+    if upper.contains(" MILS") || upper.contains(" MIL ") || upper.ends_with(" MIL") {
+        Some((Units::Inches, ";Holesize MILS"))
+    } else if upper.contains(" INCH") {
+        Some((Units::Inches, ";Holesize INCH"))
+    } else if upper.contains(" MM ") || upper.ends_with(" MM") {
+        Some((Units::Millimeters, ";Holesize MM"))
+    } else {
+        None
+    }
+}
+
 pub(super) fn parse_allegro_excellon_comment(
     comment: &str,
     default_units: Units,
     tools: &mut HashMap<u32, ToolInfo>,
+    active_type_plated: &mut Option<bool>,
     file_plated_default: &mut bool,
 ) {
     let upper = comment.to_ascii_uppercase();
-    if upper.starts_with("TYPE=NON_PLATED") || upper.starts_with("TYPE=NPTH") {
+    if upper.starts_with("TYPE=NON_PLATED")
+        || upper.starts_with("TYPE=NON-PLATED")
+        || upper.starts_with("TYPE=NPTH")
+    {
+        *active_type_plated = Some(false);
         *file_plated_default = false;
         return;
     }
     if upper.starts_with("TYPE=PLATED") || upper.starts_with("TYPE=PTH") {
+        *active_type_plated = Some(true);
         *file_plated_default = true;
         return;
     }
@@ -172,9 +197,12 @@ pub(super) fn parse_allegro_excellon_comment(
         let Some(tnum) = tnum else { return };
 
         let is_mils = upper.contains(" MILS") || upper.contains(" MIL ") || upper.ends_with(" MIL");
-        let units = if upper.contains(" MM ") || upper.ends_with(" MM") {
+        let is_mm = upper.contains(" MM ") || upper.ends_with(" MM");
+        let is_inch = upper.contains(" INCH");
+        let has_explicit_unit = is_mils || is_mm || is_inch;
+        let units = if is_mm {
             Units::Millimeters
-        } else if upper.contains(" INCH") || is_mils {
+        } else if is_inch || is_mils {
             Units::Inches
         } else {
             default_units
@@ -224,10 +252,14 @@ pub(super) fn parse_allegro_excellon_comment(
             from_external_table: false,
             synthesized_default: false,
         });
-        if entry.diameter_nm == 0
-            && let Some(d) = parsed_dia_nm
+        // Explicit `MILS`/`INCH`/`MM` units in in-file `;Holesize` comments take precedence
+        // over unitless companion tables (`nc_tools_auto.txt`), while preserving explicit `TnnC...`.
+        if let Some(d) = parsed_dia_nm
+            && (entry.diameter_nm == 0
+                || (!entry.from_in_file && entry.from_external_table && has_explicit_unit))
         {
             entry.diameter_nm = d;
+            entry.from_external_table = false;
         }
         if plated.is_some() {
             entry.plated = plated;

@@ -270,13 +270,18 @@ pub fn parse_matrix(text: &str) -> Matrix {
             .get_non_empty("TYPE")
             .map(MatrixLayerType::parse)
             .unwrap_or_else(|| MatrixLayerType::Other(String::new()));
-        let polarity = match sec
+        let raw_negative = sec
             .get_non_empty("POLARITY")
-            .map(|s| s.to_ascii_uppercase())
-            .as_deref()
-        {
-            Some("NEGATIVE") => FilePolarity::Negative,
-            _ => FilePolarity::Positive,
+            .is_some_and(|s| s.eq_ignore_ascii_case("NEGATIVE"));
+        // In ODB++, `TYPE=SOLDER_MASK` with `POLARITY=POSITIVE` means drawn features
+        // represent mask openings (absence of resist), which is the inverse of
+        // `pcb_ir::FilePolarity` (Gerber X2 convention: `Negative` = mask openings,
+        // `Positive` = resist film). Normalize `SOLDER_MASK` to `pcb-ir` semantics.
+        let polarity = match (&layer_type, raw_negative) {
+            (MatrixLayerType::SolderMask, false) => FilePolarity::Negative,
+            (MatrixLayerType::SolderMask, true) => FilePolarity::Positive,
+            (_, true) => FilePolarity::Negative,
+            (_, false) => FilePolarity::Positive,
         };
 
         layers.push(MatrixLayer {
@@ -960,12 +965,20 @@ LAYER {
             })
         );
         assert_eq!(
+            m.layer_by_name("smt").unwrap().polarity,
+            FilePolarity::Negative
+        );
+        assert_eq!(
             m.layer_by_name("top").unwrap().role,
             Some(LayerRole::Copper {
                 index: 1,
                 side: CopperSide::Top,
                 kind: Some(CopperKind::Signal)
             })
+        );
+        assert_eq!(
+            m.layer_by_name("top").unwrap().polarity,
+            FilePolarity::Positive
         );
         assert_eq!(m.layer_by_name("core1").unwrap().role, None);
 
@@ -1002,6 +1015,10 @@ LAYER {
                 side: Side::Bottom,
                 index: 1
             })
+        );
+        assert_eq!(
+            m.layer_by_name("smb").unwrap().polarity,
+            FilePolarity::Negative
         );
         assert_eq!(
             m.layer_by_name("drill_pth").unwrap().role,
@@ -1094,5 +1111,97 @@ TOP_ACTIVE=0.5
         assert_eq!(sr.angle_deg, 90.0);
         assert!(!sr.flip);
         assert!(sr.mirror);
+    }
+
+    #[test]
+    fn normalizes_solder_mask_polarity_to_gerber_x2_semantics() {
+        let matrix_text = "\
+STEP {
+    COL=1
+    NAME=pcb
+}
+LAYER {
+    ROW=1
+    CONTEXT=BOARD
+    TYPE=SOLDER_PASTE
+    NAME=spt
+    POLARITY=POSITIVE
+}
+LAYER {
+    ROW=2
+    CONTEXT=BOARD
+    TYPE=SILK_SCREEN
+    NAME=sst
+    POLARITY=POSITIVE
+}
+LAYER {
+    ROW=3
+    CONTEXT=BOARD
+    TYPE=SOLDER_MASK
+    NAME=smt_pos
+    POLARITY=POSITIVE
+}
+LAYER {
+    ROW=4
+    CONTEXT=BOARD
+    TYPE=SOLDER_MASK
+    NAME=smt_default
+}
+LAYER {
+    ROW=5
+    CONTEXT=BOARD
+    TYPE=SIGNAL
+    NAME=top
+    POLARITY=POSITIVE
+}
+LAYER {
+    ROW=6
+    CONTEXT=BOARD
+    TYPE=POWER_GROUND
+    NAME=gnd
+    POLARITY=NEGATIVE
+}
+LAYER {
+    ROW=7
+    CONTEXT=BOARD
+    TYPE=SOLDER_MASK
+    NAME=smb_neg
+    POLARITY=NEGATIVE
+}
+";
+        let m = parse_matrix(matrix_text);
+
+        // ODB++ SOLDER_MASK POLARITY=POSITIVE (or omitted) -> openings -> FilePolarity::Negative
+        assert_eq!(
+            m.layer_by_name("smt_pos").unwrap().polarity,
+            FilePolarity::Negative
+        );
+        assert_eq!(
+            m.layer_by_name("smt_default").unwrap().polarity,
+            FilePolarity::Negative
+        );
+        // ODB++ SOLDER_MASK POLARITY=NEGATIVE -> resist film -> FilePolarity::Positive
+        assert_eq!(
+            m.layer_by_name("smb_neg").unwrap().polarity,
+            FilePolarity::Positive
+        );
+
+        // Non-solder-mask layers preserve ODB++ polarity directly
+        assert_eq!(
+            m.layer_by_name("top").unwrap().polarity,
+            FilePolarity::Positive
+        );
+        assert_eq!(
+            m.layer_by_name("spt").unwrap().polarity,
+            FilePolarity::Positive
+        );
+        assert_eq!(
+            m.layer_by_name("sst").unwrap().polarity,
+            FilePolarity::Positive
+        );
+        assert_eq!(
+            m.layer_by_name("gnd").unwrap().polarity,
+            FilePolarity::Negative
+        );
     }
 }

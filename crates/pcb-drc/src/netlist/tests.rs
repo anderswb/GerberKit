@@ -394,7 +394,7 @@ fn cancellation_returns_cancelled() {
 mod verification {
     use pcb_ir::{
         FeatureMeta, LogicalNet, LogicalNetlist, NetKind, NetRef, NetlistPadPoint, NetlistPadShape,
-        NetlistPadstack, ResolvedLayer,
+        NetlistPadstack, NetlistSourceKind, ResolvedLayer,
     };
 
     use super::*;
@@ -528,12 +528,14 @@ mod verification {
     }
 
     #[test]
-    fn ipc_nc_pad_shorted_to_gnd_reports_pf022() {
+    fn ipc_nc_pad_touching_gnd_does_not_report_pf022() {
         let mut b = one_island();
         ipc(&mut b, &[("GND", MM), ("N/C", 11 * MM)]);
         let fs = verify(&b, NetlistVerifyTarget::Auto, false);
-        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
-        assert!(fs[0].title.contains("N/C"));
+        assert!(
+            !rules(&fs).contains(&PreflightRuleId::PF022NetlistShort),
+            "N/C pad touching GND pour must not fire PF022: {fs:?}"
+        );
     }
 
     #[test]
@@ -674,10 +676,66 @@ mod verification {
             "{fs:?}"
         );
 
+        // Two distinct Named nets on the same island with an N/C pad still report PF022
+        // for the 2 connected nets only (N/C is excluded from the short).
         let mut b = one_island();
-        ipc(&mut b, &[("N/C", MM), ("GND", 11 * MM)]);
+        ipc(&mut b, &[("N/C", MM), ("GND", 5 * MM), ("VCC", 11 * MM)]);
         let fs = verify(&b, NetlistVerifyTarget::Auto, false);
         assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+        assert!(fs[0].title.contains("GND") && fs[0].title.contains("VCC"));
+        assert!(!fs[0].title.contains("N/C"), "{}", fs[0].title);
+        assert!(fs[0].detail.contains("connects 2 "), "{}", fs[0].detail);
+        assert!(!fs[0].detail.contains("N/C"), "{}", fs[0].detail);
+    }
+
+    #[test]
+    fn odbpp_source_label_used_in_pf021_pf022_pf023_and_all_tag() {
+        // PF021 (open)
+        let mut b = two_islands();
+        ipc(&mut b, &[("GND", MM), ("GND", 11 * MM)]);
+        b.netlist.as_mut().unwrap().source_kind = Some(NetlistSourceKind::OdbPP);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF021NetlistOpen]);
+        assert!(fs[0].detail.contains("ODB++"), "{}", fs[0].detail);
+        assert!(!fs[0].detail.contains("IPC-D-356"), "{}", fs[0].detail);
+
+        // PF022 (short)
+        let mut b = one_island();
+        ipc(&mut b, &[("GND", MM), ("VCC", 11 * MM)]);
+        b.netlist.as_mut().unwrap().source_kind = Some(NetlistSourceKind::OdbPP);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF022NetlistShort]);
+        assert!(fs[0].detail.contains("ODB++"), "{}", fs[0].detail);
+        assert!(!fs[0].detail.contains("IPC-D-356"), "{}", fs[0].detail);
+
+        // PF023 (unmatched pad — both individual warning and misaligned summary)
+        let mut b = two_islands();
+        ipc(&mut b, &[("GND", MM), ("VCC", 50 * MM)]);
+        b.netlist.as_mut().unwrap().source_kind = Some(NetlistSourceKind::OdbPP);
+        let fs = verify(&b, NetlistVerifyTarget::Auto, false);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF023UnmatchedNetlistPad]);
+        assert!(fs[0].detail.contains("ODB++"), "{}", fs[0].detail);
+        assert!(!fs[0].detail.contains("IPC-D-356"), "{}", fs[0].detail);
+
+        let fs = verify(&b, NetlistVerifyTarget::Auto, true);
+        assert_eq!(rules(&fs), vec![PreflightRuleId::PF023UnmatchedNetlistPad]);
+        assert!(fs[0].detail.contains("ODB++"), "{}", fs[0].detail);
+        assert!(!fs[0].detail.contains("IPC-D-356"), "{}", fs[0].detail);
+
+        // NetlistVerifyTarget::All tag with Gerber X2 present
+        let mut b = Board::new("t");
+        let gnd = named(&mut b, &["GND"]);
+        let prims = vec![
+            tagged(&mut b, rect(0, 2 * MM), gnd.clone()),
+            tagged(&mut b, rect(10 * MM, 12 * MM), gnd),
+        ];
+        copper(&mut b, 1, 1, prims);
+        ipc(&mut b, &[("GND", MM), ("GND", 11 * MM)]);
+        b.netlist.as_mut().unwrap().source_kind = Some(NetlistSourceKind::OdbPP);
+        let all = verify(&b, NetlistVerifyTarget::All, false);
+        assert_eq!(all.len(), 2);
+        assert!(all[0].title.starts_with("[ODB++]"), "{}", all[0].title);
+        assert!(all[1].title.starts_with("[Gerber X2]"), "{}", all[1].title);
     }
 
     #[test]

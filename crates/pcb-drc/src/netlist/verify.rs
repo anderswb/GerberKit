@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use pcb_ir::{
-    Board, LayerRole, LogicalNetlist, NetKind, NetRef, NetlistPadShape, PhysicalNetId,
-    PhysicalNetlist, PointNm, Polarity, PolygonNm, ResolvedLayer, SymbolId,
+    Board, LayerRole, LogicalNetlist, NetKind, NetRef, NetlistPadShape, NetlistSourceKind,
+    PhysicalNetId, PhysicalNetlist, PointNm, Polarity, PolygonNm, ResolvedLayer, SymbolId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -122,8 +122,15 @@ pub fn verify_netlists(
             LogicalNetlistSource::GerberX2 => verify_x2(board, physical),
         };
         if tag {
+            let label = match source {
+                LogicalNetlistSource::Ipc356 => board
+                    .netlist
+                    .as_ref()
+                    .map_or(source.label(), netlist_source_label),
+                LogicalNetlistSource::GerberX2 => source.label(),
+            };
             for f in &mut fs {
-                f.title = format!("[{}] {}", source.label(), f.title);
+                f.title = format!("[{label}] {}", f.title);
             }
         }
         findings.extend(fs);
@@ -262,6 +269,18 @@ fn lookup_net(
         .map(|(_, net)| net)
 }
 
+fn netlist_source_label(nl: &LogicalNetlist) -> &'static str {
+    match nl.source_kind {
+        Some(NetlistSourceKind::IpcD356) => "IPC-D-356",
+        Some(NetlistSourceKind::IpcD356A) => "IPC-D-356A",
+        Some(NetlistSourceKind::IpcD356B) => "IPC-D-356B",
+        Some(NetlistSourceKind::OdbPP) => "ODB++",
+        Some(NetlistSourceKind::Ipc2581) => "IPC-2581",
+        Some(NetlistSourceKind::GerberX2) => "Gerber X2",
+        None => LogicalNetlistSource::Ipc356.label(),
+    }
+}
+
 fn ipc_net_name(board: &Board, nl: &LogicalNetlist, net_idx: u32) -> String {
     match nl.nets.get(net_idx as usize) {
         Some(net) if net.kind == NetKind::Unconnected => "N/C".to_owned(),
@@ -357,7 +376,7 @@ fn verify_ipc356(
     }
 
     let mut findings = Vec::new();
-    let src = LogicalNetlistSource::Ipc356.label();
+    let src = netlist_source_label(nl);
 
     for (&net_idx, phys) in &net_to_phys {
         let kind = nl.nets.get(net_idx as usize).map(|n| n.kind);
@@ -380,21 +399,24 @@ fn verify_ipc356(
     }
 
     for (&net, nets) in &phys_to_nets {
-        // All `$NC_n` (unconnected) nets collapse into one canonical "N/C" group.
-        let groups: BTreeSet<Option<u32>> = nets
-            .keys()
-            .map(|&n| {
-                let unconnected = nl
-                    .nets
+        // Exclude `NetKind::Unconnected` (`N/C`) pads (e.g. mechanical/shield/mounting pads)
+        // from short-circuit detection — only distinct connected logical nets can short.
+        let connected: Vec<(u32, PointNm)> = nets
+            .iter()
+            .filter(|&(&n, _)| {
+                !nl.nets
                     .get(n as usize)
-                    .is_some_and(|ln| ln.kind == NetKind::Unconnected);
-                (!unconnected).then_some(n)
+                    .is_some_and(|ln| ln.kind == NetKind::Unconnected)
             })
+            .map(|(&n, &pos)| (n, pos))
             .collect();
-        if groups.len() < 2 {
+        if connected.len() < 2 {
             continue;
         }
-        let names: BTreeSet<String> = nets.keys().map(|&n| ipc_net_name(board, nl, n)).collect();
+        let names: BTreeSet<String> = connected
+            .iter()
+            .map(|&(n, _)| ipc_net_name(board, nl, n))
+            .collect();
         let title_names = join_names_capped(&names, 4);
         let detail_names = join_names_capped(&names, 20);
         findings.push(finding(
@@ -403,9 +425,9 @@ fn verify_ipc356(
             format!("Short between {title_names}"),
             format!(
                 "One copper island connects {} {src} nets that should be separate: {detail_names}.",
-                groups.len()
+                connected.len()
             ),
-            nets.values().nth(1).copied(),
+            connected.get(1).map(|&(_, pos)| pos),
             vec![net],
         ));
     }

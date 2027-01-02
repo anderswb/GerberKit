@@ -310,6 +310,7 @@ pub fn parse_excellon_with_external_tools(
         next_draw_order: 0,
         active_ta_aper_fn: None,
         active_ta_tol: None,
+        active_type_plated: None,
         file_plated_default: match role {
             LayerRole::Drill { plated, .. } => plated,
             _ => true,
@@ -414,6 +415,7 @@ pub(super) struct ExcellonState {
     next_draw_order: u32,
     active_ta_aper_fn: Option<AperFunction>,
     active_ta_tol: Option<(i64, i64)>,
+    active_type_plated: Option<bool>,
     file_plated_default: bool,
     file_span: LayerSpan,
     pattern_recording: bool,

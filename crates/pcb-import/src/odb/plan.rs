@@ -1091,4 +1091,113 @@ $1 VCC
         let drill_meta = board.meta.get(drill_pth.primitives[0].meta_id);
         assert!(matches!(drill_meta.nets, pcb_ir::NetRef::Nets(_)));
     }
+
+    #[test]
+    fn imports_odb_solder_mask_polarity_as_gerber_x2_semantics() {
+        let info = "UNITS=MM\nPRODUCT_MODEL_NAME=mask_pol_test\n";
+        let matrix = "\
+STEP {
+    COL=1
+    NAME=pcb
+}
+LAYER {
+    ROW=1
+    CONTEXT=BOARD
+    TYPE=SOLDER_MASK
+    NAME=smt
+    POLARITY=POSITIVE
+}
+LAYER {
+    ROW=2
+    CONTEXT=BOARD
+    TYPE=SIGNAL
+    NAME=top
+    POLARITY=POSITIVE
+}
+LAYER {
+    ROW=3
+    CONTEXT=BOARD
+    TYPE=SOLDER_MASK
+    NAME=smb_resist
+    POLARITY=NEGATIVE
+}
+";
+        let features = "UNITS=MM\n$0 r1000\nP 10 10 0 P 0 0\n";
+        let entries = vec![
+            RawSourceFile {
+                relative_path: "job/misc/info".into(),
+                bytes: info.as_bytes().to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "job/matrix/matrix".into(),
+                bytes: matrix.as_bytes().to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "job/steps/pcb/layers/smt/features".into(),
+                bytes: features.as_bytes().to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "job/steps/pcb/layers/top/features".into(),
+                bytes: features.as_bytes().to_vec(),
+            },
+            RawSourceFile {
+                relative_path: "job/steps/pcb/layers/smb_resist/features".into(),
+                bytes: features.as_bytes().to_vec(),
+            },
+        ];
+
+        let plan = stage_raw_files("mask_pol_test".into(), entries).expect("stage ODB++");
+        let smt_staged = plan
+            .files
+            .iter()
+            .find(|f| f.relative_path == "smt")
+            .expect("smt staged");
+        let top_staged = plan
+            .files
+            .iter()
+            .find(|f| f.relative_path == "top")
+            .expect("top staged");
+        let smb_staged = plan
+            .files
+            .iter()
+            .find(|f| f.relative_path == "smb_resist")
+            .expect("smb_resist staged");
+        assert_eq!(smt_staged.polarity, FilePolarity::Negative);
+        assert_eq!(top_staged.polarity, FilePolarity::Positive);
+        assert_eq!(smb_staged.polarity, FilePolarity::Positive);
+
+        let board = import_plan(&plan).expect("import ODB++");
+        let smt = board
+            .layers
+            .iter()
+            .find(|l| l.name == "smt")
+            .expect("smt layer");
+        let top = board
+            .layers
+            .iter()
+            .find(|l| l.name == "top")
+            .expect("top layer");
+        let smb = board
+            .layers
+            .iter()
+            .find(|l| l.name == "smb_resist")
+            .expect("smb_resist layer");
+        assert!(matches!(
+            smt.role,
+            LayerRole::SolderMask {
+                side: Side::Top,
+                ..
+            }
+        ));
+        assert_eq!(smt.file_polarity, FilePolarity::Negative);
+        assert_eq!(top.file_polarity, FilePolarity::Positive);
+        assert!(matches!(
+            smb.role,
+            LayerRole::SolderMask {
+                side: Side::Bottom,
+                ..
+            }
+        ));
+        assert_eq!(smb.file_polarity, FilePolarity::Positive);
+    }
 }

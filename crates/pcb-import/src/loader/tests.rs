@@ -175,3 +175,72 @@ fn detects_pads_layout_eda_and_drill_sizes_report_with_tz_drill() {
         );
     }
 }
+
+#[test]
+fn altium_mixed_type_drill_splits_into_pth_and_npth_layers() {
+    let raw = vec![RawSourceFile {
+        relative_path: "LP-Board.TXT".into(),
+        bytes: b"M48\nINCH,LZ\n;TYPE=PLATED\nT1F00S00C0.012\nT2F00S00C0.035\n;TYPE=NON_PLATED\nT3F00S00C0.125\n%\nT1\nX01000Y02000\nT2\nX03000Y04000\nT3\nX05000Y06000\nM30\n".to_vec(),
+    }];
+    let plan = stage_raw_files("altium_mixed".into(), raw).expect("stage altium drill");
+    assert!(matches!(
+        plan.files[0].role,
+        LayerRole::Drill {
+            plated: true,
+            mixed_plating: true,
+            ..
+        }
+    ));
+
+    let board = crate::import_plan(&plan).expect("import altium drill");
+    assert_eq!(board.layers.len(), 2);
+    let pth = board
+        .layers
+        .iter()
+        .find(|l| l.name == "LP-Board.TXT (PTH)")
+        .expect("PTH split layer");
+    let npth = board
+        .layers
+        .iter()
+        .find(|l| l.name == "LP-Board.TXT (NPTH)")
+        .expect("NPTH split layer");
+    assert_eq!(pth.primitives.len(), 2);
+    assert_eq!(npth.primitives.len(), 1);
+    assert!(matches!(pth.role, LayerRole::Drill { plated: true, .. }));
+    assert!(matches!(npth.role, LayerRole::Drill { plated: false, .. }));
+}
+
+#[test]
+fn autobbox_excludes_fab_drawing_extents_and_uses_copper_outline() {
+    let raw = vec![
+        RawSourceFile {
+            relative_path: "TOP.art".into(),
+            // Copper board: 0..180 mm x 0..110 mm
+            bytes: b"G04 ================== begin FILE IDENTIFICATION RECORD =================*\nG04 Film Name: TOP*\nG04 Mode: Positive*\nG04 Layer: ETCH/TOP*\nG04 ================== end FILE IDENTIFICATION RECORD ===================*\n%MOMM*%\n%FSLAX35Y35*%\n%ADD10C,1.0*%\nD10*\nX0Y0D03*\nX18000000Y11000000D03*\nM02*\n".to_vec(),
+        },
+        RawSourceFile {
+            relative_path: "FAB.art".into(),
+            // Oversized fab drawing title block: 0..863 mm x 0..558 mm
+            bytes: b"G04 ================== begin FILE IDENTIFICATION RECORD =================*\nG04 Film Name: FAB*\nG04 Mode: Positive*\nG04 Layer: MANUFACTURING/FABRICATION*\nG04 ================== end FILE IDENTIFICATION RECORD ===================*\n%MOMM*%\n%FSLAX35Y35*%\n%ADD10C,1.0*%\nD10*\nX0Y0D03*\nX86300000Y55800000D03*\nM02*\n".to_vec(),
+        },
+        RawSourceFile {
+            relative_path: "PROC101D_BRD-1-10.drl".into(),
+            // Allegro MILS comment + IN 2:5 coords spanning ~12.7..176.53 mm
+            bytes: b";T01 Holesize 1. = 10.000000 Tolerance = +0.000000/-0.000000 PLATED MILS Quantity = 2\n%\nG90\nT01\nX0050000Y0050000\nX0695000Y0400000\nM30\n".to_vec(),
+        },
+    ];
+    let plan = stage_raw_files("fab_extents_pkg".into(), raw).expect("stage package");
+    let board = crate::import_plan(&plan).expect("import package");
+    let drill = board
+        .layers
+        .iter()
+        .find(|l| matches!(l.role, LayerRole::Drill { .. }))
+        .expect("drill layer");
+    let (fmt, _) = drill.source_format.expect("source format");
+    assert_eq!(fmt.units, Units::Inches);
+    assert_eq!(fmt.decimal_digits, 5);
+    let bb = drill.bbox.expect("drill bbox");
+    // 6.95 in = 176.53 mm, well inside the 180 mm copper board (not 695 mm in MM 3:3)
+    assert!(bb.max.x < 180_000_000);
+    assert!(bb.max.x > 170_000_000);
+}

@@ -8,8 +8,8 @@ use crate::lines::normalized_lines;
 use crate::{DetectionSource, ExcellonFormat, FormatSource, Units, ZeroSuppression};
 
 use super::header::{
-    parse_file_format_comment, parse_tool_command, parse_tool_dia_float, parse_unit_line_flags,
-    split_inline_comment, starts_with_control_token,
+    parse_file_format_comment, parse_holesize_comment_units, parse_tool_command,
+    parse_tool_dia_float, parse_unit_line_flags, split_inline_comment, starts_with_control_token,
 };
 
 /// Detect the best [`ExcellonFormat`] for `bytes` using priority:
@@ -54,6 +54,7 @@ pub fn detect_excellon_format_detailed(
     let mut explicit_digits: Option<(u8, u8)> = None;
     let mut saw_file_format_comment = false;
     let mut has_decimal_coords = false;
+    let mut holesize_units: Option<(Units, &'static str)> = None;
 
     let mut in_header = false;
     let mut saw_body_coord = false;
@@ -65,11 +66,16 @@ pub fn detect_excellon_format_detailed(
         }
         if let Some(after_semi) = line.strip_prefix(';') {
             // `;FILE_FORMAT = N:M` only honored inside header or before first body coordinate (`#57`)
-            if (in_header || !saw_body_coord)
-                && let Some((iv, dv)) = parse_file_format_comment(after_semi)
-            {
-                explicit_digits = Some((iv, dv));
-                saw_file_format_comment = true;
+            if in_header || !saw_body_coord {
+                if let Some((iv, dv)) = parse_file_format_comment(after_semi) {
+                    explicit_digits = Some((iv, dv));
+                    saw_file_format_comment = true;
+                }
+                if holesize_units.is_none()
+                    && let Some(hint) = parse_holesize_comment_units(after_semi)
+                {
+                    holesize_units = Some(hint);
+                }
             }
             continue;
         }
@@ -114,6 +120,14 @@ pub fn detect_excellon_format_detailed(
                 has_decimal_coords = true;
             }
         }
+    }
+
+    // Precedence: explicit `METRIC`/`INCH` > `M71`/`M72` > Allegro `;Holesize ... MILS|INCH|MM`.
+    if explicit_units.is_none()
+        && let Some((u, tok)) = holesize_units
+    {
+        explicit_units = Some(u);
+        explicit_unit_tok = Some(tok.to_owned());
     }
 
     // Priority 1: Explicit header format (or XNC decimal coordinates)

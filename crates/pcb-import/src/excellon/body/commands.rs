@@ -70,6 +70,7 @@ impl ExcellonState {
                     trimmed,
                     self.fmt.units,
                     &mut self.tools,
+                    &mut self.active_type_plated,
                     &mut self.file_plated_default,
                 );
             }
@@ -530,15 +531,19 @@ impl ExcellonState {
                     entry.synthesized_default = false;
                     if let Some(af) = self.active_ta_aper_fn {
                         entry.aper_function = Some(af);
-                        if entry.plated.is_none() {
-                            match af {
-                                AperFunction::MechanicalDrill => entry.plated = Some(false),
-                                AperFunction::ViaDrill | AperFunction::ComponentDrill => {
-                                    entry.plated = Some(true);
+                        match af {
+                            AperFunction::MechanicalDrill => entry.plated = Some(false),
+                            AperFunction::ViaDrill | AperFunction::ComponentDrill => {
+                                entry.plated = Some(true);
+                            }
+                            _ => {
+                                if let Some(p) = self.active_type_plated {
+                                    entry.plated = Some(p);
                                 }
-                                _ => {}
                             }
                         }
+                    } else if let Some(p) = self.active_type_plated {
+                        entry.plated = Some(p);
                     }
                     if self.active_ta_tol.is_some() {
                         entry.tolerance_nm = self.active_ta_tol;
@@ -577,7 +582,7 @@ impl ExcellonState {
                     resolved_tnum,
                     ToolInfo {
                         diameter_nm: synth_nm,
-                        plated: None,
+                        plated: self.active_type_plated,
                         tolerance_nm: None,
                         aper_function: self.active_ta_aper_fn,
                         from_in_file: false,
